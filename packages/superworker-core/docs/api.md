@@ -66,6 +66,7 @@
 - **纯数据声明 + 闭集校验**：每个插件是插件目录下的独立文件夹，含 `plugin.json`（声明旋钮、读数、度量、命令、指南、`requires` 前置依赖与 `merge.strategy`）及 `impl.mjs`。装载只读声明不执行代码。
 - **时机门与预演成对**：支持 `close/insert`、`cycle_drain/insert` 与 `dispatch/block` 三种时机组合；实现需在 `offer`/`check` 旁提供 `offer_preview`/`check_preview`。
 - **插件路由三旋钮与离线三档**：自动插入型插件可声明 `*_host` / `*_model` / `*_on_offline` 三个专属旋钮（`*_model` 为 `routes` 种类，按宿主分键）——后缀即契约，核心不点名插件；未声明三旋钮的插件（锚点绑定型，如验收）落地路径不变。收尾与排空在插入前按「节点手动覆写 > 插件专属 > 线与项目通用 `host`/`model` > 驱动宿主默认」解析路由，通用一对不带节点层读取（被关的节点对被插入的节点没有发言权）；仅非空覆写写进新节点自己的 config.json，其余交还解析链。目标宿主离线时按声明策略三选一：`skip` 放弃本次插入、主线照走，`fallback` 回落驱动宿主并只为驱动宿主重解模型（离线宿主的模型 ID 绝不跨宿主携带），`wait` 照常插入等待；skip 与 fallback 各留一行可识别 WARNING 走既有 warnings 通道。离线判定经宿主预检缝（与 `conductor.preflight` 同一来源），未接探针时不问离线、按原样落地。
+- **降级事件走独立有界数据面**：skip/fallback 除 WARNING 行外另落一份机器本地的单槽记录（按线与插件一槽、覆盖写不追加，重复只涨计数与刷时刻；同插件同线下一次干净落地即自动清除，另有显式读取与按槽清除原语）。字段封闭、只装结构化事实，不装任何自由文本；降级不是派发故障，绝不混入 relay-fault。
 - **前置门与静默跳过**：`requires` 按祖先链传递校验（带环检测）；前置未安装、损坏或开关关闭时，本插件整轮静默跳过而不报错。
 - **运行时容忍、体检严格**：坏插件在运行时降级为 WARNING 跳过，不阻断主流程；`doctor` 则逐项显式报错。
 - **共享底座不越界**：插件通过宿主上下文 `ctx.base` 复用引擎的原子读写、记录锁、时刻、落点、命令面骨架及 `readGraph` / `readCycles`，通过 `ctx.projectRootOf` 解析项目根，不直接解析核心记录文件。
@@ -76,3 +77,4 @@
 - **运行时开关**：环境变量（`SUPERWORKER_HOME_DIR`、`SW_DOORS_DIR`、`SUPERWORKER_PLUGINS_DIR`、`DSH_CONDUCT_SPAWN_DRY_RUN`、`DSH_CONDUCT_MODEL`、`DSH_SESSION_ID`）在**每次调用**时现读不缓存，优先级恒为「显式选项 > 环境变量 > 出厂默认」。
 - **可判定错误码**：调用方判定错误只读 `RecordError.code`（全集见 `src/errors.ts`），绝不解析 `message` 文案；OS 级磁盘错误保留 Node 原生 `code`。
 - **七种记录归属**：节点、线、问题、交接单、会话档的类型与落点由 `src/types.ts` 与 `src/paths.ts` 定义；指令清单归 `instruction` 插件、脑洞池归 `spark` 插件，引擎源码树不感知后两者的具体字段与词表。时刻统一采用 UTC `Z` 后缀（微秒形与秒形按记录种类区分，见 `src/clock.ts`）。
+- **机器本地旁路记录有界**：`relay-fault` 由一个写者统一落盘——核心 `advance` 的派发失败路径与宿主中继共用它，可见性不系于某一个宿主进程；`detail` 落盘前压平单行并硬截断，多行堆栈与超长文本进不了记录。

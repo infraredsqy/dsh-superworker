@@ -27,6 +27,11 @@ export interface RelayFaultInput {
   readonly node: string;
   readonly cycle: string;
   readonly code: string;
+  /**
+   * The failure's account, as the caller has it. The writer flattens this to one line (every
+   * newline and control/whitespace run becomes one space) and hard-truncates it, so a stack or
+   * a page of prose can never ride into the slot — whoever calls, one shape lands.
+   */
   readonly detail?: string;
   readonly source: string;
   readonly host?: string;
@@ -34,6 +39,19 @@ export interface RelayFaultInput {
 
 const FAULT_VERSION = 1;
 const FAULT_SUFFIX = '.json';
+
+/** The hard ceiling of one relay-fault `detail` line: beyond this the account is cut, not kept. */
+export const RELAY_FAULT_DETAIL_LIMIT = 240;
+
+/**
+ * The one shape a `detail` lands in: flattened to a single line — every newline, control
+ * character or whitespace run collapsed to one space — then hard-truncated to the limit.
+ */
+function flattenDetail(detail: string): string {
+  const flat = detail.replace(/[\p{C}\s]+/gu, ' ').trim();
+  const chars = Array.from(flat);
+  return chars.length > RELAY_FAULT_DETAIL_LIMIT ? chars.slice(0, RELAY_FAULT_DETAIL_LIMIT).join('') : flat;
+}
 
 function parseFault(raw: unknown, expectedNode?: string): RelayFaultRecord | null {
   if (!isJsonObject(raw)) return null;
@@ -70,6 +88,7 @@ function parseFault(raw: unknown, expectedNode?: string): RelayFaultRecord | nul
 export async function recordRelayFault(projectRoot: string, input: RelayFaultInput): Promise<RelayFaultRecord> {
   const paths = recordPaths(projectRoot);
   const file = relayFaultPath(paths, input.node);
+  const detail = input.detail === undefined ? undefined : flattenDetail(input.detail);
   return withLedgerLock(paths, async () => {
     let prevCount = 0;
     try {
@@ -84,7 +103,7 @@ export async function recordRelayFault(projectRoot: string, input: RelayFaultInp
       node: input.node,
       cycle: input.cycle,
       code: input.code,
-      ...(input.detail !== undefined && input.detail !== '' ? { detail: input.detail } : {}),
+      ...(detail === undefined || detail === '' ? {} : { detail }),
       source: input.source,
       ...(input.host !== undefined && input.host !== '' ? { host: input.host } : {}),
       count: prevCount + 1,

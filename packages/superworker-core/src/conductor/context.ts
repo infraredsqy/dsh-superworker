@@ -1,6 +1,6 @@
 import { nowSeconds } from '../clock.ts';
 import { envModel } from '../env.ts';
-import { RecordError } from '../errors.ts';
+import { RecordError, isRecordError } from '../errors.ts';
 import { discardNodeArtifacts } from '../dag.ts';
 import type { Executor, OpenedSession } from '../executor.ts';
 import { messageOf } from '../fs-helpers.ts';
@@ -18,6 +18,9 @@ import { createContext, warnLine } from '../plugins/context.ts';
 import { collectOffers } from '../plugins/host.ts';
 import { applyInsertion } from '../plugins/insertion.ts';
 import { declaredKnobSpecs } from '../plugins/tables.ts';
+import { dismissPluginEvent, recordPluginEvent } from '../plugin-events.ts';
+import type { PluginEventInput } from '../plugin-events.ts';
+import { recordRelayFault } from '../relay-faults.ts';
 import {
   offlineFallbackLine,
   offlineSkipLine,
@@ -395,6 +398,11 @@ export function createConductorContext(
         // warnings — the observation is data on the returned record, never a fault of the plugin.
         const folder = byName.get(offer.plugin);
         let route: InsertRouteOverrides | undefined;
+        // Whether this round degraded (a skip answered, or a fallback rewrote the route): a
+        // degraded round wrote its event slot and must not wash it; a clean trigger washes the
+        // slot instead, so a slot says "the last trigger degraded" and lives until the same
+        // plugin lands cleanly in this cycle again.
+        let degraded = false;
         if (folder !== undefined) {
           const verdict = await resolveInsertRoute({
             root,
@@ -409,9 +417,27 @@ export function createConductorContext(
           });
           if (verdict.kind === 'skip') {
             warnings.push(offlineSkipLine(offer.plugin, verdict));
+            await notePluginEvent({
+              kind: 'skipped',
+              cycle: cycleId,
+              plugin: offer.plugin,
+              targetHost: verdict.target,
+              node: eventNodeOf(anchors),
+            });
             continue;
           }
-          if (verdict.kind === 'fallback') warnings.push(offlineFallbackLine(offer.plugin, verdict));
+          if (verdict.kind === 'fallback') {
+            warnings.push(offlineFallbackLine(offer.plugin, verdict));
+            degraded = true;
+            await notePluginEvent({
+              kind: 'fallback',
+              cycle: cycleId,
+              plugin: offer.plugin,
+              targetHost: verdict.target,
+              ...(verdict.route.host === undefined ? {} : { actualHost: verdict.route.host }),
+              node: eventNodeOf(anchors),
+            });
+          }
           if (verdict.kind === 'apply' || verdict.kind === 'fallback') route = verdict.route;
         }
         const applied = await applyInsertion(root, dag, offer, anchors.closed, anchors.target, {
@@ -422,6 +448,7 @@ export function createConductorContext(
           ...(route === undefined ? {} : { route }),
         });
         await cycles.attach(cycleId, applied.nodeId);
+        if (!degraded) await washPluginEvent(cycleId, offer.plugin);
       } catch (error) {
         // The aftermath of a half-landed insertion: the node is on the graph but uncolored, so the catch
         // colors it in anyway — a landed node belongs to the line, never to nobody (uncolored, the
@@ -430,6 +457,59 @@ export function createConductorContext(
         for (const id of landed) await cycles.attach(cycleId, id);
         warnings.push(warnLine(offer.plugin, 'failed', error));
       }
+    }
+  }
+
+  /**
+   * The degradation-event write as the landing rides it: a refusal of the machine-local slot is
+   * never the settle's own error — the recognizable WARNING line is the round's account, and the
+   * slot is bounded observability beside it.
+   */
+  async function notePluginEvent(input: PluginEventInput): Promise<void> {
+    try {
+      await recordPluginEvent(root, input);
+    } catch {
+      // The slot is bounded, machine-local observability; a write refusal here must not abort
+      // the settle round it merely observes.
+    }
+  }
+
+  /** The slot wash a clean trigger rides, under the same never-throwing reading. */
+  async function washPluginEvent(cycleId: string, plugin: string): Promise<void> {
+    try {
+      await dismissPluginEvent(root, cycleId, plugin);
+    } catch {
+      // A slot that cannot be washed now is washed by the next clean trigger or a consumer's dismiss.
+    }
+  }
+
+  /**
+   * The node whose close asked one offer, as the event's `node` cell names it: the close seam's
+   * single closed node, or — the drain seam hangs its insertions behind every sink — the first
+   * sink in the reading's order.
+   */
+  function eventNodeOf(anchors: { readonly closed: string | readonly string[] | null }): string {
+    if (typeof anchors.closed === 'string') return anchors.closed;
+    return anchors.closed?.[0] ?? '';
+  }
+
+  /**
+   * The core's own relay-fault write on an advance dispatch failure: whichever host drives this
+   * process, the failure of one cell's opening lands in that node's slot with the core's one
+   * source word, and the writer flattens and truncates the detail before it lands.
+   */
+  async function noteDispatchFault(cycleId: string, nodeId: string, error: unknown): Promise<void> {
+    try {
+      await recordRelayFault(root, {
+        node: nodeId,
+        cycle: cycleId,
+        code: isRecordError(error) ? error.code : 'dispatch-failed',
+        detail: messageOf(error),
+        source: 'advance',
+        ...(options.drivingHost === undefined ? {} : { host: options.drivingHost }),
+      });
+    } catch {
+      // Machine-local observability beside the receipt's own failures list; never a throw into the wave.
     }
   }
 
@@ -550,7 +630,9 @@ export function createConductorContext(
         try {
           dispatches.push({ node_id: cell.node_id, receipt: await steps.dispatch(cell.node_id) });
         } catch (error) {
-          failures.push({ node_id: cell.node_id, error: messageOf(error) });
+          const message = messageOf(error);
+          failures.push({ node_id: cell.node_id, error: message });
+          await noteDispatchFault(cycleId, cell.node_id, error);
         }
       }
     }

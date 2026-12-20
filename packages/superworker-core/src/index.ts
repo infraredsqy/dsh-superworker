@@ -248,5 +248,7 @@ export {
 } from './paths';
 export { clearRelayFault, readRelayFaults, recordRelayFault } from './relay-faults';
 export type { RelayFaultInput, RelayFaultRecord } from './relay-faults';
+export { dismissPluginEvent, readPluginEvents, recordPluginEvent } from './plugin-events';
+export type { PluginEventInput, PluginEventRecord } from './plugin-events';
 
 export type { RecordLocations, RecordPaths } from './paths';

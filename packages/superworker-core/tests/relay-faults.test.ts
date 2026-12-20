@@ -74,4 +74,61 @@ describe('relay-faults', () => {
 
     await clearRelayFault(root, added.id);
   });
+
+  it('flattens detail to one line and hard-truncates it at 240 characters, and drops a detail that is all whitespace', async () => {
+    const root = makeWorkspace();
+    const flat = await recordRelayFault(root, {
+      node: 'n-1',
+      cycle: 'c1',
+      code: 'host-offline',
+      detail: 'line one\nline\ttwo\r\n  spaced   out\n' + 'z'.repeat(300),
+      source: 'relay',
+    });
+    expect(flat.detail).toBeDefined();
+    expect(flat.detail).not.toMatch(/[\n\r\t]/u);
+    expect(Array.from(flat.detail!).length).toBeLessThanOrEqual(240);
+    expect(flat.detail).toContain('line one');
+    expect(flat.detail).toContain('spaced out');
+    expect((await readRelayFaults(root))['n-1']!.detail).toBe(flat.detail);
+
+    const washed = await recordRelayFault(root, {
+      node: 'n-2',
+      cycle: 'c1',
+      code: 'host-offline',
+      detail: '\n \t ',
+      source: 'relay',
+    });
+    expect(washed.detail).toBeUndefined();
+  });
+
+  it('the core advance writes the fault itself on a dispatch failure, one line bounded, and a clean dispatch washes it', async () => {
+    const root = makeWorkspace();
+    const home = makeWorkspace();
+    const failing = {
+      dispatch: async () => {
+        throw new Error('host refused\n  at relay (step 3)\n' + 'y'.repeat(400));
+      },
+    };
+    const sw = open(root, { homeDir: home, drivingHost: 'dsh', executor: failing });
+    await sw.ledger.init();
+    const added = await sw.ledger.dag.add({ title: 'Test node', description: 'Check the advance fault write' });
+    await sw.ledger.cycles.start({ id: 'c1', title: 'Cycle 1', nodes: [added.id] });
+
+    const receipt = (await sw.conductor.advance({ cycle: 'c1' })) as { failures?: Array<{ node_id: string }> };
+    expect(receipt.failures).toHaveLength(1);
+    const fault = (await readRelayFaults(root))[added.id]!;
+    expect(fault.source).toBe('advance');
+    expect(fault.code).toBe('dispatch-failed');
+    expect(fault.host).toBe('dsh');
+    expect(fault.cycle).toBe('c1');
+    expect(fault.count).toBe(1);
+    expect(fault.detail).not.toMatch(/[\n\r\t]/u);
+    expect(Array.from(fault.detail!).length).toBeLessThanOrEqual(240);
+    expect(fault.detail).toContain('host refused');
+
+    // The slot is the plan's to show and the next successful dispatch's to wash, whatever host drives it.
+    const sw2 = open(root, { homeDir: home, executor: new SimulatedExecutor() });
+    await sw2.conductor.dispatch({ cycle: 'c1', node: added.id });
+    expect(await readRelayFaults(root)).toEqual({});
+  });
 });

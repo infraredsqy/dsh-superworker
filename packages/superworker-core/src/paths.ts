@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { envDoorsDirFrom, envHomeDirFrom, type EnvLike } from './env.ts';
-import { RecordError } from './errors.ts';
+import { RecordError, type RecordErrorCode } from './errors.ts';
 import { isDirectoryThere, isFileThere, toPosixSlashes } from './fs-helpers.ts';
 
 /**
@@ -104,6 +104,7 @@ export interface RecordPaths {
   readonly metaDir: string;
   readonly sessionsDir: string;
   readonly relayFaultsDir: string;
+  readonly pluginEventsDir: string;
 }
 
 export function recordPaths(projectRoot: string): RecordPaths {
@@ -121,6 +122,7 @@ export function recordPaths(projectRoot: string): RecordPaths {
     metaDir: join(recordDir, 'meta'),
     sessionsDir: join(recordDir, 'meta', 'sessions'),
     relayFaultsDir: join(recordDir, 'meta', 'relay-faults'),
+    pluginEventsDir: join(recordDir, 'meta', 'plugin-events'),
   };
 }
 
@@ -145,27 +147,46 @@ export function configIn(home: string, dirName: string): string {
 }
 
 /**
- * One node id is one directory or file name inside a record directory. An id carrying a path separator,
- * a `.` / `..` segment or nothing at all would join to a location outside that node's own place, so it
- * is refused here, at the one place an id becomes a path. Every builder below that takes a node id
- * runs it through this guard; a raw caller string is never handed to `join`. Line ids are not guarded
- * here: each caller of `signalPath` / `launchDir` takes its cycle id out of a record the state reader
- * has already resolved, so a line id that reaches these builders is one the record holds.
+ * One name that becomes one directory or file name inside a record directory. A name carrying a path
+ * separator, a `.` / `..` segment or nothing at all would join to a location outside its own place in
+ * the record, so it is refused here, at the one place a name becomes a path; the caller names what the
+ * string was and picks the error code and location that say so (a node id refuses as `node_not_found`
+ * against `ideas.json`, a plugin-events name as `invalid_value` against the events directory). Every
+ * node-id builder below runs through this guard; a raw caller string is never handed to `join`. Line
+ * ids are only guarded where an exported primitive takes one straight from a caller (`pluginEventPath`);
+ * `signalPath` / `launchDir` take their cycle id out of a record the state reader has already resolved,
+ * so a line id that reaches these builders is one the record holds.
  *
  * Through the setting verbs an empty id never gets this far: the layer pointer (`layerPointOf`) drops
  * an empty `node` / `cycle` string, finds no layer named, and refuses the call as a `TypeError`. This
  * guard's empty-id arm answers a caller that reaches a path builder directly.
  */
-function assertOneNodeId(paths: RecordPaths, nodeId: string): void {
-  if (nodeId === '' || nodeId === '.' || nodeId === '..' || nodeId.includes('/') || nodeId.includes('\\')) {
+function assertOneRecordName(
+  paths: RecordPaths,
+  name: string,
+  what: string,
+  code: RecordErrorCode,
+  location: string,
+): void {
+  if (name === '' || name === '.' || name === '..' || name.includes('/') || name.includes('\\')) {
     throw new RecordError(
-      'node_not_found',
-      paths.ideasJson,
-      `the node id ${JSON.stringify(nodeId)} is not one name a record directory can hold: an empty id, a ` +
-        'self or parent segment, or one carrying a path separator would address a file outside that ' +
-        'node\'s own place; nothing was read or written.',
+      code,
+      location,
+      `the ${what} ${JSON.stringify(name)} is not one name a record directory can hold: an empty id, a ` +
+        'self or parent segment, or one carrying a path separator would address a file outside its own ' +
+        'place in the record; nothing was read or written.',
     );
   }
+}
+
+/** The node-id spelling of the one name guard (`assertOneRecordName`). */
+function assertOneNodeId(paths: RecordPaths, nodeId: string): void {
+  assertOneRecordName(paths, nodeId, 'node id', 'node_not_found', paths.ideasJson);
+}
+
+/** The plugin-events spelling of the one name guard: a bad cycle or plugin name is an invalid value against the events directory. */
+function assertOneEventName(paths: RecordPaths, name: string, what: string): void {
+  assertOneRecordName(paths, name, what, 'invalid_value', paths.pluginEventsDir);
 }
 
 /** The directory of one node: `<record>/nodes/<node>/`. */
@@ -287,6 +308,20 @@ export function sessionNotePath(paths: RecordPaths, nodeId: string): string {
 export function relayFaultPath(paths: RecordPaths, nodeId: string): string {
   assertOneNodeId(paths, nodeId);
   return join(paths.relayFaultsDir, `${nodeId}.json`);
+}
+
+/**
+ * The degradation-event slot of one (cycle, plugin): `<record>/meta/plugin-events/<cycle>/<plugin>.json`.
+ * One slot per pair, overwritten in place — never appended to. Both axes are guarded here: the
+ * exported record and dismiss primitives take the cycle and the plugin straight from a caller, and a
+ * name with a separator or a parent segment on either axis would address a location outside the
+ * events directory. (`readPluginEvents` enumerates real directory names, which pass the guard on
+ * their own.)
+ */
+export function pluginEventPath(paths: RecordPaths, cycleId: string, plugin: string): string {
+  assertOneEventName(paths, cycleId, 'cycle id');
+  assertOneEventName(paths, plugin, 'plugin name');
+  return join(paths.pluginEventsDir, cycleId, `${plugin}.json`);
 }
 
 /**
