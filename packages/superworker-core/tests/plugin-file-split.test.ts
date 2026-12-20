@@ -754,3 +754,44 @@ describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only sou
     }
   });
 });
+
+/**
+ * The two language packs' slice tools: one logic in two self-contained files. The packs' design
+ * keeps them unable to import each other, so nothing in the code pins the two together — this
+ * pairing does. Every line must match once the message words are stripped (the contents of `'…'` /
+ * `"…"` literals, and every plain-text segment of a template literal, leaving only its `${…}`
+ * expressions): a change to the logic, the structure or an interpolation of either pack turns the
+ * pairing red, while the words a reader of one language sees stay each pack's own.
+ */
+
+const SLICE_EN = fileURLToPath(new URL('../plugins/file-split/skills/en/sw-split/tools/slice.mjs', import.meta.url));
+const SLICE_ZH = fileURLToPath(new URL('../plugins/file-split/skills/zh/sw-split/tools/slice.mjs', import.meta.url));
+
+/** One line with the message words stripped: quoted literals empty, a template keeping only its `${…}` expressions — the words a reader of that language sees go, the code and the values it spells stay. */
+function strippedOfMessageWords(line: string): string {
+  return line
+    .replace(/`(?:[^`\\]|\\[\s\S])*`/g, (literal) => (literal.match(/\$\{[^}]*\}/g) ?? []).join(''))
+    .replace(/'(?:[^'\\]|\\[\s\S])*'/g, "''")
+    .replace(/"(?:[^"\\]|\\[\s\S])*"/g, '""');
+}
+
+describe('the two language packs slice tool: one logic in two self-contained files', () => {
+  it('en and zh match line for line once the message words are stripped', () => {
+    const en = readFileSync(SLICE_EN, 'utf8').split(/\r?\n/);
+    const zh = readFileSync(SLICE_ZH, 'utf8').split(/\r?\n/);
+    expect(zh).toHaveLength(en.length);
+    for (const [index, enLine] of en.entries()) {
+      expect(strippedOfMessageWords(zh[index]!), `line ${index + 1} of zh/sw-split/tools/slice.mjs`)
+        .toBe(strippedOfMessageWords(enLine));
+    }
+  });
+
+  it('the pairing is not vacuous: both files carry lines that survive the strip', () => {
+    // The pin above is only as good as the shape it compares: if a strip regex ate whole lines, two
+    // drifted files could pass by both reducing to nothing. The files' code must survive it.
+    const en = readFileSync(SLICE_EN, 'utf8').split(/\r?\n/).map(strippedOfMessageWords);
+    const zh = readFileSync(SLICE_ZH, 'utf8').split(/\r?\n/).map(strippedOfMessageWords);
+    expect(en.filter((line) => line.trim() !== '').length).toBeGreaterThan(50);
+    expect(zh.filter((line) => line.trim() !== '').length).toBeGreaterThan(50);
+  });
+});

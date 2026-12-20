@@ -1,18 +1,16 @@
 /**
  * The issue pool's verbs: each verb is one entry of the command surface.
  *
- * The surface's mechanics are the engine's one copy, reached through the record base the host hands
- * in (`ctx.base.verbSurface`, see the engine's `src/plugins/verb-surface.ts`): line parsing,
- * closed-set and positional-count refusals, the usage page, the help spellings, the old verb
- * aliases, and the lock the writing verbs run under. What is left here is the pool's own words:
- * which flags and verbs exist, what each verb does to the pool, and the text a person reads. The
- * tables below (FLAGS, SPECS, VERB_ALIASES, RUNNERS, WRITING_VERBS) are this plugin's data; the
- * surface is assembled from them on first use.
- *
- * `baseOf`, `usageError` and `surfaceOf`'s build-once cache are written out again, worded alike, in
- * the sibling command words `spark` and `instruction` (differing only in the plugin's name): until
- * an engine-side seam exists to converge them, review holds the three to the sameness — the
- * convergence is never one plugin importing the other's file.
+ * The surface is the engine's per-word shell (`ctx.base.verbSurface`, the shell of this word's own
+ * tables in the engine's `src/plugins/verb-surface.ts`): hand it this word's tables and it answers
+ * the assembled surface — line parsing, closed-set and positional-count refusals, the usage page,
+ * the help spellings, the old verb aliases, the lock the writing verbs run under, and the refusal
+ * class bound to this word's head. The assembly is the shell's own cache, keyed by this word's
+ * tables, and the usage page is rendered at every call — the record directory's name in the blurb
+ * is the base's own layout read then, so a long-lived process that switches projects reads the
+ * help of the project in hand. What is left here is the pool's own words (which flags and verbs
+ * exist, what each verb does to the pool, the text a person reads) and the one guard sentence
+ * naming this word's own cell when the host hands no base in.
  *
  * A command answers text or an exit code. A **usage error** (unknown verb, a flag the verb does not
  * take, the wrong positional count, a value outside a flag's closed set, a required flag left out,
@@ -39,56 +37,6 @@ import {
 
 /** The head of the usage page, and of every usage error's sentence. */
 const USAGE_HEAD = 'usage: issue <verb> [options]';
-
-// ═══ The command surface, assembled from the engine's one copy ════════════════
-
-let surface = null;
-
-function baseOf(ctx) {
-  const base = ctx === null || typeof ctx !== 'object' ? undefined : ctx.base;
-  if (base === undefined || base === null || typeof base.verbSurface !== 'function') {
-    throw new Error(
-      'the issue tool reads its command surface and record base from the context the host hands in '
-        + '(ctx.base), and this engine hands none in: update the engine, or install the build of this '
-        + 'plugin that still carries its own record base',
-    );
-  }
-  return base;
-}
-
-function surfaceOf(ctx) {
-  if (surface === null) {
-    // The record directory's name in the blurb comes from the base's own layout (this folder spells
-    // no `.superworker` of its own): <root>/<last segment>/issues/issues.json.
-    const recordName = basename(baseOf(ctx).recordDir(ctx.root));
-    surface = baseOf(ctx).verbSurface({
-      name: 'issue',
-      head: USAGE_HEAD,
-      blurb: [
-        `the issue pool: one file per project, \`<root>/${recordName}/issues/issues.json\`.`,
-        'A settled row stays in the pool: it is how a later scan knows the debt was already found. So `list` opens on',
-        'what is still owed -- `--all` puts every row back, `--status resolved` reads one state of it. `list` answers',
-        'one line per row under a status heading; `--verbose` answers the whole records as JSON.',
-        'For a count ask `status` (it counts, it prints no rows); for the head of the work ask `top`; for how the owed',
-        'rows and their weight fall across modules ask `by-module`.',
-      ],
-      flags: FLAGS,
-      specs: SPECS,
-      aliases: VERB_ALIASES,
-      runners: RUNNERS,
-      writingVerbs: [...WRITING_VERBS],
-      withWrite: (ctxOf, body) => withPoolLock(ctxOf.root, body, ctxOf.base),
-    });
-  }
-  return surface;
-}
-
-function usageError(sentence) {
-  if (surface === null) {
-    throw new Error('the issue command surface is not assembled yet: run the tool through main');
-  }
-  return new surface.UsageError(sentence);
-}
 
 // ═══ The shape of a record ═══════════════════════════════════════════════════
 
@@ -359,7 +307,7 @@ function staleIssues(issues, threshold) {
 async function cmdAdd(args, ctx) {
   if (args.options.from_file) return cmdAddFromFile(args, ctx);
   const uid = args.options.id;
-  if (!uid) throw usageError('--id is required (or use --from-file for batch)');
+  if (!uid) throw usageError(ctx, '--id is required (or use --from-file for batch)');
   const data = await readPool(ctx.root, ctx.base);
   if (Object.prototype.hasOwnProperty.call(data.issues, uid)) throw new Error(`issue "${uid}" already exists`);
   const record = buildIssueRecord(args.options, uid, ctx.base.nowMicro());
@@ -632,7 +580,7 @@ async function cmdResolve(args, ctx) {
 }
 
 async function cmdReject(args, ctx) {
-  if (!args.options.reason) throw usageError('--reason is required for reject');
+  if (!args.options.reason) throw usageError(ctx, '--reason is required for reject');
   return markStatus(args, ctx, 'rejected');
 }
 
@@ -800,7 +748,7 @@ async function cmdSearch(args, ctx) {
   try {
     pattern = new RegExp(args.positional[0], 'i');
   } catch (error) {
-    throw usageError(`invalid regex: ${error instanceof Error ? error.message : String(error)}`);
+    throw usageError(ctx, `invalid regex: ${error instanceof Error ? error.message : String(error)}`);
   }
 
   const tier1 = [];
@@ -995,6 +943,55 @@ const RUNNERS = {
  */
 const WRITING_VERBS = new Set(['add', 'update', 'resolve', 'reject', 'acknowledge', 'remove', 'mark']);
 
+// ═══ The command surface: the engine's per-word shell ════════════════════════
+
+/**
+ * This word's tables. The blurb is a renderer, not frozen lines: the record directory's name comes
+ * from the base's own layout (this folder spells no `.superworker` of its own) and is read at every
+ * render — <root>/<last segment>/issues/issues.json — so the page follows the project the line in
+ * hand acts on.
+ */
+const TABLES = {
+  name: 'issue',
+  head: USAGE_HEAD,
+  blurb: (ctx) => [
+    `the issue pool: one file per project, \`<root>/${basename(ctx.base.recordDir(ctx.root))}/issues/issues.json\`.`,
+    'A settled row stays in the pool: it is how a later scan knows the debt was already found. So `list` opens on',
+    'what is still owed -- `--all` puts every row back, `--status resolved` reads one state of it. `list` answers',
+    'one line per row under a status heading; `--verbose` answers the whole records as JSON.',
+    'For a count ask `status` (it counts, it prints no rows); for the head of the work ask `top`; for how the owed',
+    'rows and their weight fall across modules ask `by-module`.',
+  ],
+  flags: FLAGS,
+  specs: SPECS,
+  aliases: VERB_ALIASES,
+  runners: RUNNERS,
+  writingVerbs: [...WRITING_VERBS],
+  withWrite: (ctxOf, body) => withPoolLock(ctxOf.root, body, ctxOf.base),
+};
+
+/**
+ * The shell of this word: the base is read on **every** call, and a caller that hands in a context
+ * without one is answered with the sentence below, whichever call it is and however many calls ran
+ * before it. The surface itself is the shell's own assembly, cached per tables.
+ */
+function shellOf(ctx) {
+  const base = ctx === null || typeof ctx !== 'object' ? undefined : ctx.base;
+  if (base === undefined || base === null || typeof base.verbSurface !== 'function') {
+    throw new Error(
+      'the issue tool reads its command surface and record base from the context the host hands in '
+        + '(ctx.base), and this engine hands none in: update the engine, or install the build of this '
+        + 'plugin that still carries its own record base',
+    );
+  }
+  return base.verbSurface(TABLES);
+}
+
+/** A refusal about how the line was written: the shell's own class, this word's head already bound. */
+function usageError(ctx, sentence) {
+  return shellOf(ctx).usageError(sentence);
+}
+
 /**
  * The entry point: argv's first entry is the verb (the declaration says `keep_name: false`, so the
  * host takes the command word off); the rest is the assembled surface's to parse, refuse, and lock.
@@ -1004,5 +1001,5 @@ const WRITING_VERBS = new Set(['add', 'update', 'resolve', 'reject', 'acknowledg
  * it takes it as its value; use the attached spelling (`--reason=--help`) to end a line with it.
  */
 export async function main(argv, ctx) {
-  return surfaceOf(ctx).main(argv, ctx);
+  return shellOf(ctx).main(argv, ctx);
 }

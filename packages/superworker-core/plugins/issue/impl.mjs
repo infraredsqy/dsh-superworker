@@ -2,12 +2,12 @@
  * The issue plugin's own implementation: the judgement and the node's body, plus the command entry
  * point.
  *
- * **The machinery in this file is a copy, and it is declared as one.** Seven pieces are accounted for
- * below: four of them are still written out again in the sibling plugin that watches test wall clock
- * (`plugins/test-audit/impl.mjs`), one is the engine's own (the declaration reading), and two are gone,
- * because each plugin folder is installed and removed on its own and nothing is shared between two of
- * them — not a module, not a template. Each piece has a named destination, so a person can see which of
- * them still has to move and which ones are meant to stay copies:
+ * **The machinery in this file is accounted for, piece by piece.** Five pieces remain below — two of
+ * them still written out again in the sibling plugin that watches test wall clock
+ * (`plugins/test-audit/impl.mjs`) on purpose, because each plugin folder is installed and removed on
+ * its own and nothing is shared between two of them — not a module, not a template. Each piece has a
+ * named destination, so a person can see which of them have moved and which ones are meant to stay
+ * copies:
  *
  *   1. reading the declaration — **one spelling, the engine's**: `await ctx.base.declaration(import.meta.url)`
  *      hands this folder its own parsed `plugin.json` (`src/plugins/base.ts` reads it, once per process), so
@@ -17,17 +17,18 @@
  *      pairing test: the prose is the plugin's own words;
  *   3. the dependency reading — gone: the host gate reads the declaration's `requires` against the
  *      installed set and the parents' own switches, so this file carries no judgement of its own any more;
- *   4. the `>=` comparison against the line — into a `ctx` seam: one comparison, in one place;
+ *   4. the `>=` comparison against the line — **the ctx seam's** (`ctx.crossesLine`): one comparison,
+ *      in one place;
  *   5. assembling the offer (title, dedupe identity, body builder, one line of why) — each side carries its own,
  *      held by the pairing test: the shape is shared, the words are not;
  *   6. the six-significant-digit formatter — gone: `ctx.base.numberText` is the one spelling of that
  *      number, so the titles and the spec bodies of both plugins print a reading the same way;
- *   7. the generated spec template — into a `ctx` seam: the landing path and the sections are the
- *      engine's layout, not a plugin's.
+ *   7. the generated spec template — **the ctx seam's** (`ctx.maintenanceSpec`): the landing path and
+ *      the sections are the engine's layout, not a plugin's; this file hands the words.
  *
- * The convergence point for 4 and 7 is those `ctx` seams; neither of them exists yet, and the
- * convergence is never one plugin importing the other's file. The two copies are held to the same
- * shapes by review; 2 and 5 stay copies by design, and 1 is already the engine's one reading.
+ * 4 and 7 have landed in the context; the convergence was never one plugin importing the other's
+ * file. What still is a copy (2 and 5) stays one by design, and 1 is already the engine's one
+ * reading.
  *
  * The host loads this file by path (the `plugin.json` beside it is its declaration), so it imports
  * nothing from the engine: everything it touches is brought by the `ctx` handed in —
@@ -36,7 +37,11 @@
  *     ctx.reading(key)          the number behind one declared reading; the source it claims is the
  *                               function that supplies it (the `pool_weight` below), so the pool's
  *                               own number arrives this way
- *     ctx.nodesInsertedBy(identity) the ids of nodes still open (todo) that this identity inserted
+ *     ctx.nodesInsertedBy(identity) the ids of nodes still open (todo or shelved) that this identity inserted
+ *     ctx.crossesLine(value, line)  whether one reading crosses the line in force (the one `>=`
+ *                               comparison, in the ctx seam)
+ *     ctx.maintenanceSpec(id, words) the engine's one maintenance-spec skeleton, rendered from this
+ *                               metric's own words (the PROSE pairing below)
  *     ctx.capture(argv)         run one command inside this process and hand back its output (kept for
  *                               a plugin that really has to ask another word; this one does not: the
  *                               pool's number is computed by a function it imports)
@@ -147,15 +152,14 @@ function objectOf(value) {
 /**
  * One metric's (value, line), `null` when either half is missing.
  *
- * The comparison is `>=`: the line is the last number still acceptable, so reading exactly the line
- * means the debt is right at the ceiling and the insertion fires.
+ * The comparison is the ctx seam's (`ctx.crossesLine`): the line is the last number still
+ * acceptable, so reading exactly the line means the debt is right at the ceiling and the insertion
+ * fires — and a half that is not a number is no crossing, never a guess.
  */
-function wired(metric, values, lines) {
+function wired(ctx, metric, values, lines) {
   const value = values[metric.reading];
-  if (value === undefined || value === null) return null;
   const line = lines[metric.line];
-  if (line !== undefined && line !== null && value >= line) return [value, line];
-  return null;
+  return ctx.crossesLine(value, line) ? [value, line] : null;
 }
 
 /**
@@ -201,7 +205,7 @@ export async function offer(ctx) {
   }
   if (Object.keys(values).length === 0) return null;
   for (const metric of declared) {
-    const got = wired(metric, values, lines);
+    const got = wired(ctx, metric, values, lines);
     if (got === null) continue;
     if (ctx.nodesInsertedBy(metric.method).length > 0) {
       // One identity, one live node: while this metric's node is still open, the next crossing waits.
@@ -211,8 +215,10 @@ export async function offer(ctx) {
     const hit = { ...metric, value, at: line };
     hit.title = titleOf(hit, ctx.base);
     // A function, not that text: the node's uuid decides where the body lands, and the uuid only
-    // exists once the node does.
-    const specOf = (nodeId) => spec(hit, ctx.specPath(nodeId), ctx.base);
+    // exists once the node does. The body is the ctx seam's one maintenance-spec skeleton
+    // (`ctx.maintenanceSpec`), rendered from this metric's own words.
+    const words = specWords(ctx, hit);
+    const specOf = (nodeId) => ctx.maintenanceSpec(nodeId, words);
     return offerOf(ctx, cycle, hit, specOf);
   }
   return null;
@@ -271,63 +277,25 @@ function closingReading(hit, base) {
 }
 
 /**
- * The generated spec: why this node exists, the scope of this pass, which skill owns it, and how done
- * is counted.
- *
- * Written by the tool, not by the session that will run it later — the judgement is mechanical by
- * design, so the node must not be handed the judgement along with it. What it carries is the part
- * whoever does the work cannot infer: which reading is measured, how much it read, and where the
- * line is.
- *
- * No project function name, file path or line number appears here: which files to touch is this
- * node's own business, and a guessed template is a template that lies.
+ * The words this metric hands the engine's one maintenance-spec skeleton (`ctx.maintenanceSpec`):
+ * the PROSE pairing above, the read and the line in force, and the closing paragraph of this
+ * metric's own (what the next close reads). The sections and the landing path are the seam's; no
+ * project function name, file path or line number of this project is handed in — which files to
+ * touch is the node's own business, and a guessed template is a template that lies.
  */
-function spec(hit, specPath, base) {
-  return '# Maintenance node (generated by the tool)\n'
-    + "This node's spec is generated by a conduct plugin and copied verbatim; it says **why this "
-    + 'node was inserted**, **the scope of this one pass**, **how to do it**, and **the completion '
-    + 'rule fixed from the start**.\n'
-    + '\n'
-    + '## Why this node was inserted\n'
-    + '\n'
-    + `- metric: ${hit.subject}\n`
-    + `- where this number comes from: ${hit.where}\n`
-    + `- read at the close: **${shown(base, hit.value, hit.unit)}**\n`
-    + `- the line in force for this close: **${shown(base, hit.at, hit.unit)}** `
-    + `(the \`${hit.line}\` knob; it may be stated on the line, the project, the machine or a `
-    + 'node, and the value the close read is the one that counts)\n'
-    + '- this plugin is project-level: maintenance debt belongs to no line and has no edge in '
-    + 'the graph, so the ranking always pushes it to the bottom; the close therefore inserts it '
-    + 'against the line in force for that close.\n'
-    + '\n'
-    + '## Scope\n'
-    + '\n'
-    + '- **this pass does one thing only**: pull this one metric back under the line. No adding '
-    + 'plugins on the side, no refactoring on the side, no cleanup unrelated to this metric.\n'
-    + '- another metric crossing its line, or other work in the graph being more urgent, is '
-    + "outside this node's scope -- whoever crosses comes in for a pass of their own.\n"
-    + '- the size of the change follows the criterion: keep going while it fails, stop when it '
-    + 'passes.\n'
-    + '\n'
-    + '## How to do it\n'
-    + '\n'
-    + `- \`method: ${hit.method}\` (how to run it: \`<dshHome>/skills/${hit.method}/SKILL.md\`, the `
-    + `skill root this tree places into, \`~/.dsh/skills\` unless the deployment pins \`DSH_HOME\`; `
-    + 'that skill declares who runs it, and this spec only points at it)\n'
-    + '\n'
-    + '## Completion rule (mechanically judgeable)\n'
-    + '\n'
-    + `- ${hit.criterion} ${shown(base, hit.at, hit.unit)}.\n`
-    + `- how to see this number: ${hit.remedy}.\n`
-    + '- if the criterion fails, do **not** report `completed`; report `failed` and write the '
-    + 'number you read in `-s`, leaving this debt out in the open for a human.\n'
-    + '\n'
-    + '## Closing out\n'
-    + '\n'
-    + 'Follow the "closing out" section of sw-conduct: get a freshly printed note form, then '
-    + 'hand the ticket in -> `settle` the node -> commit and push -> `dispatch` the next cell.\n'
-    + closingReading(hit, base)
-    + `\n(this spec lands at: ${specPath})\n`;
+function specWords(ctx, hit) {
+  return {
+    subject: hit.subject,
+    where: hit.where,
+    value: hit.value,
+    unit: hit.unit ?? '',
+    line: hit.at,
+    lineKnob: hit.line,
+    method: hit.method,
+    criterion: hit.criterion,
+    remedy: hit.remedy,
+    closingReading: closingReading(hit, ctx.base),
+  };
 }
 
 // ── The second entry point: commands ─────────────────────────────────────────

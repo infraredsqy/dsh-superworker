@@ -88,8 +88,15 @@ export interface VerbSurfaceTables<C> {
   readonly writingVerbs?: readonly string[];
   /** The record's own lock, held through one writing verb's run; required when `writingVerbs` is given. */
   readonly withWrite?: (ctx: C, body: () => Promise<unknown>) => Promise<unknown>;
-  /** The lines between the head and the verb rows on the usage page (what the record is and where it lives). */
-  readonly blurb?: readonly string[];
+  /**
+   * The lines between the head and the verb rows on the usage page (what the record is and where it
+   * lives). A word whose page names the record's own landing hands a **renderer** here instead of
+   * lines: it is called at every render with the context the surface is serving, so the page follows
+   * the project the current line acts on rather than the first one a long-lived process happened to
+   * see. (The surface itself is assembled once per tables — see `createVerbSurface` — so lines frozen
+   * at assembly time would bake that first project in.)
+   */
+  readonly blurb?: readonly string[] | ((ctx: C) => readonly string[]);
   /**
    * The checks one writing verb's line passes on its own content, run after the line is parsed and
    * **before** that verb's lock is taken. They are the plugin's own reading of what a whole line
@@ -192,13 +199,29 @@ export class UsageError extends Error {
 export interface VerbSurface<C> {
   /** The command's entry point: the first entry of argv is the verb (a `keep_name: false` declaration has the host take the word off). */
   main(argv: readonly string[], ctx: C): Promise<unknown>;
-  /** The usage page: the verbs and their flags, derived from the one table, with old spellings named on the row they route to. */
-  usage(): string;
+  /**
+   * The usage page: the verbs and their flags, derived from the one table, with old spellings named on
+   * the row they route to. A word whose `blurb` is a renderer hands the context the page is to
+   * describe; `main` always does, so its help answers follow the project the line in hand acts on.
+   */
+  usage(ctx?: C): string;
   /** The refusal class of this surface's word, already carrying its usage head: `new UsageError(sentence)` is a refusal about the line, `code: 2`. */
   readonly UsageError: new (sentence: string) => UsageError;
   /** Split one line's rest into flags and positionals; a token the verb does not know is refused on the spot. */
   parseArgs(argv: readonly string[], spec: VerbSpec): ParsedVerbArgs;
+  /** This word's own refusal, the head already bound: `usageError(sentence)` is what the surface's parser throws, spelled with the sentence alone. */
+  usageError(sentence: string): UsageError;
 }
+
+/**
+ * The shell of each word's own tables, assembled once per tables object: a word hands its (frozen)
+ * tables in on every call and gets the same assembled surface back. The cache is keyed by the tables
+ * themselves — the word's own object — never by a name in a process-wide table, so two words never
+ * share a shell and one word built from different tables assembles its own; nothing of the first
+ * project a process served is baked into it, because the only project-dependent words of a page (its
+ * blurb) are rendered at every render.
+ */
+const shells = new WeakMap<object, VerbSurface<unknown>>();
 
 /**
  * Assemble one plugin command surface from its own tables: the parsing, the usage rendering, the
@@ -207,6 +230,8 @@ export interface VerbSurface<C> {
  * here — a writing verb that could not take its lock would be a silent writer.
  */
 export function createVerbSurface<C>(tables: VerbSurfaceTables<C>): VerbSurface<C> {
+  const hit = shells.get(tables) as VerbSurface<C> | undefined;
+  if (hit !== undefined) return hit;
   const flags = tables.flags;
   const aliases = tables.aliases ?? {};
   if ((tables.writingVerbs?.length ?? 0) > 0 && typeof tables.withWrite !== 'function') {
@@ -397,7 +422,8 @@ export function createVerbSurface<C>(tables: VerbSurfaceTables<C>): VerbSurface<
     return `[${short}${cell.long}${tail}]`;
   }
 
-  function usage(): string {
+  function usage(ctx?: C): string {
+    const blurb = typeof tables.blurb === 'function' ? tables.blurb(ctx as C) : tables.blurb;
     const rows = Object.keys(tables.specs).map((word) => {
       const spec = tables.specs[word]!;
       const positional = spec.positional.min === 0 ? '' : ` ${spec.positional.label!}`;
@@ -407,7 +433,7 @@ export function createVerbSurface<C>(tables: VerbSurfaceTables<C>): VerbSurface<
         + `${alias === undefined ? '' : `   (also answers as \`${alias}\`)`}`;
     });
     const lines: string[] = [tables.head, ''];
-    if (tables.blurb !== undefined && tables.blurb.length > 0) lines.push(...tables.blurb, '');
+    if (blurb !== undefined && blurb.length > 0) lines.push(...blurb, '');
     lines.push(...rows, '');
     return lines.join(eol);
   }
@@ -419,11 +445,11 @@ export function createVerbSurface<C>(tables: VerbSurfaceTables<C>): VerbSurface<
       // success) or a refused line (the page as the refusal's sentence, code 2). The sentence is the
       // page minus its trailing blank lines, whatever line ending those blank lines are spelled in
       // (`\r\n` too, not only `\n`), so the refusal really is the page with its tail taken off.
-      if (tables.emptyArgv === 'refuse') throw usageErrorOf(usage().replace(/(?:\r?\n)+$/u, ''));
-      return usage();
+      if (tables.emptyArgv === 'refuse') throw usageErrorOf(usage(ctx).replace(/(?:\r?\n)+$/u, ''));
+      return usage(ctx);
     }
     const spoken = args[0]!;
-    if (spoken === 'help' || spoken === '--help' || spoken === '-h') return usage();
+    if (spoken === 'help' || spoken === '--help' || spoken === '-h') return usage(ctx);
     // An old spelling is the same verb: the canonical name is what the tables and the help page are
     // keyed by, so the rest of this function never hears the alias.
     const word = aliases[spoken] ?? spoken;
@@ -432,7 +458,7 @@ export function createVerbSurface<C>(tables: VerbSurfaceTables<C>): VerbSurface<
       throw usageErrorOf(`unrecognized command "${spoken}" (run \`${tables.name} help\`)`);
     }
     if (args.length > 1 && (args[args.length - 1] === '--help' || args[args.length - 1] === '-h')) {
-      return usage();
+      return usage(ctx);
     }
     const spec = tables.specs[word]!;
     const parsed = parseArgs(normalizeShortFlags(args.slice(1), spec), spec);
@@ -444,5 +470,13 @@ export function createVerbSurface<C>(tables: VerbSurfaceTables<C>): VerbSurface<
     return runner(parsed, target);
   }
 
-  return { main, usage, UsageError: SurfaceUsageError, parseArgs };
+  const surface: VerbSurface<C> = {
+    main,
+    usage,
+    UsageError: SurfaceUsageError,
+    parseArgs,
+    usageError: (sentence: string) => usageErrorOf(sentence),
+  };
+  shells.set(tables, surface as VerbSurface<unknown>);
+  return surface;
 }

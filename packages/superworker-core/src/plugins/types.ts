@@ -275,6 +275,38 @@ export interface PluginInsertTarget {
 }
 
 /**
+ * The words one maintenance spec is rendered from: what the plugin's close judged (the metric, the
+ * read, the line and its knob, the method that owns the work), the mechanical completion rule, and
+ * the plugin's own closing paragraph (how the next close reads the debt back). The sections and the
+ * layout are the engine's (`ctx.maintenanceSpec`); these are only the words that differ from one
+ * metric to the next.
+ */
+export interface PluginMaintenanceWords {
+  /** The metric's own name for itself, as the reader sees it. */
+  readonly subject: string;
+  /** Where this number comes from (the metric's `where` cell). */
+  readonly where: string;
+  /** The number read at the close. */
+  readonly value: number;
+  /** The unit the number is read in (`''` when the metric carries none). */
+  readonly unit: string;
+  /** The line in force for this close. */
+  readonly line: number;
+  /** The knob the line was read from. */
+  readonly lineKnob: string;
+  /** The skill method that owns the work. */
+  readonly method: string;
+  /** The mechanical completion rule: what the next close must read. */
+  readonly criterion: string;
+  /** How to see the number the completion rule judges. */
+  readonly remedy: string;
+  /** The plugin's own closing-out paragraph: how the next close reads the number back. */
+  readonly closingReading: string;
+  /** Extra bullets under "How to do it" — this plugin's own policy words, whole lines without their line break; none by default. */
+  readonly howExtras?: readonly string[];
+}
+
+/**
  * The host context: everything a plugin can see at one timing, and nothing outside this surface.
  * What it gets is the scene the caller has already read — the line record, the node in hand, the ticket, the
  * graph snapshot — and not the path of the record directory, nor any gate that would read the records again;
@@ -317,6 +349,23 @@ export interface PluginContext {
   reading(key: string): Promise<number | null>;
   /** The ids of the unresolved nodes (`todo` or `shelved`) that one plugin identity inserted (the `inserted_by` cell), handed back sorted. */
   nodesInsertedBy(identity: string): string[];
+  /**
+   * Whether one reading crosses the line in force: the line is the last number still acceptable, so
+   * reading exactly the line is a crossing (the comparison is `>=`). A half that is not a number is
+   * not a crossing — a string is never guessed into a number and a boolean is a decision JSON spells
+   * out, the same reading `reading` applies. One comparison in one place: the plugins that judge a
+   * metric against its knob's line ask here instead of each carrying a comparison of its own.
+   */
+  crossesLine(value: unknown, line: unknown): boolean;
+  /**
+   * The one copy of a maintenance node's generated spec: why the node exists, the scope of this one
+   * pass, which skill owns it, and how done is counted. The sections and the landing path (this
+   * tree's own layout, for the node id handed in) are the engine's; the plugin hands the words that
+   * differ from one metric to the next. Written by the tool, not by the session that will run the
+   * node later — the judgement is mechanical by design, so the node is not handed the judgement
+   * along with it.
+   */
+  maintenanceSpec(nodeId: string, words: PluginMaintenanceWords): string;
   /** Run one plugin command in this process and hand back the text it answers; null when there is no answer (no such command, a failure, not text). */
   capture(argv: readonly string[]): Promise<string | null>;
   /**

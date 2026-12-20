@@ -8,7 +8,7 @@
  * `ctx` handed to it (`PluginContext`):
  *
  *     await ctx.knob(name)      the effective value of one knob down the whole chain
- *     ctx.nodesInsertedBy(id)   the ids of nodes still open (todo) that one dedupe identity inserted
+ *     ctx.nodesInsertedBy(id)   the ids of unresolved nodes (todo or shelved) that one dedupe identity inserted
  *     await ctx.base.declaration(import.meta.url)   this folder's own declaration, parsed by the engine
  *     await ctx.base.hostCapability(ctx.root)       the host's fork statement and where it lives
  *     await ctx.base.readRouteSession(ctx.root, id) this line's route-session anchor, through the seam

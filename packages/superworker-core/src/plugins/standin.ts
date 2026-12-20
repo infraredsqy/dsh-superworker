@@ -2,8 +2,9 @@ import { join } from 'node:path';
 import type { ConfigValue } from '../config';
 import { projectRootOf } from '../paths';
 import { cellOf, floorCell, group, isKnownKind, servedSources, wordsCell } from './cells';
+import { crossesLine, maintenanceSpecText } from './context';
 import { pluginBase } from './base';
-import type { PluginContext, PluginDeclaration, PluginInsertTarget } from './types';
+import type { PluginContext, PluginDeclaration, PluginInsertTarget, PluginMaintenanceWords } from './types';
 
 /**
  * doctor's stand-in context: the scene used when the implementation a declaration names is really asked once — a
@@ -62,6 +63,12 @@ export function standInContext(decl: PluginDeclaration, project: string): Plugin
     knob: (name: string) => Promise.resolve(values.get(name) ?? null),
     reading: (key: string) => Promise.resolve(numbers.get(key) ?? null),
     nodesInsertedBy: () => [],
+    // The judgement cells are the very functions a real context hands in — the one comparison and
+    // the one spec skeleton, not a stand-in reading of either; the landing path follows the
+    // stand-in's own `specPath` spelling.
+    crossesLine,
+    maintenanceSpec: (nodeId: string, words: PluginMaintenanceWords): string =>
+      maintenanceSpecText(words, join(project, 'stand-in', `${nodeId}.md`)),
     capture: () => Promise.resolve(''),
     run: () => Promise.resolve(true),
     specPath: (nodeId: string) => join(project, 'stand-in', `${nodeId}.md`),

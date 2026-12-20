@@ -2,7 +2,7 @@
  * The spark plugin's implementation: the one entry point its declaration names.
  *
  * This folder owns one record — `.superworker/sparks.json` — and one word of the command surface,
- * `spark`, with the four verbs the pool has. The declaration states the word and the files, and
+ * `spark`, with the five verbs the pool has. The declaration states the word and the files, and
  * states neither timing nor action: a plugin with only commands occupies no cell (the spared branch
  * of `declarationProblems` in `src/plugins/declare.ts`), so there is no close-time door here to ask.
  * A spark never enters the graph, and nothing in this folder writes `ideas.json`.

@@ -1,17 +1,14 @@
 /**
  * The instruction account's verbs: each verb is one entry of the command surface.
  *
- * The surface's mechanics are the engine's one copy, reached through the record base the host hands
- * in (`ctx.base.verbSurface`, see the engine's `src/plugins/verb-surface.ts`): line parsing,
- * closed-set and positional-count refusals, the usage page, the help spellings, and the lock the
- * writing verbs run under. What is left here is the account's own words: which flags and verbs
- * exist, what each verb does to the account, and the text a person reads. The tables below (FLAGS,
- * SPECS, RUNNERS) are this plugin's data; the surface is assembled from them on first use.
- *
- * `baseOf`, `usageError` and `surfaceOf`'s build-once cache are written out again, worded alike, in
- * the sibling command words `issue` and `spark` (differing only in the plugin's name): until an
- * engine-side seam exists to converge them, review holds the three to the sameness — the
- * convergence is never one plugin importing the other's file.
+ * The surface is the engine's per-word shell (`ctx.base.verbSurface`, the shell of this word's own
+ * tables in the engine's `src/plugins/verb-surface.ts`): hand it this word's tables and it answers
+ * the assembled surface — line parsing, closed-set and positional-count refusals, the usage page,
+ * the help spellings, and the lock the writing verbs run under. The assembly is the shell's own
+ * cache, keyed by this word's tables, and the refusal class is bound to this word's head by the
+ * shell. What is left here is the account's own words (which flags and verbs exist, what each verb
+ * does to the account, the text a person reads) and the two sentences naming this word's own cells
+ * when the host hands no base, or no `projectRootOf`, in.
  *
  * A command answers text or an exit code. A **usage error** (no verb named, unknown verb, a flag
  * the verb does not take, the wrong positional count, a value outside a flag's closed set, a
@@ -68,21 +65,7 @@ const NO_RECORD_LINES = [
   'That is not an error: work can start as usual.',
 ];
 
-// ═══ The command surface, assembled from the engine's one copy ════════════════
-
-let surface = null;
-
-function baseOf(ctx) {
-  const base = ctx === null || typeof ctx !== 'object' ? undefined : ctx.base;
-  if (base === undefined || base === null || typeof base.verbSurface !== 'function') {
-    throw new Error(
-      'the instruction tool reads its command surface and record base from the context the host hands ' +
-        'in (ctx.base), and this engine hands none in: update the engine, or install the build of this ' +
-        'plugin that still carries its own record base',
-    );
-  }
-  return base;
-}
+// ═══ The project a line acts on ══════════════════════════════════════════════
 
 /** The `--project` root resolution, the engine's one answer handed in as `ctx.projectRootOf`; read on every resolving call, so an engine without it is named as it is instead of failing with a bare `is not a function`. */
 function seamOf(ctx) {
@@ -95,46 +78,6 @@ function seamOf(ctx) {
     );
   }
   return seam;
-}
-
-function surfaceOf(base) {
-  if (surface === null) {
-    surface = base.verbSurface({
-      name: 'instruction',
-      head: USAGE_HEAD,
-      blurb: [
-        'the standing instruction account: one file per project, `.superworker/instructions.json`.',
-        'scopes: global / cycle (where an entry can be read from, not who remembers to resolve it).',
-        'scope node is retired: an old entry carrying it stays on the account, read by no view.',
-        'reaches: stage / boundary (when a worker reads it: while working, or only when closing out).',
-      ],
-      // This word's text is LF on every platform, unlike the seam's default (the platform's line
-      // ending).
-      eol: EOL,
-      // A refusal here is its sentence alone, not the head in front of it.
-      refusalHead: false,
-      // A line naming no verb is a refused line for this word, not a help request: the page goes out
-      // as the refusal, and the caller answers it with code 2.
-      emptyArgv: 'refuse',
-      flags: FLAGS,
-      specs: SPECS,
-      runners: RUNNERS,
-      // `add`'s own line checks run before the lock is taken: a refused sentence must not bring the
-      // lock's directory into being.
-      lineChecks: { add: checkAddLine },
-      writingVerbs: ['add', 'resolve', 'rm', 'revive'],
-      withWrite: (ctxOf, body) => withInstructionsLock(ctxOf.root, body, ctxOf.base),
-      contextOf,
-    });
-  }
-  return surface;
-}
-
-function usageError(sentence) {
-  if (surface === null) {
-    throw new Error('the instruction command surface is not assembled yet: run the tool through main');
-  }
-  return new surface.UsageError(sentence);
 }
 
 // ═══ The shape of one entry ══════════════════════════════════════════════════
@@ -353,14 +296,14 @@ const SPECS = {
  * directory included. An empty-after-trim sentence is a failure of the run — thrown plain, the host
  * answers `code: 1` — not a malformed line.
  */
-function checkAddLine(args) {
+function checkAddLine(args, ctx) {
   const { text, scope = 'global', target = 'stage' } = args.options;
   if (typeof text !== 'string' || text.trim() === '') throw new Error('text must not be empty');
   if (!VALID_SCOPES.includes(scope)) {
-    throw usageError(`scope must be one of ${JSON.stringify([...VALID_SCOPES])}, got ${JSON.stringify(scope)}`);
+    throw usageError(ctx, `scope must be one of ${JSON.stringify([...VALID_SCOPES])}, got ${JSON.stringify(scope)}`);
   }
   if (!VALID_TARGETS.includes(target)) {
-    throw usageError(`target must be one of ${JSON.stringify([...VALID_TARGETS])}, got ${JSON.stringify(target)}`);
+    throw usageError(ctx, `target must be one of ${JSON.stringify([...VALID_TARGETS])}, got ${JSON.stringify(target)}`);
   }
 }
 
@@ -549,6 +492,59 @@ function contextOf(args, ctx) {
   return { ...ctx, root: seamOf(ctx)(named, ctx.root) };
 }
 
+// ═══ The command surface: the engine's per-word shell ════════════════════════
+
+/** This word's tables: the account's own words on the engine's one shell. */
+const TABLES = {
+  name: 'instruction',
+  head: USAGE_HEAD,
+  blurb: [
+    'the standing instruction account: one file per project, `.superworker/instructions.json`.',
+    'scopes: global / cycle (where an entry can be read from, not who remembers to resolve it).',
+    'scope node is retired: an old entry carrying it stays on the account, read by no view.',
+    'reaches: stage / boundary (when a worker reads it: while working, or only when closing out).',
+  ],
+  // This word's text is LF on every platform, unlike the shell's default (the platform's line
+  // ending).
+  eol: EOL,
+  // A refusal here is its sentence alone, not the head in front of it.
+  refusalHead: false,
+  // A line naming no verb is a refused line for this word, not a help request: the page goes out
+  // as the refusal, and the caller answers it with code 2.
+  emptyArgv: 'refuse',
+  flags: FLAGS,
+  specs: SPECS,
+  runners: RUNNERS,
+  // `add`'s own line checks run before the lock is taken: a refused sentence must not bring the
+  // lock's directory into being.
+  lineChecks: { add: checkAddLine },
+  writingVerbs: ['add', 'resolve', 'rm', 'revive'],
+  withWrite: (ctxOf, body) => withInstructionsLock(ctxOf.root, body, ctxOf.base),
+  contextOf,
+};
+
+/**
+ * The shell of this word: the base is read on **every** call, and a caller that hands in a context
+ * without one is answered with the sentence below, whichever call it is and however many calls ran
+ * before it. The surface itself is the shell's own assembly, cached per tables.
+ */
+function shellOf(ctx) {
+  const base = ctx === null || typeof ctx !== 'object' ? undefined : ctx.base;
+  if (base === undefined || base === null || typeof base.verbSurface !== 'function') {
+    throw new Error(
+      'the instruction tool reads its command surface and record base from the context the host hands ' +
+        'in (ctx.base), and this engine hands none in: update the engine, or install the build of this ' +
+        'plugin that still carries its own record base',
+    );
+  }
+  return base.verbSurface(TABLES);
+}
+
+/** A refusal about how the line was written: the shell's own class, this word's head already bound (and, this word declaring so, the sentence alone). */
+function usageError(ctx, sentence) {
+  return shellOf(ctx).usageError(sentence);
+}
+
 /**
  * The entry point: argv's first cell is the verb (the declaration says `keep_name: false`, so the
  * host takes the command word off); the rest is the assembled surface's to parse, refuse, lock, and
@@ -560,7 +556,5 @@ function contextOf(args, ctx) {
  * usage refusal, answered with the exit code 2.
  */
 export async function main(argv, ctx) {
-  // The base is read on **every** call, not only on the one that assembles the surface: a caller
-  // that hands in a context without one is answered with the sentence below, whichever call it is.
-  return surfaceOf(baseOf(ctx)).main(argv, ctx);
+  return shellOf(ctx).main(argv, ctx);
 }

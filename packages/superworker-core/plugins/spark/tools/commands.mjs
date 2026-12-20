@@ -1,22 +1,16 @@
 /**
  * The spark pool's verbs: each verb is one entry of the command surface.
  *
- * **The surface's mechanics are the engine's one copy**, reached through the record base the host
- * hands in (`ctx.base.verbSurface`, see the engine's `src/plugins/verb-surface.ts`): splitting a line
- * into flags and positional arguments, the closed-set and positional-count refusals, the usage page,
- * the help spellings, and the lock the writing verbs run under. What is left here is the pool's own
- * words: which flags and verbs exist, what each verb does to the pool, and the text a person reads.
- * The tables below (FLAGS, SPECS, RUNNERS, WRITING_VERBS) are this plugin's data; the surface is
- * assembled from them on first use.
- *
- * One piece here is a copy that is named as one: the guard below — `baseOf` (the base the host hands
- * in, named as absent when it is not), `usageError` (the refusal class bound to the assembled
- * surface), and `surfaceOf`'s build-once cache — is written out again in the sibling command words
- * `issue` and `instruction` (`plugins/issue/tools/commands.mjs`, `plugins/instruction/tools/
- * commands.mjs`), differing only in the plugin's name. The convergence point is an engine-side seam
- * (the record base handing each word its own shell), which does not exist yet; until it does the
- * three stay worded alike and review holds them to it — the convergence is never one plugin
- * importing the other's file.
+ * The surface is the engine's per-word shell (`ctx.base.verbSurface`, the shell of this word's own
+ * tables in the engine's `src/plugins/verb-surface.ts`): hand it this word's tables and it answers
+ * the assembled surface — splitting a line into flags and positional arguments, the closed-set and
+ * positional-count refusals, the usage page, the help spellings, and the lock the writing verbs run
+ * under. The assembly is the shell's own cache, keyed by this word's tables, and the usage page is
+ * rendered at every call — the record directory's name in the blurb is the base's own layout read
+ * then, so a long-lived process that switches projects reads the help of the project in hand. What
+ * is left here is the pool's own words (which flags and verbs exist, what each verb does to the
+ * pool, the text a person reads) and the one guard sentence naming this word's own cell when the
+ * host hands no base in.
  *
  * A spark is **not graph work**: it carries no dependencies, buys no scheduling and never enters
  * `ideas.json`. `add` parks one; `promote` records what it turned into (a node id or a cycle name —
@@ -47,84 +41,6 @@ import {
 
 /** The head of the usage page, and of every usage error's sentence. */
 const USAGE_HEAD = 'usage: spark <verb> [options]';
-
-// ═══ The command surface, assembled from the engine's one copy ════════════════
-
-/**
- * The surface of this command word, built once per process from the tables below. The base arrives
- * on the context the host hands in — a build of this plugin run by an engine that hands none in is
- * named as it is, instead of failing obscurely.
- */
-let surface = null;
-
-function baseOf(ctx) {
-  const base = ctx === null || typeof ctx !== 'object' ? undefined : ctx.base;
-  if (base === undefined || base === null || typeof base.verbSurface !== 'function') {
-    throw new Error(
-      'the spark tool reads its command surface and record base from the context the host hands in '
-        + '(ctx.base), and this engine hands none in: update the engine, or install the build of this '
-        + 'plugin that still carries its own record base',
-    );
-  }
-  return base;
-}
-
-function surfaceOf(ctx) {
-  if (surface === null) {
-    // The record directory's name in the usage page is the base's own layout (this folder spells no
-    // `.superworker` of its own anywhere): <root>/<that last segment>/sparks.json.
-    const recordName = basename(baseOf(ctx).recordDir(ctx.root));
-    surface = baseOf(ctx).verbSurface({
-      name: 'spark',
-      head: USAGE_HEAD,
-      blurb: [
-        `the spark pool: ideas parked outside the graph, at \`<root>/${recordName}/sparks.json\`.`,
-        'A spark carries no dependencies and never schedules. `promote` records what it turned into (a node id or a',
-        'cycle name) without touching the graph; `done` marks one finished outside the pipeline; `drop` sets it aside;',
-        '`list` reads the open sparks (`--all` puts the closed ones back).',
-      ],
-      flags: FLAGS,
-      specs: SPECS,
-      runners: RUNNERS,
-      writingVerbs: [...WRITING_VERBS],
-      withWrite: (ctxOf, body) => withSparksLock(ctxOf.root, body, ctxOf.base),
-      // The two refusals a well-formed line can still carry about its own content are decided before
-      // the lock is taken: a refused line reaches no record, so it cannot bring the lock's own
-      // directory into being on its way.
-      lineChecks: {
-        add: (parsed) => {
-          const title = parsed.positional[0];
-          if (typeof title !== 'string' || title.trim() === '') {
-            throw usageError('a spark needs a title: write the idea as the positional argument');
-          }
-        },
-        promote: (parsed) => {
-          const node = parsed.options.node;
-          const cycle = parsed.options.cycle;
-          if (node === undefined && cycle === undefined) {
-            throw usageError('--node <node-id> or --cycle <cycle-name>: a promoted spark records what it became');
-          }
-          if (node !== undefined && cycle !== undefined) {
-            throw usageError('--node and --cycle name one target each: give one of the two');
-          }
-          const target = node ?? cycle;
-          if (typeof target !== 'string' || target.trim() === '') {
-            throw usageError('the target must be a node id or a cycle name');
-          }
-        },
-      },
-    });
-  }
-  return surface;
-}
-
-/** The refusal about how the line was written: `code: 2`, the same the core's own parser answers a usage error with. */
-function usageError(sentence) {
-  if (surface === null) {
-    throw new Error('the spark command surface is not assembled yet: run the tool through main');
-  }
-  return new surface.UsageError(sentence);
-}
 
 // ═══ The argument surface ════════════════════════════════════════════════════
 
@@ -351,6 +267,77 @@ const RUNNERS = {
  */
 const WRITING_VERBS = new Set(['add', 'promote', 'done', 'drop']);
 
+// ═══ The command surface: the engine's per-word shell ════════════════════════
+
+/**
+ * This word's tables. The blurb is a renderer, not frozen lines: the record directory's name comes
+ * from the base's own layout (this folder spells no `.superworker` of its own anywhere) and is read
+ * at every render — <root>/<that last segment>/sparks.json — so the page follows the project the
+ * line in hand acts on.
+ */
+const TABLES = {
+  name: 'spark',
+  head: USAGE_HEAD,
+  blurb: (ctx) => [
+    `the spark pool: ideas parked outside the graph, at \`<root>/${basename(ctx.base.recordDir(ctx.root))}/sparks.json\`.`,
+    'A spark carries no dependencies and never schedules. `promote` records what it turned into (a node id or a',
+    'cycle name) without touching the graph; `done` marks one finished outside the pipeline; `drop` sets it aside;',
+    '`list` reads the open sparks (`--all` puts the closed ones back).',
+  ],
+  flags: FLAGS,
+  specs: SPECS,
+  runners: RUNNERS,
+  writingVerbs: [...WRITING_VERBS],
+  withWrite: (ctxOf, body) => withSparksLock(ctxOf.root, body, ctxOf.base),
+  // The two refusals a well-formed line can still carry about its own content are decided before
+  // the lock is taken: a refused line reaches no record, so it cannot bring the lock's own
+  // directory into being on its way.
+  lineChecks: {
+    add: (parsed, ctx) => {
+      const title = parsed.positional[0];
+      if (typeof title !== 'string' || title.trim() === '') {
+        throw usageError(ctx, 'a spark needs a title: write the idea as the positional argument');
+      }
+    },
+    promote: (parsed, ctx) => {
+      const node = parsed.options.node;
+      const cycle = parsed.options.cycle;
+      if (node === undefined && cycle === undefined) {
+        throw usageError(ctx, '--node <node-id> or --cycle <cycle-name>: a promoted spark records what it became');
+      }
+      if (node !== undefined && cycle !== undefined) {
+        throw usageError(ctx, '--node and --cycle name one target each: give one of the two');
+      }
+      const target = node ?? cycle;
+      if (typeof target !== 'string' || target.trim() === '') {
+        throw usageError(ctx, 'the target must be a node id or a cycle name');
+      }
+    },
+  },
+};
+
+/**
+ * The shell of this word: the base is read on **every** call, and a caller that hands in a context
+ * without one is answered with the sentence below, whichever call it is and however many calls ran
+ * before it. The surface itself is the shell's own assembly, cached per tables.
+ */
+function shellOf(ctx) {
+  const base = ctx === null || typeof ctx !== 'object' ? undefined : ctx.base;
+  if (base === undefined || base === null || typeof base.verbSurface !== 'function') {
+    throw new Error(
+      'the spark tool reads its command surface and record base from the context the host hands in '
+        + '(ctx.base), and this engine hands none in: update the engine, or install the build of this '
+        + 'plugin that still carries its own record base',
+    );
+  }
+  return base.verbSurface(TABLES);
+}
+
+/** A refusal about how the line was written: the shell's own class, `code: 2`, this word's head already bound. */
+function usageError(ctx, sentence) {
+  return shellOf(ctx).usageError(sentence);
+}
+
 /**
  * The command's entry point: the first entry of argv is the verb (the declaration says
  * `keep_name: false`, so the host takes the command word off). The line is parsed, its refusals
@@ -359,5 +346,5 @@ const WRITING_VERBS = new Set(['add', 'promote', 'done', 'drop']);
  * base, and hands the line over.
  */
 export async function main(argv, ctx) {
-  return surfaceOf(ctx).main(argv, ctx);
+  return shellOf(ctx).main(argv, ctx);
 }

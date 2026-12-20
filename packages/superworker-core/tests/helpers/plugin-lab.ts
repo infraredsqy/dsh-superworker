@@ -2,9 +2,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { open, type Superworker } from '../../src/open';
+import { crossesLine, maintenanceSpecText } from '../../src/plugins/context';
 import { pluginBase } from '../../src/plugins/base';
 import { projectRootOf } from '../../src/paths';
-import type { PluginContext } from '../../src/plugins/types';
+import type { PluginContext, PluginMaintenanceWords } from '../../src/plugins/types';
 
 /**
  * The stage for plugin tests: a project root (already initialised), a home walled into the root,
@@ -213,6 +214,12 @@ export function fakeContext(overrides: Partial<PluginContext> = {}): PluginConte
     nodesInsertedBy() {
       return [];
     },
+    // The judgement cells are the engine's own (the one comparison and the one spec skeleton), so a
+    // hand-built context answers a door that asks them exactly as a real one would; the landing
+    // path follows this context's own `specPath` spelling.
+    crossesLine,
+    maintenanceSpec: (nodeId: string, words: PluginMaintenanceWords): string =>
+      maintenanceSpecText(words, join(root, '.superworker', 'nodes', nodeId, 'spec.md')),
     async capture() {
       return null;
     },
