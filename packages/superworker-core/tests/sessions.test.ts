@@ -8,12 +8,10 @@ import { createSessionsNamespace, type SessionShow, type SessionsNamespace } fro
 import type { SessionNoteRecord } from '../src/types';
 
 /**
- * The read-only face of session notes: list gives the whole book, show gives one node's page.
- * Notes on disk are written by the host (this machine's session ids never enter the record), so
- * the stage here follows the on-disk shape: only the reading is pinned. The host column is this
- * engine's one host: every entry reads and shows as `dsh`, whatever word the file carries — an
- * older or unknown word is data another implementation left, never an error; the writer carries
- * it forward byte for byte and writes its own entries as `dsh`.
+ * The session notes face: list gives the whole book, show gives one node's page, and note writes
+ * entries with the host that opened them. Valid non-empty host strings (e.g. `dsh`, `antigravity`,
+ * `zcode`) are preserved on both write and read; missing, empty, or invalid hosts default to `dsh`
+ * for backward compatibility with legacy records.
  */
 
 let root: string;
@@ -71,7 +69,7 @@ describe('show: one page for one node', () => {
     expect(await sessions.show(node)).toEqual(page(node, { v: 1, discussion: [], run: [] }));
   });
 
-  it('both lists read back separately, with session, host, timestamp and source; an old host word reads as dsh', async () => {
+  it('both lists read back separately, preserving valid non-empty host, timestamp and source', async () => {
     writeNote(node, {
       v: 1,
       discussion: [{ session: 'dsh-1', host: 'dsh', at: '2026-01-01T00:00:00Z' }],
@@ -80,20 +78,20 @@ describe('show: one page for one node', () => {
     expect(await sessions.show(node)).toEqual(page(node, {
       v: 1,
       discussion: [{ session: 'dsh-1', host: 'dsh', at: '2026-01-01T00:00:00Z' }],
-      run: [{ session: 'sess_z', host: 'dsh', at: null, source: 'ledger' }],
+      run: [{ session: 'sess_z', host: 'zcode', at: null, source: 'ledger' }],
     }));
   });
 
-  it('the written host is data, not a reading: every entry shows the one host this engine opens, whatever the word or the id shape', async () => {
+  it('the written host is preserved as recorded, whatever the host name or id shape', async () => {
     writeNote(node, {
       v: 1,
       discussion: [{ session: 'sess_looks_like_zcode', host: 'dsh', at: null }],
-      run: [{ session: 'plain-id', host: 'zcode', at: null }],
+      run: [{ session: 'plain-id', host: 'antigravity', at: null }],
     });
     expect(await sessions.show(node)).toEqual(page(node, {
       v: 1,
       discussion: [{ session: 'sess_looks_like_zcode', host: 'dsh', at: null }],
-      run: [{ session: 'plain-id', host: 'dsh', at: null }],
+      run: [{ session: 'plain-id', host: 'antigravity', at: null }],
     }));
   });
 
@@ -108,13 +106,15 @@ describe('show: one page for one node', () => {
     expect(await sessions.show(node)).toEqual(page(node, { v: 1, discussion: [], run: [] }));
   });
 
-  it('entries that make no sense are dropped; a missing host means dsh; an unreadable timestamp becomes null', async () => {
+  it('entries that make no sense are dropped; a missing, empty, or invalid host defaults to dsh; an unreadable timestamp becomes null', async () => {
     writeNote(node, {
       v: 1,
       discussion: [
         { host: 'dsh', at: '2026-01-01T00:00:00Z' },
         'not an object',
         { session: 'sess_abc', at: 5 },
+        { session: 'sess_empty_host', host: '   ', at: null },
+        { session: 'sess_bad_host', host: 123, at: null },
         { session: 'plain-id', at: '2026-01-01T00:00:00Z', source: 7 },
       ],
       run: 'not a list',
@@ -123,28 +123,30 @@ describe('show: one page for one node', () => {
       v: 1,
       discussion: [
         { session: 'sess_abc', host: 'dsh', at: null },
+        { session: 'sess_empty_host', host: 'dsh', at: null },
+        { session: 'sess_bad_host', host: 'dsh', at: null },
         { session: 'plain-id', host: 'dsh', at: '2026-01-01T00:00:00Z' },
       ],
       run: [],
     }));
   });
 
-  it('a word outside any vocabulary does not stop the reading: the page reads, and that entry shows the one host', async () => {
+  it('a valid non-empty host outside dsh is preserved on read', async () => {
     writeNote(node, {
       v: 1,
       discussion: [
         { session: 's1', host: 'dsh', at: null },
         { session: 's2', host: 'codex', at: null },
       ],
-      run: [],
+      run: [{ session: 's3', host: 'antigravity', at: null }],
     });
     expect(await sessions.show(node)).toEqual(page(node, {
       v: 1,
       discussion: [
         { session: 's1', host: 'dsh', at: null },
-        { session: 's2', host: 'dsh', at: null },
+        { session: 's2', host: 'codex', at: null },
       ],
-      run: [],
+      run: [{ session: 's3', host: 'antigravity', at: null }],
     }));
   });
 
@@ -174,14 +176,14 @@ describe('list: the whole book of session notes', () => {
     expect(rows[1]!.note.run).toEqual([{ session: 'r-b', host: 'dsh', at: null }]);
   });
 
-  it('one file naming an older host word is in the book like any other, its entry read as dsh', async () => {
+  it('one file naming a non-dsh host word preserves it in list and show', async () => {
     writeNote(NODE_A, { v: 1, discussion: [{ session: 's', host: 'codex', at: null }], run: [] });
     writeNote(NODE_B, { v: 1, discussion: [{ session: 'd', host: 'dsh', at: null }], run: [] });
     const rows = await sessions.list();
     expect(rows.map((row) => row.node)).toEqual([NODE_A, NODE_B]);
-    // Asked for on its own, that same page reads the word as data too.
+    expect(rows[0]!.note.discussion).toEqual([{ session: 's', host: 'codex', at: null }]);
     writeGraph([NODE_A, NODE_B]);
-    expect((await sessions.show(NODE_A)).discussion).toEqual([{ session: 's', host: 'dsh', at: null }]);
+    expect((await sessions.show(NODE_A)).discussion).toEqual([{ session: 's', host: 'codex', at: null }]);
   });
 });
 
@@ -203,24 +205,47 @@ describe('note: the one writer on the session book', () => {
     expect(readFileSync(notePath(NODE_A), 'utf8')).toBe(before);
   });
 
-  it('an old record still reads and is written back as it was: host: zcode shows dsh, and the written word stays on disk', async () => {
+  it('records an explicit host such as antigravity on disk and preserves it on read', async () => {
+    writeGraph([NODE_A]);
+    expect(await sessions.note(NODE_A, 'run', 'ag-session-1', 'antigravity')).toBe(true);
+    const note = JSON.parse(readFileSync(notePath(NODE_A), 'utf8'));
+    expect(note.run).toHaveLength(1);
+    expect(note.run[0]).toMatchObject({ session: 'ag-session-1', host: 'antigravity' });
+    expect((await sessions.show(NODE_A)).run[0]!.host).toBe('antigravity');
+    expect((await sessions.list())[0]!.note.run[0]!.host).toBe('antigravity');
+  });
+
+  it('normalizes empty or whitespace-only host on write to dsh', async () => {
+    expect(await sessions.note(NODE_A, 'run', 'session-empty', '')).toBe(true);
+    expect(await sessions.note(NODE_A, 'run', 'session-blank', '   ')).toBe(true);
+    const note = JSON.parse(readFileSync(notePath(NODE_A), 'utf8'));
+    expect(note.run.map((entry: { host: string }) => entry.host)).toEqual(['dsh', 'dsh']);
+  });
+
+  it('uses open({ drivingHost }) as default host when sessions.note omits host', async () => {
+    const agHandle = open(root, { drivingHost: 'antigravity' });
+    expect(await agHandle.sessions.note(NODE_A, 'run', 'ag-default-1')).toBe(true);
+    const note = JSON.parse(readFileSync(notePath(NODE_A), 'utf8'));
+    expect(note.run[0]).toMatchObject({ session: 'ag-default-1', host: 'antigravity' });
+  });
+
+  it('preserves existing host entries on carry-forward rewrite and read', async () => {
     const talked = { session: 'sess_talk', host: 'zcode', at: '2026-01-01T00:00:00Z', source: 'ledger' };
     writeGraph([NODE_A]);
     writeNote(NODE_A, { v: 1, discussion: [talked], run: [] });
-    // The reading side: the old word is data, the entry shows the host this engine opens.
-    expect((await sessions.show(NODE_A)).discussion).toEqual([{ ...talked, host: 'dsh' }]);
+    expect((await sessions.show(NODE_A)).discussion).toEqual([talked]);
 
-    expect(await sessions.note(NODE_A, 'run', 'session-run-1')).toBe(true);
+    expect(await sessions.note(NODE_A, 'run', 'session-run-1', 'antigravity')).toBe(true);
     const text = readFileSync(notePath(NODE_A), 'utf8');
     const note = JSON.parse(text);
     expect(note.discussion).toEqual([talked]);
-    // Byte for byte: the rewrite carries the word another implementation wrote.
     expect(text).toContain('"host": "zcode"');
     expect(note.run).toEqual([
-      { session: 'session-run-1', host: 'dsh', at: expect.any(String) },
+      { session: 'session-run-1', host: 'antigravity', at: expect.any(String) },
     ]);
-    // And the page read after the rewrite shows that entry as the DSH host as well.
-    expect((await sessions.show(NODE_A)).run[0]!.host).toBe('dsh');
+    const shown = await sessions.show(NODE_A);
+    expect(shown.discussion[0]!.host).toBe('zcode');
+    expect(shown.run[0]!.host).toBe('antigravity');
   });
 });
 

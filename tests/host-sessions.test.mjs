@@ -11,7 +11,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { absentError, fakeWorkspaceFiles } from './helpers/workspace-files-port.mjs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { readClaims, readNodeConfigs, readRelayFaultsRaw, readSessionNotes, readTickets } from '../src/host/sessions.ts'
+import { noteOpenedSession } from '../src/host/session-note.ts'
 
 /** This file's own cases on top of the shared stand-in: the whole layer absent from the workspace,
  * and files listed but unreadable (plus a directory entry nothing should try to carry over). */
@@ -169,4 +173,21 @@ test('readNodeConfigs returns only sorted node ids with non-empty JSON object co
   assert.deepEqual(await readNodeConfigs(port, scope, signal), ['n-a', 'n-b'])
   assert.deepEqual(await readNodeConfigs(fakePort({}, { absent: true }), scope, signal), [])
   await assert.rejects(() => readNodeConfigs(fakePort({}, { refuse: true }), scope, signal), { message: /refused/u })
+})
+
+test('noteOpenedSession forwards explicit host and defaults to dsh when omitted', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-host-session-note-'))
+  try {
+    await noteOpenedSession(root, 'n-ag', 'sess-ag', 'antigravity')
+    const agNote = JSON.parse(readFileSync(join(root, '.superworker', 'meta', 'sessions', 'n-ag.json'), 'utf8'))
+    assert.equal(agNote.run[0].session, 'sess-ag')
+    assert.equal(agNote.run[0].host, 'antigravity')
+
+    await noteOpenedSession(root, 'n-dsh', 'sess-dsh')
+    const dshNote = JSON.parse(readFileSync(join(root, '.superworker', 'meta', 'sessions', 'n-dsh.json'), 'utf8'))
+    assert.equal(dshNote.run[0].session, 'sess-dsh')
+    assert.equal(dshNote.run[0].host, 'dsh')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

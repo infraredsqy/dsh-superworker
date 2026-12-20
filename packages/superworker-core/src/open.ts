@@ -91,7 +91,7 @@ export function open(root: string, options: RecordOpenOptions = {}): Superworker
       declaredKnobsOf: (dir) =>
         pluginAssemblyOf(dir, options.pluginsDir, undefined, options.disabledPlugins).knobs(),
     }),
-    sessions: createSessionsNamespace(root),
+    sessions: createSessionsNamespace(root, options.drivingHost),
     locations: recordLocations(root),
   };
   executors.set(superworker, options.executor);

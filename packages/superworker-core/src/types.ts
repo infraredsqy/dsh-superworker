@@ -173,16 +173,15 @@ export interface HandoffRecord {
 
 // ── session file ─────────────────────────────────────────────────────────────
 
-/** The host that opens sessions: this engine opens DSH sessions and nothing else, so the vocabulary is this one word. */
-export type SessionHost = 'dsh';
+/** The host that opens sessions (e.g. `'dsh'`, `'antigravity'`). */
+export type SessionHost = string;
 
 /** One entry of a session file: which session, which host opened it, when (null when unknown, no timestamp is made up). */
 export interface SessionNoteEntry {
   session: string;
   /**
-   * The host this engine opens sessions with. A note may still carry an older word (another
-   * implementation writes those records too): it stays on disk as written, and reading it is never
-   * an error — every entry reads and shows as the DSH host (see `src/sessions.ts`).
+   * The host that opened this session (e.g. `'dsh'`, `'antigravity'`). Legacy entries without a
+   * valid non-empty host read as `'dsh'`.
    */
   host: SessionHost;
   at: SecondsTimestamp | null;

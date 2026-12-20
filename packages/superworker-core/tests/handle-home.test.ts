@@ -64,9 +64,9 @@ describe('the handle homeDir: one machine layer for the settings faces', () => {
     const superworker = open(root, { homeDir: homeA });
 
     expect(await superworker.config.get('max_agents')).toEqual({ value: 5, source: 'global' });
-    // The session lists read off the record: the written word is data, and the host is this engine's own.
-    expect((await superworker.sessions.show(node)).run[0]!.host).toBe('dsh');
-    expect((await superworker.sessions.list())[0]!.note.run[0]!.host).toBe('dsh');
-    expect((await superworker.ledger.dag.info(node)).sessions!.run[0]!.host).toBe('dsh');
+    // The session lists read off the record: the recorded host is preserved, not overwritten.
+    expect((await superworker.sessions.show(node)).run[0]!.host).toBe('zcode');
+    expect((await superworker.sessions.list())[0]!.note.run[0]!.host).toBe('zcode');
+    expect((await superworker.ledger.dag.info(node)).sessions!.run[0]!.host).toBe('zcode');
   });
 });

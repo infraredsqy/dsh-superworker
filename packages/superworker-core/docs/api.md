@@ -50,6 +50,7 @@
 
 - 会话 ID 属于本机佐证（`.superworker/meta/sessions/<节点>.json`），不跨机同步。
 - **读侧容忍、写侧幂等**：单档缺失或损坏读作空档（不拖垮 `list`）；`note` 在项目记录锁内合并去重，同一会话已存在时返回 `false`，避免宿主重试写出重复条目。
+- **保留宿主标识**：读写保留非空 `host` 字串，缺失或非法值回落 `'dsh'`；`note` 未显式指定宿主时沿用 `open` 的 `drivingHost`（缺省仍为 `'dsh'`）。
 
 ## `superworker.conductor`（流水线推线与预演）
 

@@ -42,14 +42,14 @@ export interface SessionsNamespace {
    * two writers a node can have — the host that opens its session and an engine path noting a
    * discussion entry — never lose one another's entries.
    */
-  note(node: string, role: SessionNoteRole, session: string): Promise<boolean>;
+  note(node: string, role: SessionNoteRole, session: string, host?: SessionHost): Promise<boolean>;
 }
 
 /** The version of the session file: a version other than this makes the record count as never written. */
 const NOTE_VERSION = 1;
 
-/** The one host this engine opens sessions with: every entry reads as it, whatever word the file carries. */
-const ASSUMED_HOST: SessionHost = 'dsh';
+/** Fallback host when a caller or legacy record omits a valid non-empty host. */
+const DEFAULT_HOST: SessionHost = 'dsh';
 
 /** The names of the two lists, which are also how `reading` reads them. */
 const ROLES = ['discussion', 'run'] as const;
@@ -61,33 +61,26 @@ function emptyNote(): SessionNoteRecord {
   return { v: 1, discussion: [], run: [] };
 }
 
-/**
- * How one entry's stated host reads, the two lists of one note:
- *
- * - `read` — the reading shape: the host always answers the DSH host, whatever word the entry states
- *   (an old record carrying another implementation's word is data, not an error);
- * - `keep` — the rewrite shape: a stated host is kept **byte for byte as written** (another
- *   implementation writes these records too, and a rewrite is not the place that edits its words), a
- *   missing one takes the DSH host.
- */
-type HostPolicy = 'read' | 'keep';
+/** Normalize a host value: preserve any valid non-empty string, otherwise fall back to `'dsh'`. */
+function normalizeHost(host: unknown): SessionHost {
+  if (typeof host !== 'string') return DEFAULT_HOST;
+  const trimmed = host.trim();
+  return trimmed === '' ? DEFAULT_HOST : trimmed;
+}
 
 /**
  * The shape an entry is recognised by under any reading: entries without an object shape or a session
- * id are dropped, an unrecognisable timestamp is null (none is made up), and the host reads per the
- * `HostPolicy` above. The stated word is asserted into `SessionHost` where it is kept: the type is the
- * one host this engine opens sessions with, while the file may still carry an older word as data.
+ * id are dropped, an unrecognisable timestamp is null (none is made up), and a valid non-empty host
+ * is preserved (missing, empty, or non-string hosts fall back to `'dsh'`).
  */
-function cleanEntry(raw: unknown, hostPolicy: HostPolicy): SessionNoteEntry | null {
+function cleanEntry(raw: unknown): SessionNoteEntry | null {
   if (!isJsonObject(raw)) return null;
   const entry = raw as Record<string, unknown>;
   const session = entry.session;
   if (typeof session !== 'string' || session === '') return null;
-  const stated = entry.host;
-  const host = hostPolicy === 'keep' && typeof stated === 'string' ? (stated as SessionHost) : ASSUMED_HOST;
   const clean: SessionNoteEntry = {
     session,
-    host,
+    host: normalizeHost(entry.host),
     at: typeof entry.at === 'string' ? (entry.at as SecondsTimestamp) : null,
   };
   if (typeof entry.source === 'string') clean.source = entry.source;
@@ -96,17 +89,17 @@ function cleanEntry(raw: unknown, hostPolicy: HostPolicy): SessionNoteEntry | nu
 
 /**
  * One raw session file in the reading shape: two lists, entries outside the closed set dropped, and
- * every entry's host read by the one `HostPolicy` its caller states. Nothing in the file can stop the
- * read — one loop, so the fields an entry carries are decided in one place for the reader and the
- * writer that carries a note forward.
+ * every entry's valid non-empty host preserved. Nothing in the file can stop the read — one loop, so
+ * the fields an entry carries are decided in one place for the reader and the writer that carries a
+ * note forward.
  */
-export function cleanEntries(record: Record<string, unknown>, hostPolicy: HostPolicy): SessionNoteRecord {
+export function cleanEntries(record: Record<string, unknown>): SessionNoteRecord {
   const note = emptyNote();
   for (const role of ROLES) {
     const entries = record[role];
     if (!Array.isArray(entries)) continue;
     for (const entry of entries) {
-      const clean = cleanEntry(entry, hostPolicy);
+      const clean = cleanEntry(entry);
       if (clean !== null) note[role].push(clean);
     }
   }
@@ -139,14 +132,14 @@ async function readRawNote(paths: RecordPaths, nodeId: string): Promise<Record<s
  * One node's session file, always in the reading shape: two lists, empty when nothing was written.
  *
  * This is the one reading `show` and the node detail both use: the file first, and nothing else to
- * read (an unreadable file is a page that says nothing, never a refusal). The host column always
- * answers the one host this engine opens sessions with.
+ * read (an unreadable file is a page that says nothing, never a refusal). Each entry's recorded
+ * non-empty host is preserved, with missing or invalid hosts defaulting to `'dsh'`.
  */
 export async function readSessionNote(root: string, nodeId: string): Promise<SessionNoteRecord> {
   const paths = recordPaths(root);
   const record = await readRawNote(paths, nodeId);
   if (record === null) return emptyNote();
-  return cleanEntries(record, 'read');
+  return cleanEntries(record);
 }
 
 /**
@@ -157,14 +150,15 @@ export async function readSessionNote(root: string, nodeId: string): Promise<Ses
  * noting two sessions on one node cannot lose one another. A caller already holding the lock (the
  * node registration writes its discussion note inside its own read-change-write) may call this: the
  * lock is re-entrant for the process. The file is rewritten in the canonical shape — two lists,
- * `{v, discussion, run}` — and everything the old file carried forward comes back through the
- * writer's own cleaning (see `cleanEntries` with the `keep` host policy); nothing else is touched.
+ * `{v, discussion, run}` — and everything the old file carried forward comes back through
+ * `cleanEntries`; nothing else is touched.
  */
 export async function appendSessionNote(
   root: string,
   nodeId: string,
   role: SessionNoteRole,
   session: string,
+  host?: SessionHost,
 ): Promise<boolean> {
   if (role !== 'discussion' && role !== 'run') {
     throw new Error(`session note role must be one of ${JSON.stringify([...ROLES])}, got ${JSON.stringify(role)}`);
@@ -172,12 +166,13 @@ export async function appendSessionNote(
   if (typeof session !== 'string' || session === '') {
     throw new Error('a session note entry needs a session id');
   }
+  const normalizedHost = normalizeHost(host);
   const paths = recordPaths(root);
   return withLedgerLock(paths, async () => {
     const raw = await readRawNote(paths, nodeId);
-    const note = raw === null ? emptyNote() : cleanEntries(raw, 'keep');
+    const note = raw === null ? emptyNote() : cleanEntries(raw);
     if (note[role].some((entry) => entry.session === session)) return false;
-    note[role].push({ session, host: ASSUMED_HOST, at: nowSeconds() });
+    note[role].push({ session, host: normalizedHost, at: nowSeconds() });
     await atomicWriteJson(sessionNotePath(paths, nodeId), note, jsonOptionsForRecord('session-note'));
     return true;
   });
@@ -261,7 +256,7 @@ function titleOn(nodes: Readonly<Record<string, NodeRecord>>, nodeId: string): s
 }
 
 /** Assemble the sessions namespace: one per project root. */
-export function createSessionsNamespace(root: string): SessionsNamespace {
+export function createSessionsNamespace(root: string, defaultHost?: SessionHost): SessionsNamespace {
   const paths = recordPaths(root);
 
   return {
@@ -285,7 +280,7 @@ export function createSessionsNamespace(root: string): SessionsNamespace {
         const node = name.slice(0, -'.json'.length);
         const record = await readRawNote(paths, node);
         if (record === null) continue;
-        const note = cleanEntries(record, 'read');
+        const note = cleanEntries(record);
         // A session file that can say nothing does not enter the listing: an empty file is not a session.
         if (note.discussion.length === 0 && note.run.length === 0) continue;
         out.push({ node, title: titleOn(nodes, node), note });
@@ -307,8 +302,8 @@ export function createSessionsNamespace(root: string): SessionsNamespace {
      * reader can say, but a note names the directory a node already has. The lock, the
      * carry-forward cleaning and the de-duplication by session id belong to `appendSessionNote`.
      */
-    async note(node: string, role: SessionNoteRole, session: string): Promise<boolean> {
-      return appendSessionNote(root, node, role, session);
+    async note(node: string, role: SessionNoteRole, session: string, host?: SessionHost): Promise<boolean> {
+      return appendSessionNote(root, node, role, session, host ?? defaultHost);
     },
   };
 }

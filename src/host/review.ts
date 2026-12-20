@@ -393,7 +393,7 @@ export async function openReviewSession(
   // task is already queued, and the note is the panel's breadcrumb, not the dispatch's verdict — the
   // same tolerance the ordinary open reads a missing note with. One warn line says what was lost.
   try {
-    await noteOpenedSession(root, node, child)
+    await noteOpenedSession(root, node, child, 'dsh')
   } catch (error) {
     logLineOf(ctx, 'warn', `review round ${plan.round} of ${cycle}/${node} was dispatched, but its session note could not be written: ${messageOf(error)}`)
   }

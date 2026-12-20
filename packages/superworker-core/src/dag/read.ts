@@ -121,8 +121,8 @@ export function dagReadVerbs(core: DagCore): ReadVerbs {
         info.created_at = node.created_at ?? '';
         info.updated_at = node.updated_at ?? '';
       }
-      // The session note is read off the record itself: the host column is this engine's own host,
-      // and there is no machine layer to consult for it.
+      // The session note is read off the record itself: each entry preserves its recorded host
+      // (defaulting to 'dsh' for legacy records), and there is no machine layer to consult for it.
       const note = await readSessionNote(core.root, uid);
       if (note.discussion.length > 0 || note.run.length > 0) {
         info.sessions = { discussion: note.discussion, run: note.run };

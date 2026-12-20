@@ -341,7 +341,7 @@ export async function openNodeSession(
   try {
     agent = await inLine(root, () => openSessionSides(ctx, side, root, `the session opened for ${cycle}/${node}`, opened, prompt, preset, selection, {
       onOpened: (session) => options?.onOpened?.(session),
-      noted: () => noteOpenedSession(root, node, opened),
+      noted: () => noteOpenedSession(root, node, opened, 'dsh'),
     }))
   } catch (error) {
     /* The session may be out already and the note missing: say so plainly instead of letting the next open run a second session on this cell. */

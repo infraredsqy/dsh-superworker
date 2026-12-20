@@ -15,6 +15,6 @@ import { open } from 'superworker-core'
  * Note the session just opened for this node as this round's `run` entry. The engine answers
  * whether the file changed; an open takes no verdict from that, so the answer does not travel.
  */
-export async function noteOpenedSession(root: string, node: string, session: string): Promise<void> {
-  await open(root).sessions.note(node, 'run', session)
+export async function noteOpenedSession(root: string, node: string, session: string, host?: string): Promise<void> {
+  await open(root).sessions.note(node, 'run', session, host)
 }
