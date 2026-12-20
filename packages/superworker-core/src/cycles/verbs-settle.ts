@@ -109,6 +109,19 @@ export function cycleSettleVerbs(ctx: CycleContext): LineSettleVerbs {
         if (target === undefined || target === null || target === '') {
           throw new Error(`cycle "${id}" has no node to retry (nothing in hand, nothing walked)`);
         }
+        // A step the caller names is resolved and judged before anything moves: the spelling becomes
+        // the graph's own id (`resolveNodeId`), and the step must be this line's — in hand or already
+        // walked. A retry of work this line never claimed would clear a ticket and write a pending
+        // one under a name no settle of this line can answer, while the call reported success.
+        if (node !== undefined && node !== null) {
+          const { nodes: graph } = await readNodeTable(paths);
+          const key = resolveNodeId(target, graph);
+          const walked = (record.path ?? []).some((step) => step?.node === key);
+          if (!holdingIds(record).includes(key) && !walked) {
+            throw notHoldingError(paths, record, key, '; nothing was changed.');
+          }
+          target = key;
+        }
         // A re-run only clears the ticket: the old one is taken down and rewritten as pending (the marker a
         // re-run leaves, which the read side waits on as a blocker). The line account is not changed by one
         // character — claiming again goes through hold, and the two jobs each keep to one place.

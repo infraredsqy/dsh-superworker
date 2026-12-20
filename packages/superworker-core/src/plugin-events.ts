@@ -1,7 +1,7 @@
-import { readdir, rm } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { nowSeconds } from './clock';
-import { isFileThere, isJsonObject } from './fs-helpers';
+import { isFileThere, isJsonObject, unlinkWithRetry } from './fs-helpers';
 import { atomicWriteJson, jsonOptionsForRecord, readJsonFile } from './jsonio';
 import { withLedgerLock } from './ledgerlock';
 import { pluginEventPath, recordPaths } from './paths';
@@ -125,14 +125,15 @@ export async function recordPluginEvent(projectRoot: string, input: PluginEventI
 /**
  * Wash out one (cycle, plugin) slot — the auto-clear a clean trigger rides and the explicit
  * dismiss primitive a consumer calls. Fast-paths when no slot exists so a clean round takes no
- * ledger lock.
+ * ledger lock. The removal is the foundation's own (`unlinkWithRetry`): a brief Windows standoff
+ * (EPERM/EBUSY) backs off and retries instead of throwing over a slot that is gone a moment later.
  */
 export async function dismissPluginEvent(projectRoot: string, cycleId: string, plugin: string): Promise<void> {
   const paths = recordPaths(projectRoot);
   const file = pluginEventPath(paths, cycleId, plugin);
   if (!isFileThere(file)) return;
   await withLedgerLock(paths, async () => {
-    await rm(file, { force: true });
+    await unlinkWithRetry(file);
   });
 }
 

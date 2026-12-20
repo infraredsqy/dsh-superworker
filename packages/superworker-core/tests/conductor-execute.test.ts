@@ -6,6 +6,7 @@ import type { DispatchReceipt } from '../src/conductor';
 import { isRecordError } from '../src/errors';
 import { SimulatedExecutor } from '../src/executor';
 import { open } from '../src/open';
+import { readRelayFaults, recordRelayFault } from '../src/relay-faults';
 import { makeLab, type PluginLab } from './helpers/plugin-lab';
 import { makePristineRig, type PristineRig } from './helpers/pristine';
 
@@ -101,6 +102,44 @@ function dispatchingOf(root: string, cycle: string, node: string): string {
 function promptOf(root: string, cycle: string, node: string): string {
   return join(root, '.superworker', 'meta', 'launch', cycle, node, 'prompt.txt');
 }
+
+describe('naming a cell by its short prefix: one resolved id everywhere', () => {
+  it('dispatch by prefix opens the session the full id opens, and the claim spells the full id', async () => {
+    const lab = freshLab('superworker-execute-prefix-');
+    const a = await stageOneNodeLine(lab, 'prefix cell');
+    const sim = new SimulatedExecutor();
+    const superworker = open(lab.root, { executor: sim });
+
+    const receipt = await superworker.conductor.dispatch({ cycle: 'c1', node: a.slice(0, 8) });
+    expect(receipt.action).toBe('opened');
+    expect(receipt.node_id).toBe(a);
+    expect(existsSync(markerOf(lab.root, 'c1', a))).toBe(true);
+    expect(sim.dispatched).toEqual([
+      { cycle: 'c1', node: a, role: 'execute', prompt: `/sw-conduct ${a} [pipeline]\n` },
+    ]);
+  });
+
+  it('settle by prefix settles the held node (the gate reads the resolved id)', async () => {
+    const lab = freshLab('superworker-execute-prefix-');
+    const a = await stageOneNodeLine(lab, 'prefix settle');
+    const superworker = open(lab.root);
+    await superworker.conductor.handoff({ cycle: 'c1', node: a, status: 'completed', summary: 'done', outputs: {} });
+    const settled = await superworker.conductor.settle({ cycle: 'c1', node: a.slice(0, 8) });
+    expect(settled.path[0]).toMatchObject({ node: a, result: 'completed' });
+  });
+});
+
+describe('the relay-fault wash: the settle names the node it actually closed', () => {
+  it('close without a named node washes the fault of the node the settle really settled', async () => {
+    const lab = freshLab('superworker-execute-faultwash-');
+    const a = await stageOneNodeLine(lab, 'faulty slot');
+    await recordRelayFault(lab.root, { node: a, cycle: 'c1', code: 'dispatch-failed', detail: 'boom', source: 'advance' });
+    const superworker = open(lab.root, { executor: new SimulatedExecutor() });
+    await superworker.conductor.handoff({ cycle: 'c1', node: a, status: 'completed', summary: 'done', outputs: {} });
+    await superworker.conductor.close({ cycle: 'c1' });
+    expect(await readRelayFaults(lab.root)).toEqual({});
+  });
+});
 
 describe('the loop: a completed ticket end to end (the slot is refilled and the line keeps going)', () => {
   it('dispatch → the test files the ticket → close: the result enters path, the hold passes to the successor, the line stays in service', async () => {

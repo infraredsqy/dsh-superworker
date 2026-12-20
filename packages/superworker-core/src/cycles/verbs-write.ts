@@ -211,11 +211,21 @@ export function cycleWriteVerbs(ctx: CycleContext): LineWriteVerbs {
           delete ledger.data['current'];
         }
         await ctx.writeState(ledger);
+        // The sidecar sweep rides a removal that has already landed: signals, launch papers and the
+        // route note are machine-local leftovers of a line the ledger no longer knows, so a sweep the
+        // disk refuses here (a brief Windows standoff past the retry cadence) folds away instead of
+        // reporting a failed removal over a settled account. Each step still retries first; what
+        // stays behind is inert — nothing reads a removed line's sidecars — and the next attempt or
+        // a hand takes it.
         for (const id of wanted) {
           if (!isSafeCycleSegment(id)) continue;
-          await rmDirWithRetry(join(paths.signalsDir, id));
-          await rmDirWithRetry(launchDir(paths, id));
-          await unlinkWithRetry(routeSessionPath(paths, id));
+          try {
+            await rmDirWithRetry(join(paths.signalsDir, id));
+            await rmDirWithRetry(launchDir(paths, id));
+            await unlinkWithRetry(routeSessionPath(paths, id));
+          } catch {
+            // The removal itself has succeeded; the leftover is nobody's input any more.
+          }
         }
         return removed;
       });

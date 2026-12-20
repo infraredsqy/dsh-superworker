@@ -1,6 +1,6 @@
-import { readdir, rm } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import { nowSeconds } from './clock';
-import { isFileThere, isJsonObject } from './fs-helpers';
+import { isFileThere, isJsonObject, unlinkWithRetry } from './fs-helpers';
 import { atomicWriteJson, jsonOptionsForRecord, readJsonFile } from './jsonio';
 import { withLedgerLock } from './ledgerlock';
 import { recordPaths, relayFaultPath } from './paths';
@@ -116,14 +116,16 @@ export async function recordRelayFault(projectRoot: string, input: RelayFaultInp
 
 /**
  * Wash out the node's relay-fault slot once a dispatch succeeds or the node settles.
- * Fast-paths when no fault file exists so normal dispatches take no ledger lock.
+ * Fast-paths when no fault file exists so normal dispatches take no ledger lock. The removal is
+ * the foundation's own (`unlinkWithRetry`): a brief Windows standoff (EPERM/EBUSY) backs off and
+ * retries instead of throwing over a slot that is gone a moment later.
  */
 export async function clearRelayFault(projectRoot: string, nodeId: string): Promise<void> {
   const paths = recordPaths(projectRoot);
   const file = relayFaultPath(paths, nodeId);
   if (!isFileThere(file)) return;
   await withLedgerLock(paths, async () => {
-    await rm(file, { force: true });
+    await unlinkWithRetry(file);
   });
 }
 

@@ -1,12 +1,28 @@
-import { settleClose } from '../planner.ts';
 import { planNext } from '../planner.ts';
+import { settleClose } from '../planner.ts';
 import { collectOffers } from '../plugins/host.ts';
 import { clearRelayFault } from '../relay-faults.ts';
+import { messageOf } from '../fs-helpers.ts';
+import { short } from '../graph.ts';
 import type { ConductorNamespace } from '../conductor.ts';
 import type { ConductorContext } from './context.ts';
 import { setWarnings, warningsOf } from './warnings.ts';
 
 type SettleVerbs = Pick<ConductorNamespace, 'settle' | 'settlePreview' | 'close'>;
+
+/**
+ * The relay-fault wash a settled node rides, never throwing over a settle that already landed: the
+ * slot is machine-local observability beside the returned record, so a wash the disk refuses (a
+ * brief Windows standoff past the retry cadence) stays put — one WARNING line on the record the
+ * caller reads, and the next clean trigger of the same node washes it.
+ */
+async function washRelayFault(root: string, nodeId: string, warnings: string[]): Promise<void> {
+  try {
+    await clearRelayFault(root, nodeId);
+  } catch (error) {
+    warnings.push(`WARNING: relay fault clear for ${short(nodeId)} failed: ${messageOf(error)}`);
+  }
+}
 
 /** The settlement verbs: `settle` (one node's end), `settlePreview` (its rehearsal) and `close` (settle then the applier's steps with no session). */
 export function conductorSettleVerbs(ctx: ConductorContext): SettleVerbs {
@@ -14,10 +30,17 @@ export function conductorSettleVerbs(ctx: ConductorContext): SettleVerbs {
 
   return {
     settle: async (input) => {
-      const settled = await ctx.settleNode(input);
-      const settledNode = input?.node;
-      if (typeof settledNode === 'string' && settledNode !== '') {
-        await clearRelayFault(root, settledNode);
+      let settledNodeId: string | undefined;
+      const settled = await ctx.settleNode(input, (nodeId) => {
+        settledNodeId = nodeId;
+      });
+      // The wash names the node the settle actually closed — the caller's spelling resolved, or the
+      // scene's default pick when none was named — so an unnamed settle washes its node's fault too,
+      // exactly what the named path has always done.
+      if (settledNodeId !== undefined) {
+        const warnings = [...warningsOf(settled)];
+        await washRelayFault(root, settledNodeId, warnings);
+        setWarnings(settled, warnings);
       }
       return settled;
     },
@@ -52,15 +75,17 @@ export function conductorSettleVerbs(ctx: ConductorContext): SettleVerbs {
     },
 
     close: async (input) => {
-      const settled = await ctx.settleNode(input);
-      if (typeof input?.node === 'string' && input.node !== '') {
-        await clearRelayFault(root, input.node);
-      }
+      let settledNodeId: string | undefined;
+      const settled = await ctx.settleNode(input, (nodeId) => {
+        settledNodeId = nodeId;
+      });
+      const warnings = [...warningsOf(settled)];
+      if (settledNodeId !== undefined) await washRelayFault(root, settledNodeId, warnings);
       const cycleId = String(settled.id ?? '');
       await ctx.applySteps(cycleId, { openSessions: false });
       const after = await cycles.show(cycleId);
       // The WARNING lines belong to the record this call hands back: the settle's own reading is carried over.
-      setWarnings(after, warningsOf(settled));
+      setWarnings(after, warnings);
       return after;
     },
   };

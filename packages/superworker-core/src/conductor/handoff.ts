@@ -1,5 +1,6 @@
 import { isJsonObject } from '../fs-helpers.ts';
 import { assertLedgerInitialized } from '../initledger.ts';
+import { withLedgerLock } from '../ledgerlock.ts';
 import { pluginAssemblyOf } from '../plugins/assembly.ts';
 import { ticketReadings } from '../prepare.ts';
 import { writeHandoffTicket } from '../signals.ts';
@@ -50,14 +51,30 @@ export function conductorHandoffVerbs(ctx: ConductorContext): HandoffVerbs {
             'put it back in play and pin the line on it again.',
         );
       }
-      // The ticket's six keys land in the fixed shape and key order (`writeHandoffTicket` — the one
-      // construction and landing a ticket has, shared with the re-run's pending mark); the write is
-      // atomic, and a second ticket for the same node is legitimate (a session changing its own
-      // answer overwrites it just the same).
-      return writeHandoffTicket(paths, cycleId, nodeId, {
-        status,
-        summary,
-        outputs: outputs as Record<string, unknown>,
+      // The claim check and the ticket write stand together under the record tree's lock, and the
+      // holding is read again on the disk as it stands now — the same inside-the-lock re-read a
+      // settle judges its gates by. A settle that concurrently takes the claim down can no longer
+      // have a ticket written over the gap: whichever call holds the lock sees the one disk.
+      return withLedgerLock(paths, async () => {
+        const line = await ctx.resolveCycle(cycleId);
+        if (!cycleHoldingIds(line).includes(nodeId)) {
+          throw notHoldingError(
+            paths,
+            line,
+            nodeId,
+            '; nothing was written. A node this line already closed out is the usual reason: ' +
+              'put it back in play and pin the line on it again.',
+          );
+        }
+        // The ticket's six keys land in the fixed shape and key order (`writeHandoffTicket` — the one
+        // construction and landing a ticket has, shared with the re-run's pending mark); the write is
+        // atomic, and a second ticket for the same node is legitimate (a session changing its own
+        // answer overwrites it just the same).
+        return writeHandoffTicket(paths, cycleId, nodeId, {
+          status,
+          summary,
+          outputs: outputs as Record<string, unknown>,
+        });
       });
     },
 

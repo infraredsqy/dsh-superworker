@@ -4,7 +4,7 @@ import { RecordError, isRecordError } from '../errors.ts';
 import { discardNodeArtifacts } from '../dag.ts';
 import type { Executor, OpenedSession } from '../executor.ts';
 import { isExistingPath, isFileThere, messageOf, tryUnlinkWithRetry } from '../fs-helpers.ts';
-import { readGraphSnapshot } from '../graph.ts';
+import { readGraphSnapshot, readNodeTable, resolveNodeKey } from '../graph.ts';
 import { assertLedgerInitialized } from '../initledger.ts';
 import { atomicWriteBytes, exclusiveCreateBytes, recordTransaction, textBytes } from '../jsonio.ts';
 import { withLedgerLock } from '../ledgerlock.ts';
@@ -87,7 +87,13 @@ export interface ConductorContext {
    * entry cannot crash this reader.
    */
   resolveCycle(targetCycle: string | undefined): Promise<CycleRecord>;
-  heldNodeId(cycle: CycleRecord, targetNode: string | undefined): string;
+  /**
+   * The node this call acts on, one reading for every dispatch-shaped gate and path: the caller's
+   * own spelling resolved to the graph's full id (the one unique-prefix reading, `resolveNodeKey`),
+   * or — unnamed — the first node the line holds. A spelling that names nothing falls through as it
+   * came, and the scene's `node … not found` refusal still names it.
+   */
+  heldNodeId(cycle: CycleRecord, targetNode: string | undefined): Promise<string>;
   /** The refusal of a close with nothing to settle: no verdict on disk (absent ticket, or the `pending` mark a re-run leaves) — the criterion and sentence come from `settleGate`. */
   nothingToSettle(cycleId: string, nodeId: string, reason: string): RecordError;
   /** The claim of a dispatch that opened a session: this cell's `started` marker, so the plan no longer counts it as dispatchable. */
@@ -197,8 +203,16 @@ export interface ConductorContext {
    * The close seam's target is the node this close **would have opened next** — the head of the
    * slot-filling list the criteria name, read before anything is inserted. An offered node is wired in
    * front of it, so the ordinary ranking picks the inserted node before the work that was going to run.
+   *
+   * `onSettledNode` hands the caller the node this settle actually closes — the caller's spelling
+   * resolved (`heldNodeId`), the first held node when none was named — the moment the scene reads it,
+   * so the caller's follow-up (the relay-fault wash) names the truly settled node instead of
+   * re-guessing from its own input.
    */
-  settleNode(input: ConductorTarget | undefined): Promise<CycleRecord>;
+  settleNode(
+    input: ConductorTarget | undefined,
+    onSettledNode?: (nodeId: string) => void,
+  ): Promise<CycleRecord>;
   /**
    * Which model route this dispatch opens with, **for one host**: the call's own name > the chain's
    * `model` map read for `host`, then nothing — and nothing leaves the target host's own default in
@@ -274,8 +288,16 @@ export function createConductorContext(
     return pick.cycle;
   }
 
-  function heldNodeId(cycle: CycleRecord, targetNode: string | undefined): string {
-    if (targetNode !== undefined && targetNode !== '') return targetNode;
+  async function heldNodeId(cycle: CycleRecord, targetNode: string | undefined): Promise<string> {
+    if (targetNode !== undefined && targetNode !== '') {
+      // The caller's spelling becomes the graph's own id before any gate or path reads it: the one
+      // unique-prefix reading (`resolveNodeKey`), so an eight-character citation lands everywhere
+      // below as the full id. A spelling that names nothing falls through as it came — the scene's
+      // `node … not found` refusal still names the caller's own word.
+      const { nodes } = await readNodeTable(paths);
+      const key = resolveNodeKey(targetNode, nodes);
+      return key ?? targetNode;
+    }
     const [first] = cycleHoldingIds(cycle);
     if (first !== undefined) return first;
     throw new Error(
@@ -343,7 +365,7 @@ export function createConductorContext(
   }> {
     const cycle = await resolveCycle(input?.cycle);
     const cycleId = String(cycle.id ?? '');
-    const nodeId = heldNodeId(cycle, input?.node);
+    const nodeId = await heldNodeId(cycle, input?.node);
     const known = await dag.get(nodeId);
     if (known === null) {
       throw new Error(`node ${nodeId} not found`);
@@ -491,8 +513,19 @@ export function createConductorContext(
         // The aftermath of a half-landed insertion: the node is on the graph but uncolored, so the catch
         // colors it in anyway — a landed node belongs to the line, never to nobody (uncolored, the
         // subgraph would read finished and the same round would read the milestone over work nobody owns).
-        // The plugin's failure itself still folds to a WARNING line.
-        for (const id of landed) await cycles.attach(cycleId, id);
+        // The plugin's failure itself still folds to a WARNING line. The recovery coloring is
+        // tolerance too: each attach fails into its own WARNING line and never replaces the plugin
+        // error this round is already reporting — a recovery that threw over it would abort the
+        // whole settle round the plugin's failure was folded into.
+        for (const id of landed) {
+          try {
+            await cycles.attach(cycleId, id);
+          } catch (attachError) {
+            warnings.push(
+              `WARNING: coloring landed node ${short(id)} into cycle "${cycleId}" failed: ${messageOf(attachError)}`,
+            );
+          }
+        }
         warnings.push(warnLine(offer.plugin, 'failed', error));
       }
     }
@@ -551,8 +584,15 @@ export function createConductorContext(
     }
   }
 
-  const settleNode = async (input: ConductorTarget | undefined): Promise<CycleRecord> => {
+  const settleNode = async (
+    input: ConductorTarget | undefined,
+    onSettledNode?: (nodeId: string) => void,
+  ): Promise<CycleRecord> => {
     const { cycleId, nodeId } = await settleScene(input);
+    // The actually-settled node id, handed over before the lock: the scene has already resolved the
+    // caller's spelling (or picked the first held node), and the caller's follow-up — the relay-fault
+    // wash — needs that id, which it cannot re-derive when it named no node.
+    onSettledNode?.(nodeId);
     return withLedgerLock(paths, async () => {
       // The first thing under the lock: the line and the ticket are read again, and the settle answers to these
       // bytes — the gates are the same ones the rehearsal ran, judged on the records as they stand now.
@@ -663,7 +703,8 @@ export function createConductorContext(
     const dispatches: Array<{ node_id: string; receipt: DispatchReceipt }> = [];
     const failures: AdvanceFailure[] = [];
     if (plan.action === 'dispatch' && steps.openSessions && steps.dispatch !== undefined) {
-      // Isolate each cell in a parallel wave so one host's refusal does not abort ready siblings.
+      // One cell at a time, serially isolated: each dispatch is awaited here, and a refusal lands
+      // in `failures` instead of aborting the siblings that follow it.
       for (const cell of plan.nodes) {
         try {
           dispatches.push({ node_id: cell.node_id, receipt: await steps.dispatch(cell.node_id) });

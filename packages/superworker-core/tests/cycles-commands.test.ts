@@ -396,6 +396,23 @@ describe('retry: a retry only clears the ticket', () => {
     await superworker.ledger.cycles.retry('main', node.id);
     await expect(superworker.ledger.cycles.retry('other')).rejects.toThrow('not found in state.json');
   });
+
+  it('retry naming a node the line never claimed: not_holding, and no ticket lands under the stranger name', async () => {
+    const node = await addNode('claimed work');
+    const stranger = await addNode('stranger work');
+    await superworker.ledger.cycles.create({ id: 'main' });
+    await superworker.ledger.cycles.hold('main', node.id);
+
+    await expect(superworker.ledger.cycles.retry('main', stranger.id)).rejects.toThrow(/not holding/);
+    expect(existsSync(join(root, '.superworker', 'signals', 'main', `${stranger.id}.json`))).toBe(false);
+    // A spelling the graph has never heard of is refused before anything moves, too.
+    await expect(superworker.ledger.cycles.retry('main', 'zzzzzzzz')).rejects.toThrow(/not found/);
+    expect(existsSync(join(root, '.superworker', 'signals', 'main', 'zzzzzzzz.json'))).toBe(false);
+
+    // The caller's prefix spelling lands the pending ticket under the graph's own id.
+    await superworker.ledger.cycles.retry('main', node.id.slice(0, 8));
+    expect(existsSync(join(root, '.superworker', 'signals', 'main', `${node.id}.json`))).toBe(true);
+  });
 });
 
 describe('policy: the cycle\'s own policies', () => {

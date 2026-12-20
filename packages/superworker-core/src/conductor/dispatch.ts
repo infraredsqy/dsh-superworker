@@ -1,7 +1,8 @@
 import { envSpawnDryRun } from '../env.ts';
 import { RecordError } from '../errors.ts';
 import type { DispatchRequest, OpenedSession } from '../executor.ts';
-import { isFileThere } from '../fs-helpers.ts';
+import { isFileThere, messageOf } from '../fs-helpers.ts';
+import { short } from '../graph.ts';
 import { assertLedgerInitialized } from '../initledger.ts';
 import { launchPromptPath, startedMarkerPath } from '../paths.ts';
 import type { NextPlan } from '../plan-types.ts';
@@ -163,7 +164,15 @@ export function conductorDispatchVerbs(ctx: ConductorContext): DispatchVerbs {
         }
         // The claim is on disk and speaks for the cell: the placeholder's watch is over.
         await ctx.withdrawDispatchClaim(cycleId, nodeId);
-        await clearRelayFault(root, nodeId);
+        // The wash rides a dispatch that has succeeded by now: a slot the disk briefly refuses to
+        // clear folds into one WARNING line on the receipt instead of turning the claimed success
+        // into a failure — the next clean trigger of the same node washes it, and `next` reads the
+        // leftover as the stale fault it is.
+        try {
+          await clearRelayFault(root, nodeId);
+        } catch (error) {
+          warnings.push(`WARNING: relay fault clear for ${short(nodeId)} failed: ${messageOf(error)}`);
+        }
       }
       const receipt: DispatchReceipt = {
         action: 'opened',
