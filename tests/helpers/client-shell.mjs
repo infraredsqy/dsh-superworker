@@ -141,37 +141,54 @@ export async function loadSpecOnly() {
  */
 export async function mountSettingsSection({ source, port } = {}) {
   const { client, window, restore } = await loadSpecOnly()
-  const React = await import('react')
-  const { createRoot } = await import('react-dom/client')
   const actEnvironment = Object.getOwnPropertyDescriptor(globalThis, 'IS_REACT_ACT_ENVIRONMENT')
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
-  const act = React.act
-  const holder = window.document.createElement('div')
-  window.document.body.appendChild(holder)
-  const root = createRoot(holder)
-  await act(async () => {
-    root.render(React.createElement(client.SettingsSection, { source, port }))
-  })
-  const settle = async () => {
-    for (let round = 0; round < 5; round += 1) {
-      await act(async () => { await Promise.resolve() })
+  let holder = null
+  let root = null
+  let act = null
+  try {
+    const React = await import('react')
+    const { createRoot } = await import('react-dom/client')
+    act = React.act
+    holder = window.document.createElement('div')
+    window.document.body.appendChild(holder)
+    root = createRoot(holder)
+    await act(async () => {
+      root.render(React.createElement(client.SettingsSection, { source, port }))
+    })
+    const settle = async () => {
+      for (let round = 0; round < 5; round += 1) {
+        await act(async () => { await Promise.resolve() })
+      }
     }
-  }
-  await settle()
-  return {
-    holder,
-    window,
-    act,
-    settle,
-    client,
-    source,
-    port,
-    async unmount() {
-      await act(async () => { root.unmount() })
-      holder.remove()
-      putBack('IS_REACT_ACT_ENVIRONMENT', actEnvironment)
-      restore()
-    },
+    await settle()
+    return {
+      holder,
+      window,
+      act,
+      settle,
+      client,
+      source,
+      port,
+      async unmount() {
+        await act(async () => { root.unmount() })
+        holder.remove()
+        putBack('IS_REACT_ACT_ENVIRONMENT', actEnvironment)
+        restore()
+        window.close()
+      },
+    }
+  } catch (error) {
+    /* The mount died before any case held it: tear down what was created and put the globals back
+     * before the refusal travels, matching `loadSpecOnly` and `mountBuiltPanel`. */
+    if (root !== null && act !== null) {
+      await act(async () => { root.unmount() }).catch(() => undefined)
+    }
+    holder?.remove()
+    putBack('IS_REACT_ACT_ENVIRONMENT', actEnvironment)
+    restore()
+    window.close()
+    throw error
   }
 }
 

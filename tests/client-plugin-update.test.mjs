@@ -167,7 +167,7 @@ test('createDshPluginUpdate: local tgz/link install never calls listVersions', a
   source.ensureChecked()
   /* Nothing must land: the local install's road ends at listBundles. No fact announces "the chain
    * gave up", so this is the shared negative wait — a bounded drain, which can only ever disprove. */
-  await drainFor()
+  await drainFor(20)
   assert.equal(listVersionsCalls, 0)
   assert.deepEqual(source.getSnapshot(), { installed: null, versions: [] })
 })

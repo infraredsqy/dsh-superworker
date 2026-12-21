@@ -101,6 +101,12 @@ try {
    * not need a process manager — killing node mid-recording is exactly what truncates the mp4,
    * which is what the first press exists to avoid. */
   let interrupted = false
+  let interruptLogged = false
+  const logInterrupt = () => {
+    if (interruptLogged) return
+    interruptLogged = true
+    console.log('\ninterrupt — finishing the recording early.')
+  }
   process.on('SIGINT', () => {
     if (interrupted) {
       console.error('\nSIGINT again — exiting hard; the mp4 may be truncated.')
@@ -205,7 +211,7 @@ try {
     const t0raw = Date.now()
     let i = 0
     while (Date.now() - t0raw < SECONDS * 1000) {
-      if (interrupted) { console.log('\ninterrupt — finishing the recording early.'); break }
+      if (interrupted) { logInterrupt(); break }
       const at = +((Date.now() - t0raw) / 1000).toFixed(4)
       let data
       try { data = (await shot()).data } catch { break }
@@ -220,31 +226,30 @@ try {
       if (spent < want) await new Promise((r) => setTimeout(r, want - spent))
     }
     // ffconcat with true durations: this is what keeps the video timeline = wall clock.
-    const durations = frames.map((f, k) => {
-      const next = k + 1 < frames.length ? frames[k + 1].at : f.at + 1 / FPS
-      return +Math.max(0.001, next - f.at).toFixed(4)
-    })
-    const concat = ['ffconcat version 1.0']
-    frames.forEach((f, k) => { concat.push(`file 'frames/${f.name}'`); concat.push(`duration ${durations[k]}`) })
-    concat.push(`file 'frames/${frames[frames.length - 1].name}'`)
-    writeFileSync(join(OUT, 'list.ffconcat'), concat.join('\n'))
+    if (frames.length > 0) {
+      const durations = frames.map((f, k) => {
+        const next = k + 1 < frames.length ? frames[k + 1].at : f.at + 1 / FPS
+        return +Math.max(0.001, next - f.at).toFixed(4)
+      })
+      const concat = ['ffconcat version 1.0']
+      frames.forEach((f, k) => { concat.push(`file 'frames/${f.name}'`); concat.push(`duration ${durations[k]}`) })
+      concat.push(`file 'frames/${frames[frames.length - 1].name}'`)
+      writeFileSync(join(OUT, 'list.ffconcat'), concat.join('\n'))
+    }
   }
 
   const beats = setInterval(() => { void heartbeatOnce() }, HEARTBEAT_MS)
   await heartbeatOnce()
 
   /* Wait out the recording window — or until the stop file appears, whichever comes first. */
-  while (Date.now() < stopAt) {
+  while (!interrupted && Date.now() < stopAt) {
     if (STOP_FILE !== '' && existsSync(STOP_FILE)) {
       console.log(`\nstop file seen (${STOP_FILE}) — finishing the recording early.`)
       break
     }
-    if (interrupted) {
-      console.log('\ninterrupt — finishing the recording early.')
-      break
-    }
     await new Promise((r) => setTimeout(r, Math.min(1000, Math.max(50, stopAt - Date.now()))))
   }
+  if (interrupted) logInterrupt()
   clearInterval(beats)
   if (ticker !== null) clearInterval(ticker)
   await heartbeatOnce()
@@ -260,26 +265,31 @@ try {
   }
 
   if (RAW) {
-    const ff = await new Promise((res) => {
-      const p = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', 'list.ffconcat',
-        '-fps_mode', 'vfr', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', 'rec.mp4'],
-      { cwd: OUT, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true })
-      let err = ''; p.stderr.on('data', (d) => { err += d.toString() })
-      p.on('error', (e) => res({ code: -1, text: String(e) })); p.on('exit', (c) => res({ code: c, text: err }))
-    })
-    summary.encodeExit = ff.code
-    if (ff.text.trim()) summary.encodeErr = ff.text.trim().slice(0, 400)
-    // Scene-cut moments: where the page visibly changed (useful for picking highlights).
-    const sc = await new Promise((res) => {
-      const p = spawn('ffmpeg', ['-i', 'rec.mp4', '-vf', "select='gt(scene,0.0008)',showinfo", '-f', 'null', '-'],
-        { cwd: OUT, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
-      let out = ''; p.stdout.on('data', (d) => { out += d.toString() })
-      p.on('error', () => res('')); p.on('close', () => res(out))
-    })
-    const moments = [...sc.matchAll(/pts_time:\s*([0-9.]+)/g)].map((m) => +m[1])
-      .filter((t, k, a) => k === 0 || t - a[k - 1] > 0.02)
-    writeFileSync(join(OUT, 'moments.json'), JSON.stringify({ count: moments.length, moments }, null, 2))
-    summary.sceneCuts = moments.length
+    if (frames.length > 0) {
+      const ff = await new Promise((res) => {
+        const p = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', 'list.ffconcat',
+          '-fps_mode', 'vfr', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', 'rec.mp4'],
+        { cwd: OUT, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true })
+        let err = ''; p.stderr.on('data', (d) => { err += d.toString() })
+        p.on('error', (e) => res({ code: -1, text: String(e) })); p.on('exit', (c) => res({ code: c, text: err }))
+      })
+      summary.encodeExit = ff.code
+      if (ff.text.trim()) summary.encodeErr = ff.text.trim().slice(0, 400)
+      // Scene-cut moments: where the page visibly changed (useful for picking highlights).
+      const sc = await new Promise((res) => {
+        const p = spawn('ffmpeg', ['-i', 'rec.mp4', '-vf', "select='gt(scene,0.0008)',showinfo", '-f', 'null', '-'],
+          { cwd: OUT, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
+        let out = ''; p.stdout.on('data', (d) => { out += d.toString() })
+        p.on('error', () => res('')); p.on('close', () => res(out))
+      })
+      const moments = [...sc.matchAll(/pts_time:\s*([0-9.]+)/g)].map((m) => +m[1])
+        .filter((t, k, a) => k === 0 || t - a[k - 1] > 0.02)
+      writeFileSync(join(OUT, 'moments.json'), JSON.stringify({ count: moments.length, moments }, null, 2))
+      summary.sceneCuts = moments.length
+    } else {
+      writeFileSync(join(OUT, 'moments.json'), JSON.stringify({ count: 0, moments: [] }, null, 2))
+      summary.sceneCuts = 0
+    }
   } else {
     await send('Page.stopScreencast').catch(() => {})
     // Fill the tail so the video ends where the wall clock did.
