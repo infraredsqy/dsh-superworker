@@ -41,7 +41,10 @@ test('the packet reads the gate the way the record does: a manual cell being wor
   assert.equal(packet.cells['n-checkpoint'].waiting, true, 'a finished checkpoint lost its gate')
   assert.equal(packet.cells['n-shelved'].waiting, true, 'a shelved cell lost its gate')
   assert.equal(packet.cells['n-manual-idle'].waiting, true, 'an unstarted manual cell lost its gate')
+  assert.equal(packet.cells['n-manual-idle'].manual, true, 'an unstarted manual cell lost its manual mark')
   assert.equal(packet.cells['n-manual-busy'].waiting, false, 'a manual cell a line is working was read as owed to a person')
+  assert.equal(packet.cells['n-manual-busy'].manual, true, 'a held manual cell lost its manual mark')
+  assert.equal('manual' in packet.cells['n-checkpoint'], false, 'a checkpoint cell gained a manual mark')
 })
 
 test('the packet carries the owed list: a cell still on the table, and a session whose cell the record let go', () => {

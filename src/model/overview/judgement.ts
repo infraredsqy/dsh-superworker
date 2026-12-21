@@ -26,9 +26,17 @@ export interface OverviewCellVerdict {
    * delivery not approved, and the line not yet walked past it), a cell put out to
    * wait (`shelved`), or a **manual** node nobody has started. A gate is a person
    * being owed, never a conversation being quiet; the manual kind therefore only
-   * counts while no line holds the cell.
+   * sets this while no line holds the cell — a held manual cell that pauses at rest
+   * is read off {@link manual} instead.
    */
   readonly waiting: boolean
+  /**
+   * Whether the record's gate marks this cell `manual`: carried alongside `waiting`
+   * so a held manual conversation that stops cleanly (or pauses with no `turn/end`,
+   * e.g. `ask_question`) still reads as waiting for the user without masking an
+   * aborted or errored turn.
+   */
+  readonly manual?: boolean
   /** Whether the record calls this cell's work delivered: its state is `completed`. The one fact the check is drawn on. */
   readonly delivered: boolean
   /**
@@ -165,6 +173,7 @@ export function readJudgement(input: JudgementInput): OverviewJudgement {
       || (node?.gate?.kind === 'manual' && node.running !== true)
     cells[id] = {
       waiting,
+      ...(node?.gate?.kind === 'manual' ? { manual: true } : {}),
       delivered: node?.state === 'completed',
       held: node?.running === true,
       handed: Object.hasOwn(handed, id),

@@ -624,6 +624,47 @@ test('a turn the log cut short is a break even while a child of the main window 
   assert.equal(scene.main.alert, true, 'a main window the log cut short went quiet because a child of its own was still running')
 })
 
+test('a held manual cell reads as waiting when paused cleanly or without turn/end, and still alerts when cut short', () => {
+  /* Plain-text question ending a turn cleanly while held: waits on the user, never alerts. */
+  const completed = factScene({ ending: turnEnd(5, 'completed'), waiting: [MAIN], held: [MAIN] })
+  assert.equal(completed.main.waiting, true, 'a held manual cell that ended its turn cleanly did not wait')
+  assert.equal('alert' in completed.main, false, 'a held manual cell that ended its turn cleanly alerted')
+
+  /* Tool pause (`ask_question`) or missing `turn/end`, even if the idle session left the live roster (`stranded`). */
+  const noEnding = factScene({ waiting: [MAIN], held: [MAIN], stranded: [OWED_NODE] })
+  assert.equal(noEnding.main.waiting, true, 'a held manual cell paused without turn/end did not wait')
+  assert.equal('alert' in noEnding.main, false, 'a held manual cell paused without turn/end alerted')
+
+  /* Aborted / errored turn on a held manual cell is still a break, never masked as waiting. */
+  const aborted = factScene({ ending: turnEnd(5, 'aborted', 'user'), waiting: [MAIN], held: [MAIN] })
+  assert.equal(aborted.main.alert, true, 'a cut-short held manual cell did not alert')
+  assert.equal('waiting' in aborted.main, false, 'a cut-short held manual cell waited')
+
+  /* Running conversation stays moving (neither waiting nor alert). */
+  const busy = factScene({ running: true, waiting: [MAIN], held: [MAIN] })
+  assert.equal('waiting' in busy.main, false, 'a running held manual cell read as waiting')
+  assert.equal('alert' in busy.main, false, 'a running held manual cell alerted')
+
+  /* Handed-in ticket waiting for settle is neither waiting nor alert. */
+  const handedCompleted = factScene({ ending: turnEnd(5, 'completed'), waiting: [MAIN], held: [MAIN], handed: [OWED_NODE] })
+  assert.equal('waiting' in handedCompleted.main, false, 'a handed held manual cell stayed waiting')
+  assert.equal('alert' in handedCompleted.main, false, 'a handed held manual cell alerted')
+  const handedNoEnding = factScene({ waiting: [MAIN], held: [MAIN], handed: [OWED_NODE], stranded: [OWED_NODE] })
+  assert.equal('waiting' in handedNoEnding.main, false, 'a handed held manual cell without turn/end stayed waiting')
+  assert.equal('alert' in handedNoEnding.main, false, 'a handed held manual cell without turn/end alerted')
+
+  /* A running child keeps the held manual window moving (neither waiting nor alert). */
+  const childBusy = readOverview({
+    sessions: snapshot([MAIN, 'c-1'], { [MAIN]: mainRow(MAIN), 'c-1': childRow('c-1', MAIN, true) }),
+    events: { [MAIN]: [turnEnd(5, 'completed')] },
+    pipelineSessions: [MAIN],
+    ownSession: MAIN,
+    judgement: packetOf({ nodeOf: { [MAIN]: OWED_NODE }, waitingSessions: [MAIN], heldSessions: [MAIN] }),
+  })
+  assert.equal('waiting' in childBusy.main, false, 'a held manual cell with a live child read as waiting')
+  assert.equal('alert' in childBusy.main, false, 'a held manual cell with a live child alerted')
+})
+
 test('a snapshot nothing can be read off: an empty reading, and no throw', () => {
   assert.deepEqual(readOverview({ sessions: {} }), { main: null, mainFrom: null, mainChildIds: [], children: [], legs: [], hiddenChildren: 0 })
   assert.deepEqual(readOverview({ sessions: { ids: 'nonsense', byId: 5 } }), { main: null, mainFrom: null, mainChildIds: [], children: [], legs: [], hiddenChildren: 0 })

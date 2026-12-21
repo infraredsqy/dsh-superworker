@@ -125,9 +125,15 @@ export function verdictOf(input: {
   if (input.delivered && input.settled) return 'delivered'
   if (!input.settled || !input.owed) return null
   const ending = input.ending
-  /* No readable ending: the record's own claim outliving its session is the only witness there is —
-   * and a child of its own still running means work is being done, so the debt is nobody's break yet. */
-  if (ending === undefined) return input.moving ? null : input.cell?.stranded === true ? 'alert' : null
+  /* No readable ending: a child of its own still running means work is being done; otherwise a held
+   * manual cell paused without a `turn/end` (e.g. `ask_question`, or before a ticket is handed in)
+   * waits on the user even if the idle conversation dropped out of the live roster. For any other
+   * cell, the record's own claim outliving its session (`stranded`) is the only witness there is. */
+  if (ending === undefined) {
+    if (input.moving) return null
+    if (input.cell?.manual === true) return input.cell.handed === true ? null : 'waiting'
+    return input.cell?.stranded === true ? 'alert' : null
+  }
   /* The ticket first, then the cut: a handoff ticket on disk says the work was handed in, and that
    * outranks whatever the log's last word was. With no ticket in hand, a turn the log cut short is a
    * break **wherever it stands** — a step killed mid-round is not excused by a worker of its own still
@@ -140,7 +146,10 @@ export function verdictOf(input: {
   /* No cell at all: nobody is owed a delivery here, and the record's own silence about a cell is
    * not a word about a ticket. Only the ending can prove a break — and a cut-short one already did. */
   if (input.cell === undefined) return null
-  return input.yielding ? null : 'alert'
+  if (input.yielding) return null
+  /* A held manual cell that ended its turn cleanly without handing in a ticket is waiting on the
+   * user's reply, not dropping its work. */
+  return input.cell.manual === true ? 'waiting' : 'alert'
 }
 
 /**
