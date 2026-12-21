@@ -34,8 +34,8 @@ function refsOf(note: Record<string, unknown>, kind: NoteKind): readonly unknown
  *
  * The moment is the record's own moment text, and one record writes the same
  * moment in two shapes of it, so the two sides are compared as moments
- * ({@link momentTextOrder} in `fields.ts`: timestamps when both parse, the
- * texts' own order when either does not). The kinds are never ranked against
+ * ({@link momentTextOrder} in `fields.ts`: timestamps when both parse, valid
+ * timestamps above unparseable text, and the texts' own order when neither does). The kinds are never ranked against
  * one another here: each answers its own question, and a caller asking for one
  * kind must not be handed the other simply because it came later.
  */

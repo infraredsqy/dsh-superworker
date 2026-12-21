@@ -12,6 +12,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bornInSessionOf, readRelayFaultsMap, readSessions, runSessionOf, strandedCycleOf } from '../src/model/index.ts'
+import { momentTextOrder } from '../src/model/fields.ts'
 
 test('the working session is the run entry, whatever the discussion says and whenever it happened', () => {
   assert.equal(runSessionOf({
@@ -206,11 +207,50 @@ test('the same moment spelled two ways does not sort by text: the truly later en
   }), 'session-real')
 })
 
-test('a moment text neither side parses falls back to the texts\' own order', () => {
+test('a parseable moment always beats unparseable text regardless of order', () => {
   assert.equal(runSessionOf({
     run: [
       { session: 'session-weird', at: 'yesterday' },
       { session: 'session-real', at: '2026-10-18T12:00:00Z' },
     ],
-  }), 'session-weird')
+  }), 'session-real')
+
+  assert.equal(runSessionOf({
+    run: [
+      { session: 'session-real', at: '2026-10-18T12:00:00Z' },
+      { session: 'session-weird', at: 'yesterday' },
+    ],
+  }), 'session-real')
+})
+
+test('a moment text neither side parses falls back to the texts\' own order', () => {
+  assert.equal(runSessionOf({
+    run: [
+      { session: 'session-later-text', at: 'yesterday' },
+      { session: 'session-earlier-text', at: 'tomorrow' },
+    ],
+  }), 'session-later-text')
+
+  assert.equal(runSessionOf({
+    run: [
+      { session: 'session-earlier-text', at: 'tomorrow' },
+      { session: 'session-later-text', at: 'yesterday' },
+    ],
+  }), 'session-later-text')
+})
+
+test('momentTextOrder is transitive when mixing offset, UTC, and unparseable texts', () => {
+  const a = '2026-10-19T01:00:00+09:00'
+  const b = '2026-10-18T20:00:00Z'
+  const c = '2026-10-18T99:00:00Z'
+
+  assert.ok(momentTextOrder(c, a) < 0, 'unparseable c ranks below parseable a')
+  assert.ok(momentTextOrder(a, b) < 0, 'earlier instant a ranks below later instant b')
+  assert.ok(momentTextOrder(c, b) < 0, 'unparseable c ranks below parseable b')
+
+  assert.ok(momentTextOrder(a, c) > 0)
+  assert.ok(momentTextOrder(b, a) > 0)
+  assert.ok(momentTextOrder(b, c) > 0)
+  assert.equal(momentTextOrder(c, c), 0)
+  assert.equal(momentTextOrder(a, a), 0)
 })

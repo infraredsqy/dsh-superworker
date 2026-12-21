@@ -41,15 +41,18 @@ export function toMoment(raw: unknown): Date | null {
 /**
  * Which of two moment texts stands later: both parsed ({@link toMoment}) and compared as
  * timestamps, since one record writes the same moment in two shapes of text — millisecond
- * digits, precision, the offset's spelling — and the texts themselves do not sort. Either side
- * that parses to no moment falls back to the texts' own order; equal moments (and equal texts)
- * tie, and the caller decides what a tie means.
+ * digits, precision, the offset's spelling — and the texts themselves do not sort. A parseable
+ * moment always ranks above unparseable text (keeping the order transitive); only when neither
+ * side parses does it fall back to the texts' own order. Equal moments (and equal texts) tie,
+ * and the caller decides what a tie means.
  */
 export function momentTextOrder(left: string, right: string): number {
   const leftAt = toMoment(left)
   const rightAt = toMoment(right)
   if (leftAt !== null && rightAt !== null) return leftAt.getTime() - rightAt.getTime()
-  return left < right ? -1 : left > right ? 1 : 0
+  if (leftAt !== null) return 1
+  if (rightAt !== null) return -1
+  return left === right ? 0 : left < right ? -1 : 1
 }
 
 /**

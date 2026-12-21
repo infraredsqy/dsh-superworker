@@ -58,7 +58,7 @@ async function startHost(host, options) {
         return
       }
       res.writeHead(200, { 'content-type': 'application/json' })
-      res.end(JSON.stringify(models.body))
+      res.end('raw' in models ? models.raw : JSON.stringify(models.body))
       return
     }
     res.writeHead(404).end()
@@ -353,6 +353,68 @@ test('the degraded /models reading carries the label the /health default model r
     )
   } finally {
     host.server.close()
+    restoreEnv()
+    rmSync(fakeHome, { recursive: true, force: true })
+  }
+})
+
+test('GET /models distinguishes invalid JSON from a non-object JSON body', async () => {
+  const fakeHome = join(tmpdir(), `sw-hosts-bad-models-${Date.now()}-${Math.random().toString(16).slice(2)}`)
+  const restoreEnv = pinDiscoveryEnv(fakeHome)
+  const doorsDir = globalDoorsDir(fakeHome)
+  mkdirSync(doorsDir, { recursive: true })
+
+  const badJsonToken = 'bad-json-token-1234567890abcdef'
+  const arrayToken = 'array-token-1234567890abcdef'
+  const stringToken = 'string-token-1234567890abcdef'
+  const badJson = await startHost('bad-json', {
+    token: badJsonToken,
+    defaultModel: 'm',
+    modelFormat: '<id>',
+    models: { raw: '{not json' },
+  })
+  const arrayBody = await startHost('array-body', {
+    token: arrayToken,
+    defaultModel: 'm',
+    modelFormat: '<id>',
+    models: { body: [] },
+  })
+  const stringBody = await startHost('string-body', {
+    token: stringToken,
+    defaultModel: 'm',
+    modelFormat: '<id>',
+    models: { body: 'hi' },
+  })
+
+  try {
+    writeDoor(join(doorsDir, `bad-json-${process.pid}.json`), doorRecord('bad-json', badJson.port, badJsonToken))
+    writeDoor(join(doorsDir, `array-body-${process.pid}.json`), doorRecord('array-body', arrayBody.port, arrayToken))
+    writeDoor(join(doorsDir, `string-body-${process.pid}.json`), doorRecord('string-body', stringBody.port, stringToken))
+
+    const badJsonRes = await answer(['hosts', '--models', 'bad-json', '--json'], hostsIO(fakeHome))
+    assert.equal(badJsonRes.code, 0)
+    const badJsonModels = JSON.parse(badJsonRes.stdout).models
+    assert.equal(badJsonModels.supported, false)
+    assert.equal(badJsonModels.complete, false)
+    assert.equal(badJsonModels.detail, 'GET /models returned invalid JSON')
+
+    const arrayRes = await answer(['hosts', '--models', 'array-body', '--json'], hostsIO(fakeHome))
+    assert.equal(arrayRes.code, 0)
+    const arrayModels = JSON.parse(arrayRes.stdout).models
+    assert.equal(arrayModels.supported, false)
+    assert.equal(arrayModels.complete, false)
+    assert.equal(arrayModels.detail, 'GET /models returned a non-object body')
+
+    const stringRes = await answer(['hosts', '--models', 'string-body', '--json'], hostsIO(fakeHome))
+    assert.equal(stringRes.code, 0)
+    const stringModels = JSON.parse(stringRes.stdout).models
+    assert.equal(stringModels.supported, false)
+    assert.equal(stringModels.complete, false)
+    assert.equal(stringModels.detail, 'GET /models returned a non-object body')
+  } finally {
+    badJson.server.close()
+    arrayBody.server.close()
+    stringBody.server.close()
     restoreEnv()
     rmSync(fakeHome, { recursive: true, force: true })
   }

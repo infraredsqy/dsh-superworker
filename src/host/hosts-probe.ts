@@ -146,14 +146,8 @@ async function probeCandidate(candidate: DoorCandidate): Promise<LabeledProbedHo
     return null
   }
   if (health.status !== 200) return null
-  let body: Record<string, unknown>
-  try {
-    const parsed = tryParseObject(health.text)
-    if (parsed === null) return null
-    body = parsed
-  } catch {
-    return null
-  }
+  const body = tryParseObject(health.text)
+  if (body === null) return null
   if (body['ok'] !== true || body['pid'] !== candidate.pid) return null
   const host = nonEmptyString(body['host']) ?? candidate.namedHost
   if (host === null) return null
@@ -320,14 +314,16 @@ export async function fetchHostModels(host: ProbedHost, timeoutMs: number = MODE
   }
   if (answer.status === 404) return degraded('the host does not implement GET /models')
   if (answer.status !== 200) return degraded(`GET /models answered HTTP ${answer.status}`)
-  let body: Record<string, unknown>
+  /* This parse keeps its own try: invalid JSON and a non-object body are two different degraded
+   * reasons on this wire, not one "nothing usable here". */
+  let parsed: unknown
   try {
-    const parsed = tryParseObject(answer.text)
-    if (parsed === null) return degraded('GET /models returned a non-object body')
-    body = parsed
+    parsed = JSON.parse(answer.text)
   } catch {
     return degraded('GET /models returned invalid JSON')
   }
+  if (!isJsonObject(parsed)) return degraded('GET /models returned a non-object body')
+  const body = parsed
   if (body['ok'] !== true) return degraded('GET /models refused the query')
   return {
     host: nonEmptyString(body['host']) ?? capability.host,
