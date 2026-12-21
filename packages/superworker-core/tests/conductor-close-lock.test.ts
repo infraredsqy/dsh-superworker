@@ -132,7 +132,7 @@ describe('the lock boundary of a close: the seam runs inside the lock', () => {
   it('the scene a close plugin judges on is the settled one: the node being closed is already completed in it', async () => {
     const lab = makeLab('superworker-close-snapshot-');
     try {
-      const node = (await stageTicketedLine(lab, { title: 'watched node', ticket: 'done' })).ids[0]!;
+      const node = (await stageTicketedLine(lab, { titles: ['watched node'], ticket: 'done' })).ids[0]!;
 
       const reading = join(lab.root, 'plugin-reading.json');
       // A gate of the shipped plugins' shape (one identity, one live node): it writes down what it

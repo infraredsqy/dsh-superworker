@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { createConfigNamespace } from '../../src/config';
 import { open } from '../../src/open';
 import { cleanupProjects, cleanup, DECLARED, makeProject, projectConfigText, rejection, seedHoldingCycles } from './helpers';
+cleanupProjects();
 
 describe('the directory a verb works in', () => {
   it('a named directory is read and written instead of the handle own project root', async () => {

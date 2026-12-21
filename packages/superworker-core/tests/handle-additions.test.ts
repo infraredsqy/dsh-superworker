@@ -154,7 +154,7 @@ describe('ledger.cycles: the two readings the words print', () => {
 describe('conductor: the closing answers, the plugin words and the ticket shape', () => {
   /** One line holding one node whose ticket is already on disk. */
   async function heldWithTicket(lab: ReturnType<typeof makeLab>): Promise<string> {
-    return (await stageTicketedLine(lab, { claim: 'held', title: NODE_TITLE, ticket: 'delivered it' })).ids[0]!;
+    return (await stageTicketedLine(lab, { claim: 'held', titles: [NODE_TITLE], ticket: 'delivered it' })).ids[0]!;
   }
 
   it('settle records one end and stops nothing: the verdict lands, the hand is released', async () => {
@@ -285,7 +285,7 @@ describe('conductor.prepare: one dispatch material landed, and no session opened
   it('lands the prompt and the run doc for the node in hand, and no `started` claim', async () => {
     const lab = makeLab('superworker-add-prepare-');
     try {
-      const node = (await stageTicketedLine(lab, { title: NODE_TITLE })).ids[0]!;
+      const node = (await stageTicketedLine(lab, { titles: [NODE_TITLE] })).ids[0]!;
 
       const prepared = await open(lab.root).conductor.prepare({ cycle: 'c1' });
       expect(prepared.cycle).toBe('c1');
@@ -318,7 +318,7 @@ describe('conductor.prepare: one dispatch material landed, and no session opened
   it('a dispatch over a prompt the pinning step landed opens the session and leaves that prompt alone', async () => {
     const lab = makeLab('superworker-add-prepare-dispatch-');
     try {
-      const node = (await stageTicketedLine(lab, { title: NODE_TITLE })).ids[0]!;
+      const node = (await stageTicketedLine(lab, { titles: [NODE_TITLE] })).ids[0]!;
       // The gate is the pair of disk facts: the prompt is there, `started` is not; the ticket an
       // earlier run left behind is not this call's business.
       await lab.superworker.conductor.prepare({ cycle: 'c1' });

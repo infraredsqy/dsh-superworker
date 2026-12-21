@@ -121,7 +121,7 @@ describe('the plugin obligation: a timing owes its rehearsal', () => {
   async function settledScene() {
     const lab = makeLab('superworker-dry-run-plugin-');
     roots.keep(lab.root);
-    const node = (await stageTicketedLine(lab, { title: 'the node in hand', ticket: 'done' })).ids[0]!;
+    const node = (await stageTicketedLine(lab, { titles: ['the node in hand'], ticket: 'done' })).ids[0]!;
     const conductor = createConductorNamespace(lab.root, new SimulatedExecutor(), { homeDir: lab.home });
     return { lab, node, conductor };
   }
@@ -158,7 +158,7 @@ describe('the plugin obligation: a timing owes its rehearsal', () => {
   it('a dispatch-time gate is rehearsed the same way: the block is reported, not thrown', async () => {
     const lab = makeLab('superworker-dry-run-gate-');
     roots.keep(lab.root);
-    const node = (await stageTicketedLine(lab, { title: 'the cell' })).ids[0]!;
+    const node = (await stageTicketedLine(lab, { titles: ['the cell'] })).ids[0]!;
     const conductor = createConductorNamespace(lab.root, new SimulatedExecutor(), { homeDir: lab.home });
     lab.plugin('gate', dispatchBlockDecl(), {
       'impl.mjs': 'export function check() { return "blocked for real"; }\n',

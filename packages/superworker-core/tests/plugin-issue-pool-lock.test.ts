@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pluginBase } from '../src/plugins/base';
 import { main as issue } from '../plugins/issue/tools/commands.mjs';
 import { repointPlanPaths, withPoolLock } from '../plugins/issue/tools/storage.mjs';
-import { renameDoubleModule, renameProbe } from './helpers/rename-double';
+import { renameProbe } from './helpers/rename-double';
 
 /**
  * The pool's one-writer rule inside one process. When two commands take their snapshot of the pool

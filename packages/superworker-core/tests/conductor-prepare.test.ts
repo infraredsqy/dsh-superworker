@@ -38,7 +38,7 @@ afterEach(() => {
 /** Stage a scene that can be dispatched: init → one active cycle → one pinned node. */
 async function stageDispatchable(root: string): Promise<{ superworker: ReturnType<typeof open>; node: { id: string } }> {
   const superworker = open(root);
-  const node = (await stageTicketedLine({ superworker }, { init: { preset: 'code' }, claim: 'held', title: 'prepare the round' })).ids[0]!;
+  const node = (await stageTicketedLine({ superworker }, { init: { preset: 'code' }, claim: 'held', titles: ['prepare the round'] })).ids[0]!;
   return { superworker, node: { id: node } };
 }
 

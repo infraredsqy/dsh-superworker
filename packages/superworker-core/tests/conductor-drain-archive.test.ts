@@ -1,4 +1,3 @@
-import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { warningsOf } from '../src/conductor';
 import { SimulatedExecutor } from '../src/executor';
@@ -32,7 +31,7 @@ describe('the settle four steps: close inserts first, the drain seam behind them
   it('a close insert re-opens the subgraph: the drain seam is not asked this round, and the line is not archived', async () => {
     const lab = makeLab('superworker-drain-');
     try {
-      const node = (await stageTicketedLine(lab, { claim: 'started', ticket: 'done', title: 'the only work' })).ids[0]!;
+      const node = (await stageTicketedLine(lab, { claim: 'started', ticket: 'done', titles: ['the only work'] })).ids[0]!;
       // A new-shape line: the subgraph is explicit.
       expect((await lab.superworker.ledger.cycles.show('c1')).nodes).toEqual([node]);
       // The close seam inserts (and colors into the line); the drain seam must never be asked.
@@ -74,7 +73,7 @@ describe('the settle four steps: close inserts first, the drain seam behind them
   it('an insertion that lands on the graph and fails right after still ends the round: the drain seam is not asked', async () => {
     const lab = makeLab('superworker-half-insert-');
     try {
-      const node = (await stageTicketedLine(lab, { claim: 'started', ticket: 'done', title: 'the only work' })).ids[0]!;
+      const node = (await stageTicketedLine(lab, { claim: 'started', ticket: 'done', titles: ['the only work'] })).ids[0]!;
       // The close seam's `spec_of` explodes on its second call — after `dag.add` has landed the
       // node, before the spec text is written: a half-landed insertion (on the graph, no spec, no
       // edges). The failure folds to a WARNING, but the node is on the graph all the same, so the
@@ -129,7 +128,7 @@ describe('the settle four steps: close inserts first, the drain seam behind them
   it('a drain insertion that lands on the graph and fails right after still colors into the line: the line keeps the work and does not read archived', async () => {
     const lab = makeLab('superworker-drain-half-');
     try {
-      const node = (await stageTicketedLine(lab, { claim: 'started', ticket: 'done', title: 'the last work' })).ids[0]!;
+      const node = (await stageTicketedLine(lab, { claim: 'started', ticket: 'done', titles: ['the last work'] })).ids[0]!;
       // The drain seam's `spec_of` explodes on its second call — after `dag.add` has landed the
       // node, before the spec text is written: a half-landed drain insertion. The failure folds to
       // a WARNING, but the landed node must still color into the line: left uncolored it reads
@@ -175,7 +174,7 @@ describe('the settle four steps: close inserts first, the drain seam behind them
   it('a drained line reaches the drain seam; a drain insertion keeps it open, silence archives it', async () => {
     const lab = makeLab('superworker-drain-archive-');
     try {
-      const node = (await stageTicketedLine(lab, { claim: 'started', ticket: 'done', title: 'the last work' })).ids[0]!;
+      const node = (await stageTicketedLine(lab, { claim: 'started', ticket: 'done', titles: ['the last work'] })).ids[0]!;
       lab.plugin('drain', {
         name: 'drain',
         summary: 'inserts when the subgraph drains',
@@ -253,7 +252,7 @@ describe('the settle four steps: close inserts first, the drain seam behind them
   it('a direct dispatch on an archived line refuses before any material work or session; the rehearsal refuses the same way', async () => {
     const lab = makeLab('superworker-archive-dispatch-');
     try {
-      const node = (await stageTicketedLine(lab, { claim: 'started', title: 'the last work' })).ids[0]!;
+      const node = (await stageTicketedLine(lab, { claim: 'started', titles: ['the last work'] })).ids[0]!;
       // The prompt lands while the line still reads as running (the material half of a dispatch);
       // the settle then archives the line and leaves that prompt behind, with no `started` stamp —
       // exactly the shape the material gate would take for a dispatch.
@@ -322,7 +321,7 @@ describe('the drain seam on a settling round: it is asked, and the node it offer
   it('the drain seam is asked on the settling round, and the node it offers lands on the graph', async () => {
     const lab = makeLab('superworker-drain-scan-');
     try {
-      const node = (await stageTicketedLine(lab, { claim: 'started', ticket: 'done', title: 'the last work' })).ids[0]!;
+      const node = (await stageTicketedLine(lab, { claim: 'started', ticket: 'done', titles: ['the last work'] })).ids[0]!;
       lab.plugin('drain', {
         name: 'drain',
         summary: 'inserts when the subgraph drains',

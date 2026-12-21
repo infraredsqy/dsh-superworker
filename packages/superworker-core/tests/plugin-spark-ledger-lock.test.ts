@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pluginBase } from '../src/plugins/base';
 import { main as spark } from '../plugins/spark/tools/commands.mjs';
 import { sparksLockPath, withSparksLock } from '../plugins/spark/tools/storage.mjs';
-import { renameDoubleModule, renameProbe } from './helpers/rename-double';
+import { renameProbe } from './helpers/rename-double';
 
 /**
  * The spark pool's one-writer rule inside one process. When two commands take their snapshot of the
