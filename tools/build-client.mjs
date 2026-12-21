@@ -19,9 +19,9 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { rolldown } from 'rolldown'
-import { assertScopedProduct, cssBlocks } from './lib/cssrules.mjs'
+import { RESOLVE_EXTENSIONS, assertSheetsScoped, isJoinedSheet, isStandaloneSheet, rolldownStylePlugin, standaloneBodiesOf } from './lib/bundle.mjs'
 import { sheetSource } from './lib/sheet-source.mjs'
-import { LAYER_CLASSES, SHEETS } from './lib/sheets.mjs'
+import { SHEETS } from './lib/sheets.mjs'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
@@ -33,43 +33,26 @@ const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
  * and two sources for one page root's look). Its body is handed out under a module of its own, so the
  * slot injects the one source instead of a copy kept level with it by hand. The module's id comes from
  * the sheet's name. */
-const joined = SHEETS.filter(({ standalone: alone }) => alone !== true)
-const standalone = SHEETS.filter(({ standalone: alone }) => alone === true)
-const sheetBody = (sheet) => sheetSource(root, sheet)
-const standaloneIdOf = (sheet) => `virtual:superworker-${sheet.replace(/\.css$/u, '')}`
-const standaloneBodies = new Map(standalone.map(({ sheet }) => [standaloneIdOf(sheet), sheetBody(sheet)]))
+const joined = SHEETS.filter(isJoinedSheet)
+const standalone = SHEETS.filter(isStandaloneSheet)
+const standaloneBodies = standaloneBodiesOf(root, standalone)
 
 const css = joined
-  .map(({ sheet }) => sheetBody(sheet))
+  .map(({ sheet }) => sheetSource(root, sheet))
   .filter((part) => part.trim().length > 0)
   .join('\n')
 /* The layer ruler reads **every** sheet that ships, the standalone one included: it ships, it just
  * does not ship inside this product, and a selector of its that escaped its layer is the same leak. */
-const leaked = assertScopedProduct([...joined, ...standalone].map(({ sheet }) => sheetBody(sheet)).join('\n'), LAYER_CLASSES)
-if (leaked.length > 0) {
-  throw new Error(`build-client: a selector in the product is not on the panel's layer (it escaped into the host page):\n  ${leaked.join('\n  ')}`)
-}
+assertSheetsScoped(root, SHEETS, 'build-client')
 
 const bundle = await rolldown({
   input: join(root, 'src/client/index.ts'),
   platform: 'browser',
   resolve: {
-    extensions: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.json'],
+    extensions: RESOLVE_EXTENSIONS,
   },
   external: ['react'],
-  plugins: [
-    {
-      name: 'superworker-styles',
-      resolveId(source) {
-        return source === 'virtual:superworker-styles' || standaloneBodies.has(source) ? source : null
-      },
-      load(id) {
-        if (id === 'virtual:superworker-styles') return `export default ${JSON.stringify(css)}`
-        const body = standaloneBodies.get(id)
-        return body === undefined ? null : `export default ${JSON.stringify(body)}`
-      },
-    },
-  ],
+  plugins: [rolldownStylePlugin(standaloneBodies, css)],
 })
 
 await bundle.write({

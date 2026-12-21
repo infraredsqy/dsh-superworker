@@ -376,6 +376,37 @@ const BORDER_EDGE = /^border(?:-top|-bottom|-left|-right)?(-width)?$/
  * The panel draws the state mark's ring once, in the tokens.css shared block, and
  * the overview draws its own smaller one in its sheet; each is the rule it lives in. */
 const RING_TRACKS = new Set(['tokens.css .superworker-state.is-run', 'overview.css .superworker-oring'])
+/* The exemption is anchored, not trusted blind. The table spells the rule as
+ * `file selector`, and that spelling can rot — the rule moves file, or its selector
+ * changes shape — at which point the exemption exempts nothing while the border it
+ * was written for starts failing from some other corner, and nothing points at the
+ * table. So the walk holds every entry to two questions: it still matches a rule,
+ * and the rule it matches is still what made it exempt — a rotating ring, read off
+ * the panel's shared `superworker-spin` animation rather than off the table's own
+ * word. Either question failing is a failure, named as such. */
+const ringHits = new Map()
+let ringRotten = 0
+for (const file of panelFiles) {
+  const name = rel(file.path).split('/').pop()
+  for (const rule of file.rules) {
+    for (const selector of rule.selectors) {
+      const key = `${name} ${selector}`
+      if (!RING_TRACKS.has(key)) continue
+      if (!ringHits.has(key)) ringHits.set(key, [])
+      ringHits.get(key).push(rule)
+    }
+  }
+}
+for (const key of [...RING_TRACKS].sort()) {
+  const rules = ringHits.get(key) ?? []
+  if (rules.length === 0) {
+    ringRotten += 1
+    fail('ring-track exemption no longer matches any rule', `${key} — the rule moved file or changed its selector; update RING_TRACKS`)
+  } else if (!rules.some((rule) => rule.declarations.some(([property, value]) => property === 'animation' && value.includes('superworker-spin')))) {
+    ringRotten += 1
+    fail('ring-track exemption names no spinning ring', `${key} — no matched rule carries the superworker-spin animation; update RING_TRACKS or give the ring its spin back`)
+  }
+}
 let elevationPairedWithBorder = 0
 let neutralBorderWide = 0
 let stateBorderNarrow = 0
@@ -1000,7 +1031,7 @@ line('')
 line(`1  colours         literals ${literalCount}, raw palette steps ${rawStepCount}, theme selectors ${themeSelectorCount}`)
 line(`2  radii           off scale ${radiusOffScale}, unpaired full-round ${fullRoundUnpaired}`)
 line(`3  elevation       shadow beside a neutral border ${elevationPairedWithBorder}`)
-line(`4  borders         neutral not 0.5px ${neutralBorderWide}, state not 1px ${stateBorderNarrow}, filled dividers not 0.5px ${filledDividerWide}`)
+line(`4  borders         neutral not 0.5px ${neutralBorderWide}, state not 1px ${stateBorderNarrow}, filled dividers not 0.5px ${filledDividerWide}, ring-track exemptions ${RING_TRACKS.size}, rotten ${ringRotten}`)
 line(`5  menus           menu-role containers ${menuRoleContainers}, native selects ${nativeSelects}, material overrides ${menuMaterialOverrides}`)
 line(`6  links           anchors ${anchors}`)
 line(`7  theme aliases   read ${panelTokens.size}, undefined ${undefinedTokens}`)

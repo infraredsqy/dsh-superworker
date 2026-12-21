@@ -8,7 +8,9 @@
 //      at the root) is refused — a rehearsal stage holds no code of its own.
 //   2. the stage must already carry a ledger: `.superworker/ideas.json` plus `.superworker/nodes/`,
 //      and every registered node must have its own directory with a spec.md in it (a reset keeps
-//      the spec — the graph's flesh — and drops only what runs produced).
+//      the spec — the graph's flesh — and drops only what runs produced). Both records parse in
+//      the guard phase too, `state.json` beside `ideas.json`: a ledger that cannot be read is not
+//      one this script can reset halfway through, so the refusal has to land before any rmSync.
 //   3. the node set is enumerated from ideas.json, nothing is hard-coded; a stage registering zero
 //      nodes is not the workspace this script expects.
 //
@@ -46,6 +48,16 @@ if (ids.length === 0) fail('ideas.json registers zero nodes — not the workspac
 for (const id of ids) {
   if (!existsSync(join(SW, 'nodes', id))) fail(`node ${id} has no directory under nodes/`)
   if (!existsSync(join(SW, 'nodes', id, 'spec.md'))) fail(`node ${id} has no spec.md — a reset keeps the spec, so this is not a stage this script expects`)
+}
+/* `state.json` is read, parsed and shape-checked here, in the guard phase, beside `ideas.json`:
+ * the old order read it back only at step 5, after the workspace had already been torn down, so
+ * a broken state.json crashed mid-run and left a half-reset stage behind. */
+let state
+try { state = JSON.parse(readFileSync(join(SW, 'state.json'), 'utf8')) }
+catch (e) { fail(`state.json does not parse (${String(e.message || e)})`) }
+if (!Array.isArray(state?.cycles)) fail('state.json carries no cycles array — not the workspace this script expects')
+for (const [at, cycle] of (state?.cycles ?? []).entries()) {
+  if (cycle === null || typeof cycle !== 'object') fail(`state.json cycle #${at + 1} is not an object — not the workspace this script expects`)
 }
 
 say(`resetting ${ROOT} (${ids.length} node(s) enumerated from ideas.json)`)
@@ -94,7 +106,7 @@ say('== ideas.json ==')
 say(`  ${ids.length} node(s) -> status todo, completed_at / updated_at dropped`)
 
 /* ── 5. state.json: empty path, nothing held ─────────────────────────────────────────────── */
-const state = JSON.parse(readFileSync(join(SW, 'state.json'), 'utf8'))
+/* `state` is the guard-phase parse; the read and its refusal happened before any rmSync ran. */
 for (const cycle of state.cycles) {
   cycle.path = []
   cycle.holding = []

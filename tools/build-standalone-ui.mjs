@@ -22,51 +22,35 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { rolldown } from 'rolldown'
-import { assertScopedProduct } from './lib/cssrules.mjs'
+import { RESOLVE_EXTENSIONS, assertSheetsScoped, isJoinedSheet, isStandaloneSheet, rolldownStylePlugin, standaloneBodiesOf } from './lib/bundle.mjs'
 import { sheetSource } from './lib/sheet-source.mjs'
-import { LAYER_CLASSES, SHEETS } from './lib/sheets.mjs'
+import { SHEETS } from './lib/sheets.mjs'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const OUT = join(root, 'lib', 'standalone-ui')
 const JS_NAME = 'superworker-ui.js'
 const CSS_NAME = 'superworker-ui.css'
 
-const bodyOf = (sheet) => sheetSource(root, sheet)
-const css = SHEETS.filter(({ standalone: alone }) => alone !== true)
-  .map(({ sheet }) => bodyOf(sheet))
+const css = SHEETS.filter(isJoinedSheet)
+  .map(({ sheet }) => sheetSource(root, sheet))
   .filter((part) => part.trim().length > 0)
   .join('\n')
 /* The layer ruler reads **every** sheet that ships, the settings-section one included — it ships,
  * just not inside a product, and a selector of its that escaped its layer is the same leak. */
-const leaked = assertScopedProduct(SHEETS.map(({ sheet }) => bodyOf(sheet)).join('\n'), LAYER_CLASSES)
-if (leaked.length > 0) {
-  throw new Error(`build-standalone-ui: a selector in the product is not on the panel's layer (it escaped into the host page):\n  ${leaked.join('\n  ')}`)
-}
+assertSheetsScoped(root, SHEETS, 'build-standalone-ui')
 
 rmSync(OUT, { recursive: true, force: true })
 mkdirSync(OUT, { recursive: true })
 
-const standalone = SHEETS.filter(({ standalone: alone }) => alone === true)
-const standaloneBodies = new Map(standalone.map(({ sheet }) => [`virtual:superworker-${sheet.replace(/\.css$/u, '')}`, bodyOf(sheet)]))
+const standaloneBodies = standaloneBodiesOf(root, SHEETS.filter(isStandaloneSheet))
 
 const bundle = await rolldown({
   input: join(root, 'src/client/standalone.ts'),
   platform: 'browser',
   resolve: {
-    extensions: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.json'],
+    extensions: RESOLVE_EXTENSIONS,
   },
-  plugins: [
-    {
-      name: 'superworker-standalone-styles',
-      resolveId(source) {
-        return standaloneBodies.has(source) ? source : null
-      },
-      load(id) {
-        const body = standaloneBodies.get(id)
-        return body === undefined ? null : `export default ${JSON.stringify(body)}`
-      },
-    },
-  ],
+  plugins: [rolldownStylePlugin(standaloneBodies)],
   /* Nothing is external: the runtime rides inside, that is what makes the artifact standalone.
    * NODE_ENV is pinned so the React copy the bundle carries is the one built for a page, not a
    * development bench — the branch it guards is decided here, not on the host page. Rolldown takes

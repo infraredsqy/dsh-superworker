@@ -13,6 +13,9 @@
 //   * Screencast frames must be acked or the stream stalls (tools/cdp-rec.mjs).
 //   * React-controlled `<select>` needs the prototype setter plus input/change events; a
 //     plain `el.value = x` updates the DOM but not the app state.
+//   * A closed or errored socket rejects every pending send/evalJS ("CDP connection closed"):
+//     with only `onmessage` wired, a WebSocket that dies leaves the pending table hanging
+//     forever, past every deadline guard the callers own.
 //
 // No dependencies: plain Node (fetch + global WebSocket).
 
@@ -99,6 +102,17 @@ export async function connectPage(cdpPort) {
   let seq = 0
   const pending = new Map()
   const listeners = []
+  /* The socket dying must not leave the pending table hanging: every send/evalJS a caller still
+   * awaits rejects with one named error, so pollUntil's deadline and the caller's fail() path
+   * can act instead of the process hanging forever. `error` precedes `close` on a dying socket,
+   * so both roads land here; the second pass finds the table empty and does nothing. */
+  const dropPending = () => {
+    const waiting = [...pending.values()]
+    pending.clear()
+    for (const s of waiting) s.rej(new Error('CDP connection closed'))
+  }
+  ws.onclose = dropPending
+  ws.onerror = dropPending
   ws.onmessage = (ev) => {
     const m = JSON.parse(ev.data)
     if (m.id !== undefined) {

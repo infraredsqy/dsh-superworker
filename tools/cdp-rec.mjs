@@ -27,10 +27,12 @@
 // Flags: --url (file|http) and --out dir required; --seconds (10) · --fps (30) · --quality
 // (90, screencast jpeg) · --width/--height (1440x960) · --heartbeat ms (5000) · --stop-file
 // (touch it to end early without killing the process — killing node truncates the mp4, ffmpeg
-// never sees stdin close) · --raw-frames · --dismiss-boot · --wait/--wait-selector/--eval/
+// never sees stdin close; Ctrl-C ends early through the same clean road, a second Ctrl-C
+// force-exits) · --raw-frames · --dismiss-boot · --wait/--wait-selector/--eval/
 // --click (same semantics as cdp-shot.mjs) · --no-auth · --keep (leave Chrome alive, print
 // CDP_PORT) · env DSH_CHROME overrides the Chrome path.
-// Exit codes: 0 ok · 3 page never ready · 4 profile in use · 2 bad usage.
+// Exit codes: 0 ok · 3 page never ready · 4 profile in use · 2 bad usage · 130 SIGINT, finished
+// cleanly (a hard kill mid-recording truncates the mp4, ffmpeg never sees stdin close).
 
 import { spawn } from 'node:child_process'
 import { mkdirSync, writeFileSync, statSync, rmSync, existsSync, readFileSync } from 'node:fs'
@@ -90,6 +92,23 @@ try {
   const startedAt = Date.now()
   const stopAt = startedAt + SECONDS * 1000
   let lastFrameAt = Date.now()
+
+  /* ── SIGINT: the first press finishes the recording the way the natural end does ─────────── */
+  /* The tail below — stopScreencast, the tail fill, the pump drain, stdin end, the ffmpeg close —
+   * is the only road to a complete mp4, so an interrupt walks it too: the flag breaks the capture
+   * and wait loops and the same finishing code runs. The handler is reentrant on purpose: a second
+   * press exits hard, because a recorder wedged in the tail (a stalled ffmpeg, a dead socket) must
+   * not need a process manager — killing node mid-recording is exactly what truncates the mp4,
+   * which is what the first press exists to avoid. */
+  let interrupted = false
+  process.on('SIGINT', () => {
+    if (interrupted) {
+      console.error('\nSIGINT again — exiting hard; the mp4 may be truncated.')
+      process.exit(130)
+    }
+    interrupted = true
+    console.log('\nSIGINT — finishing the recording cleanly (press again to force exit).')
+  })
 
   /* ── route 1: screencast -> ffmpeg stdin -> mp4 ──────────────────────────────────────────── */
   let ffmpeg = null
@@ -186,6 +205,7 @@ try {
     const t0raw = Date.now()
     let i = 0
     while (Date.now() - t0raw < SECONDS * 1000) {
+      if (interrupted) { console.log('\ninterrupt — finishing the recording early.'); break }
       const at = +((Date.now() - t0raw) / 1000).toFixed(4)
       let data
       try { data = (await shot()).data } catch { break }
@@ -213,16 +233,14 @@ try {
   const beats = setInterval(() => { void heartbeatOnce() }, HEARTBEAT_MS)
   await heartbeatOnce()
 
-  process.on('SIGINT', () => {
-    console.log('\nSIGINT — finishing the recording cleanly (killing node would truncate the mp4).')
-    try { clearInterval(beats); if (ticker !== null) clearInterval(ticker) } catch { /* shutting down */ }
-    process.exit(130)
-  })
-
   /* Wait out the recording window — or until the stop file appears, whichever comes first. */
   while (Date.now() < stopAt) {
     if (STOP_FILE !== '' && existsSync(STOP_FILE)) {
       console.log(`\nstop file seen (${STOP_FILE}) — finishing the recording early.`)
+      break
+    }
+    if (interrupted) {
+      console.log('\ninterrupt — finishing the recording early.')
       break
     }
     await new Promise((r) => setTimeout(r, Math.min(1000, Math.max(50, stopAt - Date.now()))))
@@ -322,11 +340,11 @@ try {
 
   if (flag('keep')) {
     console.log(`CDP_PORT=${cdpPort} (chrome left running for follow-up queries; kill it by pid when done)`)
-    process.exit(0)
+    process.exit(interrupted ? 130 : 0)
   }
   ws.close()
   await cleanup()
-  process.exit(0)
+  process.exit(interrupted ? 130 : 0)
 } catch (e) {
   await fail(e?.message ?? String(e))
 }
