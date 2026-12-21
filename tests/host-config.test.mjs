@@ -180,7 +180,6 @@ test('Installing an inspection enables it everywhere: its knobs arrive already s
   for (const key of ['review_auto', 'max_review_rounds']) {
     assert.ok(key in installed, `${key}: installing the plugin is the one act that makes the row appear`)
   }
-  assert.equal(installed['review_auto'] !== undefined, true)
   const scan = await pluginsShipped
   const specs = knobSpecs(declaredKnobSpecs(scan.folders))
   assert.equal(specs['review_auto']?.default, 'off', 'factory default is general/off')

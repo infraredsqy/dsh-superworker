@@ -51,6 +51,12 @@ async function specOf(window) {
   return loadedSpec
 }
 
+/** Put one global back to the descriptor the boot snapshotted: `undefined` means Node had none. */
+const putBack = (name, descriptor) => {
+  if (descriptor === undefined) delete globalThis[name]
+  else Object.defineProperty(globalThis, name, descriptor)
+}
+
 /** The module table the shell hands the factory: react comes from the test's own install. */
 const clientOf = (loaded, React) => loaded.factory((name) => {
   if (name === 'react') return React
@@ -59,24 +65,49 @@ const clientOf = (loaded, React) => loaded.factory((name) => {
 
 /**
  * The jsdom page and the globals the bundle's load-time touches need, one copy for both faces of
- * the boot: `pretendToBeVisual` so the frame callbacks exist, and `navigator` written separately
- * because it is a getter-only property on Node.
+ * the boot: `pretendToBeVisual` so the frame callbacks exist, and `navigator` riding the same
+ * write as the rest — its original descriptor (the getter Node gives it) is what `restore` puts
+ * back.
+ *
+ * Every global the boot writes is snapshotted first, and what comes back carries `restore` beside
+ * `window`: the unmount paths call it, so the page's bindings go back to exactly the shapes the
+ * machine had — a `--test-isolation=none` file cannot leak its page into the files after it.
  */
 function bootPage({ sessionStorage = true } = {}) {
   const dom = new JSDOM('<!doctype html><html><head></head><body><div id="app"></div></body></html>', {
     url: 'http://127.0.0.1/',
     pretendToBeVisual: true,
   })
-  const globals = ['window', 'document', 'HTMLElement', 'Node', 'Event', 'MouseEvent', 'KeyboardEvent', 'getComputedStyle', 'localStorage', 'SVGElement', 'requestAnimationFrame', 'cancelAnimationFrame', 'MutationObserver']
-  for (const name of globals) Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true, writable: true })
-  Object.defineProperty(globalThis, 'sessionStorage', {
-    value: sessionStorage ? dom.window.sessionStorage : undefined,
-    configurable: true,
-    writable: true,
-  })
-  /* `navigator` is a getter-only property on Node, so its descriptor is written separately. */
-  Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true, writable: true })
-  return dom.window
+  const globals = [
+    ['window', dom.window],
+    ['document', dom.window.document],
+    ['HTMLElement', dom.window.HTMLElement],
+    ['Node', dom.window.Node],
+    ['Event', dom.window.Event],
+    ['MouseEvent', dom.window.MouseEvent],
+    ['KeyboardEvent', dom.window.KeyboardEvent],
+    ['getComputedStyle', dom.window.getComputedStyle],
+    ['localStorage', dom.window.localStorage],
+    ['SVGElement', dom.window.SVGElement],
+    ['requestAnimationFrame', dom.window.requestAnimationFrame],
+    ['cancelAnimationFrame', dom.window.cancelAnimationFrame],
+    ['MutationObserver', dom.window.MutationObserver],
+    ['sessionStorage', sessionStorage ? dom.window.sessionStorage : undefined],
+    /* `navigator` is a getter-only property on Node, so it rides the same write as the rest and its
+     * original descriptor — the getter — is what `restore` puts back. */
+    ['navigator', dom.window.navigator],
+  ]
+  const originals = new Map()
+  for (const [name, value] of globals) {
+    originals.set(name, Object.getOwnPropertyDescriptor(globalThis, name))
+    Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
+  }
+  return {
+    window: dom.window,
+    restore: () => {
+      for (const [name, descriptor] of originals) putBack(name, descriptor)
+    },
+  }
 }
 
 /**
@@ -85,10 +116,17 @@ function bootPage({ sessionStorage = true } = {}) {
  * applies against a gateway stand-in of its own.
  */
 export async function loadSpecOnly() {
-  const window = bootPage()
-  const loaded = await specOf(window)
-  const React = await import('react')
-  return { client: clientOf(loaded, React), window }
+  const page = bootPage()
+  try {
+    const loaded = await specOf(page.window)
+    const React = await import('react')
+    return { client: clientOf(loaded, React), window: page.window, restore: page.restore }
+  } catch (error) {
+    /* The boot failed before any case held the page: put the machine's globals back before the
+     * refusal travels, so a red boot leaves nothing written over the process's own shapes. */
+    page.restore()
+    throw error
+  }
 }
 
 /**
@@ -102,9 +140,10 @@ export async function loadSpecOnly() {
  * unit (`failureWord`) need not boot a second time.
  */
 export async function mountSettingsSection({ source, port } = {}) {
-  const { client, window } = await loadSpecOnly()
+  const { client, window, restore } = await loadSpecOnly()
   const React = await import('react')
   const { createRoot } = await import('react-dom/client')
+  const actEnvironment = Object.getOwnPropertyDescriptor(globalThis, 'IS_REACT_ACT_ENVIRONMENT')
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   const act = React.act
   const holder = window.document.createElement('div')
@@ -130,6 +169,8 @@ export async function mountSettingsSection({ source, port } = {}) {
     async unmount() {
       await act(async () => { root.unmount() })
       holder.remove()
+      putBack('IS_REACT_ACT_ENVIRONMENT', actEnvironment)
+      restore()
     },
   }
 }
@@ -196,11 +237,28 @@ export async function withStandalonePage(run) {
  * completed. That is the shape a settings document that arrives a beat after the first screen has.
  */
 export async function mountBuiltPanel({ record, workspaceRoot = 'C:\\workspace-for-the-render-check', sessionId = 'render-check-session', useSessions, sessionsService, workspaces, settingsForm, onConsult, openSession, agents, weightsFolder, guideSeen = true, withPrefs = true, withConfigForms = true, lateConfigForms = false, sessionStorage = true, sessionStorageSeed }) {
-  const window = bootPage({ sessionStorage })
+  const page = { ...bootPage({ sessionStorage }), actEnvironment: Object.getOwnPropertyDescriptor(globalThis, 'IS_REACT_ACT_ENVIRONMENT') }
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  const realError = console.error
+  try {
+    return await bootMountedPanel(page, { record, workspaceRoot, sessionId, useSessions, sessionsService, workspaces, settingsForm, onConsult, openSession, agents, weightsFolder, guideSeen, withPrefs, withConfigForms, lateConfigForms, sessionStorageSeed })
+  } catch (error) {
+    /* The boot died before any case held the mount: put everything the boot wrote back before the
+     * refusal travels — the same taking-down the mount's own `unmount` performs. */
+    console.error = realError
+    putBack('IS_REACT_ACT_ENVIRONMENT', page.actEnvironment)
+    page.restore()
+    throw error
+  }
+}
+
+/** The boot itself, over the page the wrapper laid down: the globals it may still write are the
+ * console capture (restored by `unmount`), and the page's own bindings ride `page.restore()`. */
+async function bootMountedPanel(page, { record, workspaceRoot = 'C:\\workspace-for-the-render-check', sessionId = 'render-check-session', useSessions, sessionsService, workspaces, settingsForm, onConsult, openSession, agents, weightsFolder, guideSeen = true, withPrefs = true, withConfigForms = true, lateConfigForms = false, sessionStorage = true, sessionStorageSeed }) {
+  const { window } = page
   if (sessionStorage && sessionStorageSeed !== undefined) {
     for (const [key, value] of Object.entries(sessionStorageSeed)) window.sessionStorage.setItem(key, value)
   }
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
   /* Every `console.error` is a failure: this is the one reading a smoke case can take without
    * pinning copy. */
@@ -390,6 +448,8 @@ export async function mountBuiltPanel({ record, workspaceRoot = 'C:\\workspace-f
   const unmount = async () => {
     await act(async () => { reactRoot.unmount() })
     console.error = realError
+    putBack('IS_REACT_ACT_ENVIRONMENT', page.actEnvironment)
+    page.restore()
   }
 
   return {

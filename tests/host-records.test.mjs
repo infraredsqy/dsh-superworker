@@ -10,7 +10,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readReading, readWholeFile } from '../src/host/records.ts'
-import { json } from './helpers/record-fixtures.mjs'
+import { json, own } from './helpers/record-fixtures.mjs'
 import { fakeWorkspaceFiles } from './helpers/workspace-files-port.mjs'
 
 const scope = { sessionId: 'session-for-tests', workspaceRoot: 'C:\\workspace-for-tests' }
@@ -42,11 +42,6 @@ function fakeWorkspace(files, { pageLines = 2, maxBytes = Infinity } = {}) {
   }
   return { port, calls, refusals }
 }
-
-/* The reading's map containers carry no borrowed prototype (records.ts builds them with
- * Object.create(null)): the assertions pin the own key table, so `own` copies it onto a plain
- * shell — deepStrictEqual would otherwise split hairs over the container's prototype. */
-const own = (map) => ({ ...map })
 
 const NODES = {
   n1: {

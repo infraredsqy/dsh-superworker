@@ -17,21 +17,34 @@ export const HOME_SWITCHES = ['SUPERWORKER_HOME_DIR', 'DSH_HOME']
 const DOOR_OVERRIDES = ['SW_DOORS_DIR', 'SW_DSH_DOORS_DIR', 'SW_DSH_DOOR_FILE', 'SW_SIDECAR_DISCOVERY_FILE']
 
 /**
+ * The save/clear/restore stretch every env pin is: every name in `names` — and every door override,
+ * so a value exported in the developer's shell can never point a test at real door files — is
+ * saved, cleared, then `apply` lays the values the case wants, and `restore` puts the machine's own
+ * values back whole. `pinTo` is the home-shaped half of it; a case pinning other switches (the
+ * proxy words, extra home spellings such as `HOME`/`USERPROFILE`) calls this one directly.
+ */
+export function pinEnv(names, apply) {
+  const held = [...names, ...DOOR_OVERRIDES]
+  const previous = new Map(held.map((name) => [name, process.env[name]]))
+  for (const name of held) delete process.env[name]
+  apply?.()
+  return () => {
+    for (const [name, value] of previous) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
+  }
+}
+
+/**
  * Point the home switches at `home` for the caller's stretch; `restore` puts every value the
  * machine had back. This is the half a case uses when it already made the directory itself (a case
  * that reads the same path from its own reading), `pinHome` is the half that makes one.
  */
 export function pinTo(home, names = HOME_SWITCHES) {
-  const previous = new Map([...names, ...DOOR_OVERRIDES].map((name) => [name, process.env[name]]))
-  for (const name of names) process.env[name] = home
-  for (const name of DOOR_OVERRIDES) delete process.env[name]
-  return () => {
-    for (const name of [...names, ...DOOR_OVERRIDES]) {
-      const held = previous.get(name)
-      if (held === undefined) delete process.env[name]
-      else process.env[name] = held
-    }
-  }
+  return pinEnv(names, () => {
+    for (const name of names) process.env[name] = home
+  })
 }
 
 /**

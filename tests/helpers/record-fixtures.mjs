@@ -39,3 +39,8 @@ export function instruction(fields = {}) {
 export function spark(fields = {}) {
   return { id: 's1', title: 'an idea parked for later', note: '', status: 'open', promoted_to: null, created_at: '2026-03-01T00:00:00.000Z', ...fields }
 }
+
+/* The readings' map containers carry no borrowed prototype (the host half builds them with
+ * Object.create(null)): the assertions pin the own key table, so `own` copies it onto a plain
+ * shell — deepStrictEqual would otherwise split hairs over the container's prototype. */
+export const own = (map) => ({ ...map })

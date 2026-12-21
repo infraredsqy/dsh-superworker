@@ -38,9 +38,9 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, relative, sep } from 'node:path'
 import { loadPlugins, skillFolders } from 'superworker-core'
 import { apply } from '../src/host/index.ts'
 import { manifestPathOf, shippedPluginsDir, skillRootOf } from '../src/host/skill-paths.ts'
@@ -628,38 +628,70 @@ test('The session-view diagnostic with no skills service: no-skill-registry, nam
   install.dispose()
 })
 
-test('Shared sheets live once per language under pipeline/shared, with no duplicates and valid relative links', () => {
-  /* talking.md and subagents.md live in one canonical place per language outside skills/ (so
-   * skillFolders() never mistakes shared/ for a broken skill folder), and every consuming skill
-   * points to them via relative links with no per-skill copies. */
+test('Shared sheets live once per language under a plugin\'s own shared home, and every skill doc\'s shared link resolves to the canonical bytes', () => {
+  /* Both the canonical home and the consumers are disk facts, not a list written here: whatever
+   * sheets live under a plugin's `shared/<lang>/` are the canonical ones, and the link scan below
+   * is what finds the consumers — a doc this file never named is guarded the same way. */
   const plugins = shippedPluginsDir()
-  for (const lang of ['zh', 'en']) {
-    for (const sheet of ['subagents.md', 'talking.md']) {
-      const canonical = join(plugins, 'pipeline', 'shared', lang, sheet)
-      assert.ok(existsSync(canonical), `${lang}: canonical ${canonical} is missing`)
-      for (const stale of [
-        join(plugins, 'pipeline', 'skills', lang, 'sw-conduct', 'shared', 'superworker', sheet),
-        join(plugins, 'pipeline', 'skills', lang, 'sw-route', 'shared', 'superworker', sheet),
-        join(plugins, 'issue', 'skills', lang, 'sw-issue-discuss', 'shared', 'superworker', sheet),
-      ]) {
-        assert.equal(existsSync(stale), false, `${lang}: duplicate ${stale} should not exist`)
+  const pluginNames = readdirSync(plugins, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name)
+  const markdownUnder = (dir) => {
+    const found = []
+    const walk = (at) => {
+      for (const entry of readdirSync(at, { withFileTypes: true })) {
+        const path = join(at, entry.name)
+        if (entry.isDirectory()) walk(path)
+        else if (entry.name.endsWith('.md')) found.push(path)
       }
     }
-    const expectedLinks = [
-      [join(plugins, 'pipeline', 'skills', lang, 'sw-route', 'SKILL.md'), `../../../shared/${lang}/talking.md`, 'talking.md'],
-      [join(plugins, 'pipeline', 'skills', lang, 'sw-route', 'SKILL.md'), `../../../shared/${lang}/subagents.md`, 'subagents.md'],
-      [join(plugins, 'pipeline', 'skills', lang, 'sw-route', 'docs', 'align.md'), `../../../../shared/${lang}/talking.md`, 'talking.md'],
-      [join(plugins, 'pipeline', 'skills', lang, 'sw-conduct', 'SKILL.md'), `../../../shared/${lang}/talking.md`, 'talking.md'],
-      [join(plugins, 'pipeline', 'skills', lang, 'sw-conduct', 'SKILL.md'), `../../../shared/${lang}/subagents.md`, 'subagents.md'],
-      [join(plugins, 'issue', 'skills', lang, 'sw-issue-discuss', 'SKILL.md'), `../../../../pipeline/shared/${lang}/talking.md`, 'talking.md'],
-    ]
-    for (const [doc, rel, sheet] of expectedLinks) {
-      const text = readFileSync(doc, 'utf8')
-      assert.ok(text.includes(`](${rel})`), `${lang}: ${doc} must link to ${rel}`)
-      const target = join(doc, '..', rel)
-      assert.ok(existsSync(target), `${lang}: link ${rel} from ${doc} does not resolve on disk`)
-      assert.deepEqual(readFileSync(target), readFileSync(join(plugins, 'pipeline', 'shared', lang, sheet)), `${lang}: ${doc} link does not resolve to canonical ${sheet}`)
+    walk(dir)
+    return found
+  }
+
+  /* One walk apiece: the sheets under the plugins' shared homes, and the docs under their skills. */
+  const sharedSheets = []
+  const skillDocs = []
+  for (const plugin of pluginNames) {
+    const sharedDir = join(plugins, plugin, 'shared')
+    if (existsSync(sharedDir)) for (const at of markdownUnder(sharedDir)) sharedSheets.push(at)
+    const skillsDir = join(plugins, plugin, 'skills')
+    if (existsSync(skillsDir)) for (const at of markdownUnder(skillsDir)) skillDocs.push(at)
+  }
+
+  for (const lang of ['zh', 'en']) {
+    /* Live once per language: a sheet name is one file across every plugin's shared home. */
+    const canonical = new Map()
+    for (const at of sharedSheets) {
+      const parts = at.split(sep)
+      if (parts.at(-2) !== lang) continue
+      const name = parts.at(-1)
+      assert.equal(canonical.has(name), false, `${lang}: ${name} lives twice — the second copy sits at ${relative(plugins, at)}`)
+      canonical.set(name, at)
     }
+    assert.ok(canonical.size > 0, `${lang}: no shared sheets at all`)
+
+    /* And no copy inside a skill folder at any depth — the sheet's place is the shared home. */
+    for (const at of skillDocs) {
+      const name = at.split(sep).at(-1)
+      assert.ok(!canonical.has(name), `${lang}: a skill folder carries a copy of the shared sheet ${name} at ${relative(plugins, at)}`)
+    }
+
+    /* Every shared link in every skill doc resolves, and to the canonical bytes — judged doc by
+     * doc, whatever the disk holds, with the count kept so a silent scanner cannot read as a pass. */
+    let judged = 0
+    for (const doc of skillDocs) {
+      for (const [, link] of readFileSync(doc, 'utf8').matchAll(/\]\(([^()\s]+\.md)\)/gu)) {
+        const target = join(doc, '..', link)
+        const parts = relative(plugins, target).split(sep)
+        if (parts[1] !== 'shared' || parts[2] !== lang) continue
+        judged += 1
+        const name = parts.at(-1)
+        const at = `${relative(plugins, doc)} -> ${link}`
+        assert.ok(existsSync(target), `${at}: does not resolve on disk`)
+        assert.ok(canonical.has(name), `${at}: no canonical ${name} for ${lang} anywhere`)
+        assert.deepEqual(readFileSync(target), readFileSync(canonical.get(name)), `${at}: not the canonical ${name} bytes`)
+      }
+    }
+    assert.ok(judged > 0, `${lang}: the scan found no shared links at all — the scanner, not the disk, would be lying`)
   }
 })
 

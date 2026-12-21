@@ -91,6 +91,22 @@ function context({ root, agents, config, seen, skills, cwd = root } = {}) {
   return { ...result, attached }
 }
 
+/**
+ * The trigger family's one rig, the way `agRig` below is for the routed ones: the record root, the
+ * stand-in host context (its event bus and log included), the agents, and the relay installed once.
+ * `installOff` and the root's removal both live in the stage's `done`, so a case holds none of the
+ * taking-down itself — `withStage(rig.stage, …)` is the whole lifecycle. `holding` is the cells the
+ * line holds; `readings` rides into the host context stand-in when a case needs one of its faces
+ * (`skills`, say).
+ */
+function relayRig(holding = ['n-1'], readings = {}) {
+  const root = rigRecordRoot(holding)
+  const agents = fakeAgents()
+  const host = context({ root, agents, ...readings })
+  const stage = asStage(root, installRelay(host.ctx))
+  return { stage, root, agents, ...host }
+}
+
 test('Dispatch lands the claim: the session opens, the started marker is on disk, and the note lands too', async () => {
   const root = rigRecordRoot(['n-1'])
   const agents = fakeAgents()
@@ -133,112 +149,97 @@ test('Two dispatches at once open one session: the second call reads the claim a
 })
 
 test('Trigger: the session it opened closes, the plan says dispatch, and the next leg opens itself', { skip: !SLOW }, async () => {
-  const root = rigRecordRoot(['n-1'])
-  const agents = fakeAgents()
-  const { ctx, events, warnings } = context({ root, agents })
-  const installOff = installRelay(ctx)
-  await withStage(asStage(root, installOff), async () => {
+  const rig = relayRig(['n-1'])
+  await withStage(rig.stage, async () => {
     /* The first leg is opened through the button path: the session enters the host's own tracking table. */
-    const first = await dispatchCell(ctx, 'caller', root, 'c-1', 'n-1')
+    const first = await dispatchCell(rig.ctx, 'caller', rig.root, 'c-1', 'n-1')
     assert.equal(first.ok, true, JSON.stringify(first))
-    assert.equal(agents.created.length, 1)
+    assert.equal(rig.agents.created.length, 1)
 
     /* A turn end mid-close: the claim is on disk, the plan says wait, no next leg opens. */
-    events.emit('session/event', { id: first.session }, { type: 'turn/end' })
+    rig.events.emit('session/event', { id: first.session }, { type: 'turn/end' })
     await drain()
-    assert.equal(agents.created.length, 1, 'nothing opens while the plan says wait')
+    assert.equal(rig.agents.created.length, 1, 'nothing opens while the plan says wait')
 
     /* The close lands (the node closed, the next cell pinned in hand): graph and line are in their post-close shape. */
-    await settleClose(root, 'n-1', 'n-2')
+    await settleClose(rig.root, 'n-1', 'n-2')
 
     /* A turn end after the close: the plan says dispatch, the next leg opens itself, no button anywhere. */
-    events.emit('session/event', { id: first.session }, { type: 'turn/end' })
+    rig.events.emit('session/event', { id: first.session }, { type: 'turn/end' })
     await until(
-      () => agents.created.length >= 2 && existsSync(claimPath(root, 'c-1', 'n-2')),
+      () => rig.agents.created.length >= 2 && existsSync(claimPath(rig.root, 'c-1', 'n-2')),
       'the next leg\'s session and its claim',
-      warnings,
+      rig.warnings,
     )
-    assert.ok(existsSync(claimPath(root, 'c-1', 'n-2')), 'the next leg\'s claim lands with the dispatch')
-    const second = agents.created[1]
-    const promptNext = (await readFile(join(root, '.superworker', 'meta', 'launch', 'c-1', 'n-2', 'prompt.txt'), 'utf8')).trim()
+    assert.ok(existsSync(claimPath(rig.root, 'c-1', 'n-2')), 'the next leg\'s claim lands with the dispatch')
+    const second = rig.agents.created[1]
+    const promptNext = (await readFile(join(rig.root, '.superworker', 'meta', 'launch', 'c-1', 'n-2', 'prompt.txt'), 'utf8')).trim()
     assert.equal(second.followups[0].content[0].text, promptNext, 'the next leg\'s first instruction is the dispatch prompt on disk')
   })
 })
 test('Dispose trigger: with the plan saying wait, a disposed session still opens nothing (the verdict is unchanged)', { skip: !SLOW }, async () => {
-  const root = rigRecordRoot(['n-1'])
-  const agents = fakeAgents()
-  const { ctx, events, warnings } = context({ root, agents })
-  const installOff = installRelay(ctx)
-  await withStage(asStage(root, installOff), async () => {
-    const first = await dispatchCell(ctx, 'caller', root, 'c-1', 'n-1')
+  const rig = relayRig(['n-1'])
+  await withStage(rig.stage, async () => {
+    const first = await dispatchCell(rig.ctx, 'caller', rig.root, 'c-1', 'n-1')
     assert.equal(first.ok, true, JSON.stringify(first))
-    assert.equal(agents.created.length, 1)
+    assert.equal(rig.agents.created.length, 1)
 
     /* The claim is on disk and the cell has not closed: the plan says wait. A session disposed now must not decide for it. */
-    events.emit('session/disposed', { id: first.session })
+    rig.events.emit('session/disposed', { id: first.session })
     await drain()
-    assert.equal(agents.created.length, 1, 'a dispose opens no next leg while the plan says wait')
+    assert.equal(rig.agents.created.length, 1, 'a dispose opens no next leg while the plan says wait')
   })
 })
 test('Dispose trigger: the session is disposed before its turn ends, and the next leg still opens when the plan says dispatch', async () => {
-  const root = rigRecordRoot(['n-1'])
-  const agents = fakeAgents()
-  const { ctx, events, warnings } = context({ root, agents })
-  const installOff = installRelay(ctx)
-  await withStage(asStage(root, installOff), async () => {
-    const first = await dispatchCell(ctx, 'caller', root, 'c-1', 'n-1')
+  const rig = relayRig(['n-1'])
+  await withStage(rig.stage, async () => {
+    const first = await dispatchCell(rig.ctx, 'caller', rig.root, 'c-1', 'n-1')
     assert.equal(first.ok, true, JSON.stringify(first))
-    assert.equal(agents.created.length, 1)
+    assert.equal(rig.agents.created.length, 1)
 
     /* The close lands, but this leg was stopped or crashed: no turn/end to hear, only the host saying the session is gone. */
-    await settleClose(root, 'n-1', 'n-2')
-    events.emit('session/disposed', { id: first.session })
+    await settleClose(rig.root, 'n-1', 'n-2')
+    rig.events.emit('session/disposed', { id: first.session })
     await until(
-      () => agents.created.length >= 2 && existsSync(claimPath(root, 'c-1', 'n-2')),
+      () => rig.agents.created.length >= 2 && existsSync(claimPath(rig.root, 'c-1', 'n-2')),
       'the next leg opened after the dispose and its claim',
-      warnings,
+      rig.warnings,
     )
-    const second = agents.created[1]
-    const promptNext = (await readFile(join(root, '.superworker', 'meta', 'launch', 'c-1', 'n-2', 'prompt.txt'), 'utf8')).trim()
+    const second = rig.agents.created[1]
+    const promptNext = (await readFile(join(rig.root, '.superworker', 'meta', 'launch', 'c-1', 'n-2', 'prompt.txt'), 'utf8')).trim()
     assert.equal(second.followups[0].content[0].text, promptNext, 'the next leg\'s first instruction is the dispatch prompt on disk')
   })
 })
 test('Dispose trigger: a session this host did not open is disposed, and nothing opens', { skip: !SLOW }, async () => {
-  const root = rigRecordRoot(['n-1'])
-  const agents = fakeAgents()
-  const { ctx, events, warnings } = context({ root, agents })
-  const installOff = installRelay(ctx)
-  await withStage(asStage(root, installOff), async () => {
-    const first = await dispatchCell(ctx, 'caller', root, 'c-1', 'n-1')
+  const rig = relayRig(['n-1'])
+  await withStage(rig.stage, async () => {
+    const first = await dispatchCell(rig.ctx, 'caller', rig.root, 'c-1', 'n-1')
     assert.equal(first.ok, true, JSON.stringify(first))
-    await settleClose(root, 'n-1', 'n-2')
+    await settleClose(rig.root, 'n-1', 'n-2')
     /* The plan would say dispatch now, but this id is not in this host's tracking table: not its business. */
-    events.emit('session/disposed', { id: 'session-someone-else' })
+    rig.events.emit('session/disposed', { id: 'session-someone-else' })
     await drain()
-    assert.equal(agents.created.length, 1, 'someone else\'s session is gone, this host does not open along with it')
+    assert.equal(rig.agents.created.length, 1, 'someone else\'s session is gone, this host does not open along with it')
   })
 })
 test('Both notices arrive: the turn end already opened the next leg, and the same session\'s dispose opens no third', { skip: !SLOW }, async () => {
-  const root = rigRecordRoot(['n-1'])
-  const agents = fakeAgents()
-  const { ctx, events, warnings } = context({ root, agents })
-  const installOff = installRelay(ctx)
-  await withStage(asStage(root, installOff), async () => {
-    const first = await dispatchCell(ctx, 'caller', root, 'c-1', 'n-1')
+  const rig = relayRig(['n-1'])
+  await withStage(rig.stage, async () => {
+    const first = await dispatchCell(rig.ctx, 'caller', rig.root, 'c-1', 'n-1')
     assert.equal(first.ok, true, JSON.stringify(first))
-    await settleClose(root, 'n-1', 'n-2')
+    await settleClose(rig.root, 'n-1', 'n-2')
 
-    events.emit('session/event', { id: first.session }, { type: 'turn/end' })
+    rig.events.emit('session/event', { id: first.session }, { type: 'turn/end' })
     await until(
-      () => agents.created.length >= 2 && existsSync(claimPath(root, 'c-1', 'n-2')),
+      () => rig.agents.created.length >= 2 && existsSync(claimPath(rig.root, 'c-1', 'n-2')),
       'the next leg opened by the turn end and its claim',
-      warnings,
+      rig.warnings,
     )
 
     /* The same session is disposed afterwards: the plan is re-read, the claim is already on disk, and the duplicate start stops itself. */
-    events.emit('session/disposed', { id: first.session })
+    rig.events.emit('session/disposed', { id: first.session })
     await drain()
-    assert.equal(agents.created.length, 2, 'two notices push one leg only')
+    assert.equal(rig.agents.created.length, 2, 'two notices push one leg only')
   })
 })
 test('Registered at the mint: a turn/end that arrives before this leg has answered still reaches the relay', async (t) => {
@@ -251,15 +252,11 @@ test('Registered at the mint: a turn/end that arrives before this leg has answer
   }
   const name = 'sw-issue-repair'
   placeOneSkill(pinned.home, name)
-  const root = rigRecordRoot(['n-1'])
   let releaseCatalog
   const catalogGate = new Promise((give) => { releaseCatalog = give })
   let readStarted
   const readReached = new Promise((give) => { readStarted = give })
-  const agents = fakeAgents()
-  const { ctx, events, warnings } = context({
-    root,
-    agents,
+  const rig = relayRig(['n-1'], {
     skills: {
       async list() {
         readStarted()
@@ -268,23 +265,22 @@ test('Registered at the mint: a turn/end that arrives before this leg has answer
       },
     },
   })
-  const installOff = installRelay(ctx)
-  await withStage(asStage(root, installOff), async () => {
-    const pending = dispatchCell(ctx, 'caller', root, 'c-1', 'n-1')
+  await withStage(rig.stage, async () => {
+    const pending = dispatchCell(rig.ctx, 'caller', rig.root, 'c-1', 'n-1')
     /* The session is minted and its first instruction is in: this leg has not answered yet, and it
      * will not until the catalog read below is let through. */
     await until(
-      () => agents.created.length >= 1 && agents.created[0].followups.length === 1,
+      () => rig.agents.created.length >= 1 && rig.agents.created[0].followups.length === 1,
       'the first instruction is in',
-      warnings,
+      rig.warnings,
     )
     await readReached
-    const sid = agents.created[0].options.sessionId
+    const sid = rig.agents.created[0].options.sessionId
 
     /* The close lands while this leg is in flight and the turn end arrives: the session must be in
      * the tracking table by now, or the relay cannot open the next leg. */
-    await settleClose(root, 'n-1', 'n-2')
-    events.emit('session/event', { id: sid }, { type: 'turn/end' })
+    await settleClose(rig.root, 'n-1', 'n-2')
+    rig.events.emit('session/event', { id: sid }, { type: 'turn/end' })
 
     /* The next leg queues behind this one (a process-level serial chain); release the read, this leg
      * answers, and the relay leg lands only then. */
@@ -292,11 +288,11 @@ test('Registered at the mint: a turn/end that arrives before this leg has answer
     const first = await pending
     assert.equal(first.ok, true, JSON.stringify(first))
     await until(
-      () => agents.created.length >= 2 && existsSync(claimPath(root, 'c-1', 'n-2')),
+      () => rig.agents.created.length >= 2 && existsSync(claimPath(rig.root, 'c-1', 'n-2')),
       'the next leg\'s session and its claim',
-      warnings,
+      rig.warnings,
     )
-    assert.ok(existsSync(claimPath(root, 'c-1', 'n-2')), 'the next leg\'s claim lands with the dispatch')
+    assert.ok(existsSync(claimPath(rig.root, 'c-1', 'n-2')), 'the next leg\'s claim lands with the dispatch')
   }).finally(() => clearPlacement(pinned.home))
 })
 
@@ -315,41 +311,38 @@ test('Registered at the mint: a turn/end that arrives before this leg has answer
  * canonicalise has nowhere to carry the line and opens nothing. That is what makes this red on a
  * missing third leg rather than on a string this test cannot see. */
 test('The trigger settles the root it was handed: the leg it carries is remembered at the real path', async () => {
-  const root = rigRecordRoot(['n-1', 'n-2', 'n-3'])
-  const alias = aliasOf(root)
-  const real = realpathSync(root)
-  const agents = fakeAgents()
-  const { ctx, events, warnings } = context({ root, agents })
-  const installOff = installRelay(ctx)
-  await withStage(asStage(root, installOff), async () => {
+  const rig = relayRig(['n-1', 'n-2', 'n-3'])
+  const alias = aliasOf(rig.root)
+  const real = realpathSync(rig.root)
+  await withStage(rig.stage, async () => {
     /* Round one, opened the way the agent-facing tool opens one: through `trackedExecutorOf`, at the
      * caller's spelling. That is the only road that puts a non-canonical spelling in the table. */
-    const executor = trackedExecutorOf(ctx, 'caller', alias)
+    const executor = trackedExecutorOf(rig.ctx, 'caller', alias)
     const first = await open(alias, { executor, pluginsDir: shippedPluginsDir() }).conductor.dispatch({ cycle: 'c-1', node: 'n-1' })
     assert.equal(first.action, 'opened', JSON.stringify(first))
     const sid = first.session.sessionId
-    assert.equal(agents.created.length, 1)
+    assert.equal(rig.agents.created.length, 1)
 
     /* The trigger carries the line, and the leg it opens is remembered under whatever root it
      * resolved. Its own `turn/end` is the second round's entry. */
-    await settleClose(root, 'n-1', 'n-2')
-    events.emit('session/event', { id: sid }, { type: 'turn/end' })
+    await settleClose(rig.root, 'n-1', 'n-2')
+    rig.events.emit('session/event', { id: sid }, { type: 'turn/end' })
     await until(
-      () => agents.created.length >= 2 && existsSync(claimPath(real, 'c-1', 'n-2')),
+      () => rig.agents.created.length >= 2 && existsSync(claimPath(real, 'c-1', 'n-2')),
       'the second leg\'s session and its claim',
-      warnings,
+      rig.warnings,
     )
-    const second = agents.created[1].options.sessionId
+    const second = rig.agents.created[1].options.sessionId
 
     /* The alias goes away: from here on, the caller's spelling names nothing. */
     rmSync(alias, { recursive: true, force: true })
 
-    await settleClose(root, 'n-2', 'n-3')
-    events.emit('session/event', { id: second }, { type: 'turn/end' })
+    await settleClose(rig.root, 'n-2', 'n-3')
+    rig.events.emit('session/event', { id: second }, { type: 'turn/end' })
     await until(
-      () => agents.created.length >= 3 && existsSync(claimPath(real, 'c-1', 'n-3')),
+      () => rig.agents.created.length >= 3 && existsSync(claimPath(real, 'c-1', 'n-3')),
       'the third leg\'s session and its claim, carried at the root\'s real path',
-      warnings,
+      rig.warnings,
     )
   })
 })
@@ -373,27 +366,24 @@ test('The trigger settles the root it was handed: the leg it carries is remember
  * carries times and titles this case has no business pinning.
  */
 test('The trigger settles the root while the alias is still there: the third leg\'s run doc spells the real path', async () => {
-  const root = rigRecordRoot(['n-1', 'n-2', 'n-3'])
-  const alias = aliasOf(root)
-  const real = realpathSync(root)
-  const agents = fakeAgents()
-  const { ctx, events, warnings } = context({ root, agents })
-  const installOff = installRelay(ctx)
-  await withStage(asStage(root, installOff), async () => {
+  const rig = relayRig(['n-1', 'n-2', 'n-3'])
+  const alias = aliasOf(rig.root)
+  const real = realpathSync(rig.root)
+  await withStage(rig.stage, async () => {
     /* Round one at the caller's spelling, which is the only road that puts a non-canonical root in the
      * relay's table: the agent-facing tool opens through `trackedExecutorOf` at the spelling it was
      * handed. */
-    const executor = trackedExecutorOf(ctx, 'caller', alias)
+    const executor = trackedExecutorOf(rig.ctx, 'caller', alias)
     const first = await open(alias, { executor, pluginsDir: shippedPluginsDir() }).conductor.dispatch({ cycle: 'c-1', node: 'n-1' })
     assert.equal(first.action, 'opened', JSON.stringify(first))
 
     /* The trigger carries the line. The alias is **not** touched anywhere in this case. */
-    await settleClose(root, 'n-1', 'n-2')
-    events.emit('session/event', { id: first.session.sessionId }, { type: 'turn/end' })
+    await settleClose(rig.root, 'n-1', 'n-2')
+    rig.events.emit('session/event', { id: first.session.sessionId }, { type: 'turn/end' })
     await until(
-      () => agents.created.length >= 2 && existsSync(claimPath(real, 'c-1', 'n-2')),
+      () => rig.agents.created.length >= 2 && existsSync(claimPath(real, 'c-1', 'n-2')),
       'the second leg\'s session and its claim',
-      warnings,
+      rig.warnings,
     )
     assert.ok(existsSync(alias), 'this case requires the alias to be alive for the whole run')
 
@@ -401,7 +391,7 @@ test('The trigger settles the root while the alias is still there: the third leg
      * engine spells the path with forward slashes whatever the platform, so both sides are compared
      * that way — the question is which directory the line names, not how this platform punctuates it. */
     const asSlashes = (path) => path.replace(/\\/gu, '/')
-    const specLine = (await readFile(join(root, '.superworker', 'nodes', 'n-2', 'run.md'), 'utf8'))
+    const specLine = (await readFile(join(rig.root, '.superworker', 'nodes', 'n-2', 'run.md'), 'utf8'))
       .split(/\r?\n/u)
       .find((line) => line.startsWith('- spec:'))
     assert.ok(specLine !== undefined, 'the trigger landed no run doc for the leg it opened')
@@ -414,7 +404,7 @@ test('The trigger settles the root while the alias is still there: the third leg
       `the trigger's run doc does not spell the root's real path: ${specLine}`,
     )
     assert.ok(existsSync(alias), 'the alias is torn down by this case, not by the code under test')
-    assert.ok(existsSync(root), 'removing the alias does not take the root it points at')
+    assert.ok(existsSync(rig.root), 'removing the alias does not take the root it points at')
   })
 })
 
@@ -451,31 +441,28 @@ test('A cell dispatch that fails: the refusal carries the engine\'s words, no cl
 const faultPath = (root, node) => join(root, '.superworker', 'meta', 'relay-faults', `${node}.json`)
 
 test('A carried leg whose dispatch fails: the engine\'s fault lands once, source advance, single line — no relay re-write beside it', async () => {
-  const root = rigRecordRoot(['n-1', 'n-bad'])
-  const agents = fakeAgents()
-  const { ctx, events, warnings } = context({ root, agents })
-  const installOff = installRelay(ctx)
-  await withStage(asStage(root, installOff), async () => {
+  const rig = relayRig(['n-1', 'n-bad'])
+  await withStage(rig.stage, async () => {
     /* The doomed cell routes to a host no adapter serves: the engine's wave catches the failed
      * open, lists it in the receipt's failures, and writes the node's fault slot itself. */
-    const engine = open(root, { pluginsDir: shippedPluginsDir() })
+    const engine = open(rig.root, { pluginsDir: shippedPluginsDir() })
     await engine.config.set('host', 'codex', { node: 'n-bad' })
 
-    const first = await dispatchCell(ctx, 'caller', root, 'c-1', 'n-1')
+    const first = await dispatchCell(rig.ctx, 'caller', rig.root, 'c-1', 'n-1')
     assert.equal(first.ok, true, JSON.stringify(first))
-    await settleClose(root, 'n-1', 'n-bad')
-    events.emit('session/event', { id: first.session }, { type: 'turn/end' })
+    await settleClose(rig.root, 'n-1', 'n-bad')
+    rig.events.emit('session/event', { id: first.session }, { type: 'turn/end' })
     await until(
-      () => existsSync(faultPath(root, 'n-bad')),
+      () => existsSync(faultPath(rig.root, 'n-bad')),
       'the engine\'s fault slot for the leg it could not open',
-      warnings,
+      rig.warnings,
     )
     await drain()
 
     /* One failure, one write: the slot names the engine's own source word, its count says the
        relay added no second write on top, and the account it holds is a single line. A relay that
        re-wrote the receipt's failures would flip the source to `relay` and the count to 2. */
-    const fault = JSON.parse(await readFile(faultPath(root, 'n-bad'), 'utf8'))
+    const fault = JSON.parse(await readFile(faultPath(rig.root, 'n-bad'), 'utf8'))
     assert.equal(fault.node, 'n-bad')
     assert.equal(fault.cycle, 'c-1')
     assert.equal(fault.source, 'advance', 'the one write is the engine\'s own')
@@ -483,7 +470,7 @@ test('A carried leg whose dispatch fails: the engine\'s fault lands once, source
     assert.equal(fault.host, 'dsh', 'the driving host rides')
     assert.ok(!String(fault.detail ?? '').includes('\n'), 'the detail is a single line, not a stack')
     assert.ok(String(fault.detail ?? '').includes('unsupported dispatch host'), 'the engine\'s own words ride as the account')
-    assert.equal(agents.created.length, 1, 'the failed leg opened no session')
+    assert.equal(rig.agents.created.length, 1, 'the failed leg opened no session')
   })
 })
 /* This reading is held up by two canonicalisations together: the relay entry, and the opener (which takes
@@ -513,7 +500,8 @@ test('A dispatch through the alias opens as usual, and the engine reads the reco
 })
 
 test('Parallel cycles: two cycles running side by side relay independently by the cycle that opened the session', async () => {
-  const root = rigRecordRoot(['n-1', 'n-2', 'n-3'])
+  const rig = relayRig(['n-1', 'n-2', 'n-3'])
+  const root = rig.root
   const statePath = join(root, '.superworker', 'state.json')
   /* The subgraph each line colored in (a claim colors its node in — `cycles.ts`): a record without
    * the `nodes` key reads as an old pre-coloring line, and a fully walked path with nothing held
@@ -524,15 +512,13 @@ test('Parallel cycles: two cycles running side by side relay independently by th
       { id: 'c-2', nodes: ['n-3'], holding: [{ id: 'n-3', since: '2026-10-18T00:00:00Z' }], path: [] },
     ],
   }))
-  const agents = fakeAgents()
-  const { ctx, events, warnings, attached } = context({ root, agents })
-  const installOff = installRelay(ctx)
-  await withStage(asStage(root, installOff), async () => {
+  const { ctx, events, warnings, attached } = rig
+  await withStage(rig.stage, async () => {
     const leg1 = await dispatchCell(ctx, 'caller', root, 'c-1', 'n-1')
     const leg2 = await dispatchCell(ctx, 'caller', root, 'c-2', 'n-3')
     assert.equal(leg1.ok, true)
     assert.equal(leg2.ok, true)
-    assert.equal(agents.created.length, 2)
+    assert.equal(rig.agents.created.length, 2)
 
     /* c-1 finishes n-1 (holding now empty on c-1 while c-2 is still running n-3). */
     const ideas = JSON.parse(await readFile(join(root, '.superworker', 'ideas.json'), 'utf8'))
@@ -546,7 +532,7 @@ test('Parallel cycles: two cycles running side by side relay independently by th
     /* turn/end on c-1's session relays c-1 onto n-2 directly without touching c-2 or failing on ambiguity. */
     events.emit('session/event', { id: leg1.session }, { type: 'turn/end' })
     await until(
-      () => agents.created.length >= 3 && existsSync(claimPath(root, 'c-1', 'n-2')),
+      () => rig.agents.created.length >= 3 && existsSync(claimPath(root, 'c-1', 'n-2')),
       'c-1 relays its next leg while c-2 runs alongside it',
       warnings,
     )
@@ -555,7 +541,7 @@ test('Parallel cycles: two cycles running side by side relay independently by th
     /* All three sessions — the two dispatch legs and the relay-carried one — must have been
      * attached to the record root (none left cwd-only), at the root's canonical spelling, with no
      * un-attached warning on the log. */
-    const opened = [leg1.session, leg2.session, agents.created[2].options.sessionId].sort()
+    const opened = [leg1.session, leg2.session, rig.agents.created[2].options.sessionId].sort()
     assert.deepEqual(
       attached.map((cell) => cell.session).sort(),
       opened,

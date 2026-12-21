@@ -11,6 +11,7 @@ import assert from 'node:assert/strict'
 import { apply, inject, name } from '../src/host/index.ts'
 import { pinHome } from './helpers/env.mjs'
 import { fakeContext as standIn } from './helpers/host-context.mjs'
+import { own } from './helpers/record-fixtures.mjs'
 
 /* Loading this line places the shipped skills into the DSH skill root, and these cases only exercise
  * the record service — so the root they would write into is pinned to a temp home here, never the
@@ -29,11 +30,6 @@ const signal = new AbortController().signal
 function context({ live = {}, stored = {}, sandboxRoot = 'C:\\fallback-root' } = {}) {
   return standIn({ live, stored, sandboxRoot, files: {}, provide: true })
 }
-
-/* The reading's map containers carry no borrowed prototype (records.ts builds them with
- * Object.create(null)): the assertions pin the own key table, so `own` copies it onto a plain
- * shell — deepStrictEqual would otherwise split hairs over the container's prototype. */
-const own = (map) => ({ ...map })
 
 test('The plugin name and dependency declaration are the host\'s four', () => {
   assert.equal(name, 'superworker-records')

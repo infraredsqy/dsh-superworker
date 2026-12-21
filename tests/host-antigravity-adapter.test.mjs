@@ -31,6 +31,7 @@ import {
 } from '../src/host/antigravity-adapter/preflight.ts'
 import { projectIdForRoot } from '../src/host/antigravity-adapter/project.ts'
 import { antigravityApprovalHandlingOf, antigravityLaunchCommandOf } from '../src/host/settings-readers.ts'
+import { pinEnv } from './helpers/env.mjs'
 
 /** One hub discovery file's content: pid doubles as the port number, so stubs stay readable. */
 const hubBody = (port, overrides = {}) => ({
@@ -1017,17 +1018,17 @@ test('the windows batch wrapper resolves to the executable it names, its fixed w
 })
 
 test('loopback requests reach 127.0.0.1 with a full proxy environment pointed elsewhere', async () => {
-  const keys = ['NODE_USE_ENV_PROXY', 'http_proxy', 'https_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'no_proxy', 'NO_PROXY']
-  const saved = keys.map((key) => [key, process.env[key]])
+  /* The whole proxy vocabulary is pinned for the stretch and put back whole: the seam must ride
+   * straight at the loopback whatever the machine's shell exports. */
+  const restoreEnv = pinEnv(
+    ['NODE_USE_ENV_PROXY', 'http_proxy', 'https_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'no_proxy', 'NO_PROXY'],
+    () => {
+      process.env.NODE_USE_ENV_PROXY = '1'
+      for (const key of ['http_proxy', 'https_proxy', 'HTTP_PROXY', 'HTTPS_PROXY']) process.env[key] = 'http://127.0.0.1:1'
+    },
+  )
   const server = http.createServer((_request, response) => response.end('loop-ok'))
   try {
-    process.env.NODE_USE_ENV_PROXY = '1'
-    process.env.http_proxy = 'http://127.0.0.1:1'
-    process.env.https_proxy = 'http://127.0.0.1:1'
-    process.env.HTTP_PROXY = 'http://127.0.0.1:1'
-    process.env.HTTPS_PROXY = 'http://127.0.0.1:1'
-    delete process.env.no_proxy
-    delete process.env.NO_PROXY
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
     const port = server.address().port
     const answer = await loopbackRequest(`http://127.0.0.1:${port}/probe`, { timeoutMs: 2000 })
@@ -1035,9 +1036,6 @@ test('loopback requests reach 127.0.0.1 with a full proxy environment pointed el
     assert.equal(answer.text, 'loop-ok')
   } finally {
     await new Promise((resolve) => server.close(resolve))
-    for (const [key, value] of saved) {
-      if (value === undefined) delete process.env[key]
-      else process.env[key] = value
-    }
+    restoreEnv()
   }
 })

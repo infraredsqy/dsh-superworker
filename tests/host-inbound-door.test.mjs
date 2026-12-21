@@ -57,8 +57,11 @@ function rigWorkspace({ record = true } = {}) {
  */
 function doorContext({ profile, agents = fakeAgents(), workspace = true, services = {} } = {}) {
   const attached = []
-  const { ctx } = fakeContext({
+  /* The logger is on so a case can wait on the door's own words: the close reports what it took
+   * back and what it left, and those lines are the settled facts its async path owes. */
+  const { ctx, warnings } = fakeContext({
     sessions: false,
+    logger: true,
     services: {
       sessions: {},
       agents: agents.registry,
@@ -77,7 +80,7 @@ function doorContext({ profile, agents = fakeAgents(), workspace = true, service
       ...services,
     },
   })
-  return { ctx, agents, attached }
+  return { ctx, agents, attached, warnings }
 }
 
 /** Arm the door and wait for the two facts that make it real: the port is bound, the file is published. */
@@ -526,8 +529,14 @@ test('close leaves the discovery file in place when its token no longer matches 
 
     door.dispose()
     await until(() => door.portOf() === undefined, 'the door closed its listener')
-    /* Give the async close path a tick to finish its ownership check before asserting. */
-    await new Promise((resolve) => setTimeout(resolve, 40))
+    /* No fixed sleep: the close's own words are the settled facts. The warn naming the file it left
+     * is the ownership check's decision made; the closing line is the whole take-back being done —
+     * only then can a survival or a removal be read as final. */
+    await until(
+      () => rig.warnings.some((line) => line.includes('no longer names this door') && line.includes(file)),
+      'the close named the file it left in place',
+    )
+    await until(() => rig.warnings.some((line) => line.includes('inbound door closed')), 'the close finished its take-back')
     assert.equal(existsSync(file), true, 'a door file rewritten with another token is not deleted')
     assert.equal(discoveryOf(file).token, rotated.token)
     assert.equal(existsSync(unifiedFile), false, 'the untouched unified file is still this door\'s to take back')
@@ -548,7 +557,11 @@ test('close leaves a unified file rewritten with another token in place', async 
 
     door.dispose()
     await until(() => door.portOf() === undefined, 'the door closed its listener')
-    await new Promise((resolve) => setTimeout(resolve, 40))
+    await until(
+      () => rig.warnings.some((line) => line.includes('no longer names this door') && line.includes(unifiedFile)),
+      'the close named the unified file it left in place',
+    )
+    await until(() => rig.warnings.some((line) => line.includes('inbound door closed')), 'the close finished its take-back')
     assert.equal(existsSync(unifiedFile), true, 'a unified file rewritten with another token is not deleted')
     assert.equal(discoveryOf(unifiedFile).token, rotated.token)
     assert.equal(existsSync(file), false, 'the legacy file was still this door\'s and was taken back')

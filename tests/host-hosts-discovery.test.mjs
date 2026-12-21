@@ -15,27 +15,15 @@ import { join } from 'node:path'
 import { answer, globalDoorsDir } from 'superworker-core'
 import { discoverOnlineHosts, hostsProbe } from '../src/host/hosts-probe.ts'
 import { answerHandleOf } from '../src/host/write.ts'
+import { pinEnv } from './helpers/env.mjs'
 
 /** Pin the discovery switches for one case and put every value back afterwards. */
 function pinDiscoveryEnv(fakeHome) {
-  const pinned = [
-    'HOME',
-    'USERPROFILE',
-    'DSH_HOME',
-    'SW_DOORS_DIR',
-    'SW_DSH_DOORS_DIR',
-    'SW_DSH_DOOR_FILE',
-    'SW_SIDECAR_DISCOVERY_FILE',
-  ]
-  const saved = new Map(pinned.map((name) => [name, process.env[name]]))
-  for (const name of pinned) delete process.env[name]
-  process.env.DSH_HOME = join(fakeHome, '.dsh')
-  return () => {
-    for (const [name, held] of saved) {
-      if (held === undefined) delete process.env[name]
-      else process.env[name] = held
-    }
-  }
+  /* The home spellings the probe could fall back to are pinned at the fake home (the door
+   * overrides are cleared by the pin itself), and the DSH skill root rides one level down. */
+  return pinEnv(['HOME', 'USERPROFILE', 'DSH_HOME'], () => {
+    process.env.DSH_HOME = join(fakeHome, '.dsh')
+  })
 }
 
 /** One fake door's listener: `/health` self-description, plus `/models` when the case wants it. */
