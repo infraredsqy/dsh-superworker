@@ -1,11 +1,10 @@
 /**
  * The one token reading, pinned across both parsers: the core word-face parser (`words/argparse.ts`
  * `parse`) and a plugin command surface (`plugins/verb-surface.ts` `parseArgs`) collect a repeatable
- * option's following words through the same flag test (`looksLikeFlag`), so a line like
+ * option's following words through the same token reading (`tokenOf`), so a line like
  * `--files -3` lands in the list in both — neither one truncates a negative number into a
- * positional word — and a `--` met inside a collection is a value like any word, not the end of
- * the flag zone: `--` ends the flags only where it is read as its own token, outside any
- * collection.
+ * positional word — and a `--` terminator stops collection in both and hands every word after it
+ * to the positional list, even a flag spelling.
  */
 import { describe, expect, it } from 'vitest';
 import { parse } from '../src/words/argparse';
@@ -54,15 +53,24 @@ describe('one token reading across both parsers', () => {
     expect(plugin.positional).toEqual([]);
   });
 
-  it("`--` inside a repeatable option's collection is a value, in both parsers alike: the flag zone does not end mid-collection", () => {
-    const core = parse(coreSpec, ['--files', 'a', '--', 'b']);
+  it('`--` stops a repeatable option collection in both parsers alike, and hands every following word to positionals', () => {
+    const core = parse(coreSpec, ['--files', 'a', 'b', '--', 'rest']);
     expect(core.error).toBeUndefined();
-    expect(core.values?.files).toEqual(['a', '--', 'b']);
-    expect(core.positionals).toEqual([[]]);
+    expect(core.values?.files).toEqual(['a', 'b']);
+    expect(core.positionals).toEqual([['rest']]);
 
-    const plugin = surface.parseArgs(['--files', 'a', '--', 'b'], tables.specs.take);
-    expect(plugin.options.files).toEqual(['a', '--', 'b']);
-    expect(plugin.positional).toEqual([]);
+    const plugin = surface.parseArgs(['--files', 'a', 'b', '--', 'rest'], tables.specs.take);
+    expect(plugin.options.files).toEqual(['a', 'b']);
+    expect(plugin.positional).toEqual(['rest']);
+
+    const coreFlagAfter = parse(coreSpec, ['--files', 'a', '--', '--files', 'b']);
+    expect(coreFlagAfter.error).toBeUndefined();
+    expect(coreFlagAfter.values?.files).toEqual(['a']);
+    expect(coreFlagAfter.positionals).toEqual([['--files', 'b']]);
+
+    const pluginFlagAfter = surface.parseArgs(['--files', 'a', '--', '--files', 'b'], tables.specs.take);
+    expect(pluginFlagAfter.options.files).toEqual(['a']);
+    expect(pluginFlagAfter.positional).toEqual(['--files', 'b']);
   });
 
   it('`--` read as its own token outside a collection ends the flag zone in both: what follows is positional, even a flag spelling', () => {

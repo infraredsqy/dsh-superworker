@@ -403,10 +403,11 @@ export function parse(spec: WordSpec, argv: readonly string[]): ParsedLine {
       const cells = valueCells(action);
       if (cells === null) {
         // The two spellings of a repeatable option do not collect the same words. The spaced spelling
-        // (`--status todo shelved`) takes every word after it until the next flag-spelling token, judged
-        // by the one flag reading (`looksLikeFlag`): a negative number is a value and lands in the list,
-        // exactly as a plugin command surface collects it. The inline one (`--status=todo shelved`) binds
-        // exactly the one value it carries, and whatever follows it is
+        // (`--status todo shelved`) takes every value word after it until the `--` terminator or next
+        // flag, judged by the one token reading (`tokenOf`): a negative number is a value and lands in
+        // the list, while `--` stops collection and hands the remaining words to the outer loop as
+        // positionals, exactly as a plugin command surface collects it. The inline one
+        // (`--status=todo shelved`) binds exactly the one value it carries, and whatever follows it is
         // the line's own positional — the same single word a single-value option's `=` spelling takes.
         // The inline value goes through the same list and the same choice check as the spaced
         // spelling: a repeatable option declares its choices once.
@@ -415,7 +416,7 @@ export function parse(spec: WordSpec, argv: readonly string[]): ParsedLine {
         if (inline !== undefined) {
           collected.push(inline);
         } else {
-          while (j < argv.length && !looksLikeFlag(argv[j]!)) {
+          while (j < argv.length && tokenOf(argv[j]!).kind === 'value') {
             collected.push(argv[j]!);
             j += 1;
           }

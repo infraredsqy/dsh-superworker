@@ -219,12 +219,17 @@ export function cycleWriteVerbs(ctx: CycleContext): LineWriteVerbs {
         // a hand takes it.
         for (const id of wanted) {
           if (!isSafeCycleSegment(id)) continue;
-          try {
-            await rmDirWithRetry(join(paths.signalsDir, id));
-            await rmDirWithRetry(launchDir(paths, id));
-            await unlinkWithRetry(routeSessionPath(paths, id));
-          } catch {
-            // The removal itself has succeeded; the leftover is nobody's input any more.
+          // Each cleanup runs in its own guard so a failure on one leftover never skips the rest.
+          for (const remove of [
+            () => rmDirWithRetry(join(paths.signalsDir, id)),
+            () => rmDirWithRetry(launchDir(paths, id)),
+            () => unlinkWithRetry(routeSessionPath(paths, id)),
+          ]) {
+            try {
+              await remove();
+            } catch {
+              // The removal itself has succeeded; the leftover is nobody's input any more.
+            }
           }
         }
         return removed;

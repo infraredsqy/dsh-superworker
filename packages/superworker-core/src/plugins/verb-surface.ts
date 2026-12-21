@@ -1,5 +1,5 @@
 import { EOL } from '../jsonio.ts';
-import { looksLikeFlag, tokenOf } from '../words/argparse.ts';
+import { tokenOf } from '../words/argparse.ts';
 
 /**
  * The one copy of a plugin command surface's **mechanics**: split a line into flags and positional
@@ -368,7 +368,7 @@ export function createVerbSurface<C>(tables: VerbSurfaceTables<C>): VerbSurface<
         const values: string[] = [];
         if (inline !== undefined) values.push(inline);
         else {
-          while (index + 1 < argv.length && !looksLikeFlag(argv[index + 1]!)) {
+          while (index + 1 < argv.length && tokenOf(argv[index + 1]!).kind === 'value') {
             values.push(argv[(index += 1)]!);
           }
         }

@@ -81,15 +81,17 @@ function holderAlive(pid: number): boolean {
  * word of the content is the holder's pid (`claimDispatch`'s own landing): a pid this machine no
  * longer finds is a dispatcher that died between winning the placeholder and landing its claim,
  * and content without a readable pid has no one a liveness probe could clear — both read as a
- * leftover a person would have had to delete by hand. A read failure decides the same way: a
- * placeholder nobody can read cannot prove a holder either.
+ * leftover a person would have had to delete by hand. On read errors, only `ENOENT` (the
+ * placeholder vanished before it could be read) reads as gone; any other read failure (`EBUSY`,
+ * `EACCES`, `EPERM`, ...) fails closed and keeps the claim so a transient disk error cannot open
+ * a duplicate session.
  */
 async function placeholderHolderGone(file: string): Promise<boolean> {
   let text: string;
   try {
     text = utf8Text(await readFile(file));
-  } catch {
-    return true;
+  } catch (error) {
+    return errorCodeOf(error) === 'ENOENT';
   }
   const pid = Number.parseInt(text.trim().split(/\s+/u)[0] ?? '', 10);
   if (!Number.isInteger(pid) || pid <= 0) return true;
