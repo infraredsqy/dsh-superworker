@@ -36,8 +36,10 @@
  *   column does not squeeze — it leaves, and the main window stands alone.
  * - A child's window is tied to the dispatch row that opened it by one line: out of the main
  *   window's right edge on that row's middle, across the ground between the two windows, into the
- *   child's left edge on its own middle. The tie is an identity — the row's own call id — so a row
- *   that is no longer on the screen leaves the child unlinked rather than pointed at a neighbour.
+ *   child's left edge on its own middle. The tie is an identity — the row's own call id — never a
+ *   neighbouring row: when every drawn child finds its visible dispatch row each line leaves from
+ *   that row, and when any drawn child cannot (missing anchor or scrolled off the top) the whole
+ *   group falls back to evenly spaced anchors centred on the main window's right edge.
  * - The windows the five-window cap folded away are counted, not drawn: three dots and the number
  *   stand on the children column's own top edge. A count, never an eighth window.
  */
@@ -427,6 +429,12 @@ export const LINK_DOT_R = 2.5
 /** How far a line turns with a corner instead of a right angle; a short run shortens it further. */
 export const LINK_BEND = 12
 
+/** Vertical spacing between centred fallback anchors on the main window's right edge. */
+export const LINK_FALLBACK_GAP = ROW_H
+
+/** Minimum inset kept from the main window's top and bottom edges for centred fallback anchors. */
+export const LINK_EDGE_PAD = 20
+
 /** One line from a dispatch row to the window that row started, in stage pixels. */
 export interface OverviewLink {
   /** The path's own `d`, drawn inside the stage's frame. */
@@ -437,6 +445,41 @@ export interface OverviewLink {
   /** Where the line enters the child window: its left edge, on its own centre. */
   readonly toX: number
   readonly toY: number
+}
+
+/** Build one routed path between an anchor on the main edge and a child's left middle. */
+function buildLink(fromX: number, fromY: number, toX: number, toY: number, gap: number): OverviewLink {
+  const midX = fromX + gap / 2
+  const dy = toY - fromY
+  if (dy === 0) {
+    /* Two middles on one line: across the ground and straight in, no corner to turn. */
+    return { d: `M${fromX} ${fromY} H${toX}`, fromX, fromY, toX, toY }
+  }
+  const bend = Math.max(0, Math.min(LINK_BEND, Math.abs(dy), gap / 2))
+  const dir = dy > 0 ? 1 : -1
+  const d = bend === 0
+    ? `M${fromX} ${fromY} H${midX} V${toY} H${toX}`
+    : `M${fromX} ${fromY} H${midX - bend} Q${midX} ${fromY} ${midX} ${fromY + dir * bend} V${toY} H${toX}`
+  return { d, fromX, fromY, toX, toY }
+}
+
+/** Evenly spaced anchor heights centred on the main window's right edge, clamped inside its frame. */
+function centeredAnchorYs(main: OverviewBox, count: number): number[] {
+  const midY = main.top + main.height / 2
+  if (count <= 1) return count === 1 ? [midY] : []
+  const edgePad = Math.min(LINK_EDGE_PAD, main.height / 2)
+  const span = Math.max(0, main.height - edgePad * 2)
+  const step = Math.min(LINK_FALLBACK_GAP, span / (count - 1))
+  const start = midY - ((count - 1) * step) / 2
+  return Array.from({ length: count }, (_, index) => start + index * step)
+}
+
+/** One child seat considered for a link from the main window. */
+export interface OverviewLinkItem {
+  readonly id: string
+  readonly child: OverviewBox
+  /** The anchored row's place among the rows the main window draws, top first; absent when unanchored. */
+  readonly rowIndex: number | undefined
 }
 
 /**
@@ -485,21 +528,49 @@ export function layoutLink(input: {
   const feedBottom = main.top + main.height - FRAME_SIDE - MAIN_FOOT
   const fromY = feedBottom - (rowCount - 1 - rowIndex) * ROW_H - ROW_H / 2
   if (fromY < main.top + MAIN_HEAD || fromY > feedBottom) return undefined
-  const toX = child.left
-  const toY = child.top + child.height / 2
+  return buildLink(fromX, fromY, child.left, child.top + child.height / 2, gap)
+}
 
-  const midX = fromX + gap / 2
-  const dy = toY - fromY
-  if (dy === 0) {
-    /* Two middles on one line: across the ground and straight in, no corner to turn. */
-    return { d: `M${fromX} ${fromY} H${toX}`, fromX, fromY, toX, toY }
+/**
+ * Lay out links for all drawn child seats as one group:
+ * - When every drawable child can anchor to its visible dispatch row via {@link layoutLink}, keep
+ *   each child's exact per-row anchor.
+ * - When any drawable child lacks a visible anchor (missing id, missing row, or scrolled off the
+ *   visible feed), place all drawable children on evenly spaced anchors centred on the main
+ *   window's right edge, ordered top-to-bottom by child centre so links do not cross.
+ */
+export function layoutLinks(input: {
+  readonly main: OverviewBox
+  readonly items: readonly OverviewLinkItem[]
+  readonly rowCount: number
+}): readonly { readonly id: string; readonly link: OverviewLink }[] {
+  const { main, items, rowCount } = input
+  const fromX = main.left + main.width
+  const drawable = items.filter((item) => item.child.width > 0 && item.child.left >= fromX)
+  if (drawable.length === 0) return []
+
+  const exact: { readonly id: string; readonly link: OverviewLink }[] = []
+  for (const item of drawable) {
+    const link = layoutLink({
+      main,
+      child: item.child,
+      rowIndex: item.rowIndex,
+      rowCount,
+      gap: item.child.left - fromX,
+    })
+    if (link === undefined) {
+      const sorted = drawable
+        .map((one, order) => ({ one, order, toY: one.child.top + one.child.height / 2 }))
+        .sort((a, b) => a.toY - b.toY || a.order - b.order)
+      const ys = centeredAnchorYs(main, sorted.length)
+      return sorted.map(({ one, toY }, index) => ({
+        id: one.id,
+        link: buildLink(fromX, ys[index]!, one.child.left, toY, one.child.left - fromX),
+      }))
+    }
+    exact.push({ id: item.id, link })
   }
-  const bend = Math.max(0, Math.min(LINK_BEND, Math.abs(dy), gap / 2))
-  const dir = dy > 0 ? 1 : -1
-  const d = bend === 0
-    ? `M${fromX} ${fromY} H${midX} V${toY} H${toX}`
-    : `M${fromX} ${fromY} H${midX - bend} Q${midX} ${fromY} ${midX} ${fromY + dir * bend} V${toY} H${toX}`
-  return { d, fromX, fromY, toX, toY }
+  return exact
 }
 
 /** The badge above the children column: its three dots, then the count. Its width holds the dots and
@@ -522,10 +593,9 @@ export const BORN_BASE_W = 44
  * one: the dispatch row that opened it, which is a real row of the main conversation's own feed, so
  * the window grows along the line that already ties it there.
  *
- * The source is the line's own leaving point ({@link layoutLink}), so the tie and the growth agree by
+ * The source is the line's own leaving point ({@link layoutLinks}), so the tie and the growth agree by
  * construction: where a reader sees the line start is where the window came from. A child with no line
- * — its dispatch row cut off the top, or an unanchored window — has no source either, and is simply
- * drawn.
+ * has no source either, and is simply drawn.
  */
 export function layoutBirth(input: {
   /** Whether this is the pane's main window: it never has a source. */

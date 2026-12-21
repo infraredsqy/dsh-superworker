@@ -5,7 +5,7 @@
  */
 import * as React from 'react'
 import type { BriefRow, OverviewReading, OverviewWindow } from '../../model/index.ts'
-import { layoutBirth, layoutLink, BORN_BASE_W, BORN_SCALE, type OverviewBox, type OverviewPlacement } from './overview-geom.ts'
+import { layoutBirth, layoutLinks, BORN_BASE_W, BORN_SCALE, type OverviewBox, type OverviewLinkItem, type OverviewPlacement } from './overview-geom.ts'
 import type { OverviewMode } from '../seams/prefs.ts'
 import { useTimedMarks, type TimedMarks } from './timed-marks.ts'
 import { withoutKey } from '../shared/store.ts'
@@ -70,47 +70,43 @@ export function useOverviewFlights(options: {
 
   /* The ties from a dispatch row to the window it opened: one per child the field draws, paired by
    * the row's own call id — the reading hands the child that id and nothing is guessed from a
-   * neighbour. A pane on its way out keeps its tie for the breath it still stands, so the line
-   * leaves with the pane rather than a beat early. A child the reading cannot pair — no id, or an
-   * id whose row the feed no longer shows — draws nothing. */
+   * neighbour. When every drawn child finds its visible dispatch row each tie leaves from that row;
+   * when any drawn child lacks a visible anchor (missing id or scrolled off the feed), the whole
+   * group falls back to evenly spaced anchors centred on the main window's right edge. A pane on
+   * its way out keeps its tie for the breath it still stands, so the line leaves with the pane
+   * rather than a beat early. */
   const links = React.useMemo((): readonly OverviewTie[] => {
     const main = reading.main
     if (main === null) return []
-    const out: OverviewTie[] = []
+    const items: OverviewLinkItem[] = []
     /* The lines the main window is drawn with: the concise drawing folds the dispatch row into the
      * step it belongs to, so a tie leaves from that step's line. The row's place among the rows is
-     * still what finds it — the line is then the one covering that place — and a row no line covers
-     * (there is none) leaves the child unlinked rather than pointed at a neighbour. */
+     * still what finds it — the line is then the one covering that place — and a missing row or
+     * line leaves that item unanchored so the group falls back together. */
     const lines = mode === 'brief' ? (brief.get(main.id) ?? []) : null
     const lineOf = (rowIndex: number): number => lines === null
       ? rowIndex
       : lines.findIndex((one) => rowIndex >= one.from && rowIndex <= one.to)
-    const tie = (id: string, window: OverviewWindow | undefined, box: OverviewBox | undefined): void => {
+    const add = (id: string, window: OverviewWindow | undefined, box: OverviewBox | undefined): void => {
       if (window === undefined || box === undefined) return
       const callId = window.dispatchCallId
-      if (callId === undefined) return
-      const rowIndex = main.rows.findIndex((row) => row.callId === callId)
-      if (rowIndex < 0) return
-      const line = lineOf(rowIndex)
-      if (line < 0) return
-      const link = layoutLink({
-        main: placement.main,
-        child: box,
-        rowIndex: line,
-        rowCount: lines === null ? main.rows.length : lines.length,
-        gap: box.left - (placement.main.left + placement.main.width),
-      })
-      if (link !== undefined) out.push({ id, link })
+      const rowIndex = callId === undefined ? -1 : main.rows.findIndex((row) => row.callId === callId)
+      const line = rowIndex < 0 ? -1 : lineOf(rowIndex)
+      items.push({ id, child: box, rowIndex: line < 0 ? undefined : line })
     }
     reading.children.forEach((child) => {
       const box = boxOf(child.id)
-      if (box !== undefined) tie(child.id, child, box)
+      if (box !== undefined) add(child.id, child, box)
     })
     for (const id of leavingIds) {
       if (currentIds.has(id)) continue
-      tie(id, windowsRef.current.get(id), boxOf(id) ?? boxesRef.current.get(id))
+      add(id, windowsRef.current.get(id), boxOf(id) ?? boxesRef.current.get(id))
     }
-    return out
+    return layoutLinks({
+      main: placement.main,
+      items,
+      rowCount: lines === null ? main.rows.length : lines.length,
+    })
   }, [reading, placement, boxOf, leavingIds, currentIds, brief, mode])
 
   /* Which windows joined on this beat, and the point each grew from — the line's own leaving point,
