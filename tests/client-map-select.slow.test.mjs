@@ -39,6 +39,9 @@ const sessionsOf = (ids) => (select) => select({
   byId: Object.fromEntries(ids.map((id) => [id, { id, retainedBy: { mainView: 1 } }])),
 })
 
+/** The session each fixture cell was born in: a card's press asks for exactly this one. */
+const SESSION_OF = { n1: 's-one', n2: 's-two', n3: 's-three' }
+
 const cards = (container) => [...container.querySelectorAll('#pane-nodes .superworker-mnode[data-id]')]
 const cardOf = (container, id) => container.querySelector(`#pane-nodes .superworker-mnode[data-id="${id}"]`)
 /** The card the page is reading: the one whose frame carries the press's outline. */
@@ -108,7 +111,7 @@ test('the keyboard has no pair and no hold, so one activation on the card in han
 
     /* The second goes to it: the keyboard has no pair to give, and asking twice is the whole way in. */
     await activate(cardOf(mounted.container, other))
-    assert.deepEqual(opened, [`s-${other === 'n1' ? 'one' : other === 'n2' ? 'two' : 'three'}`],
+    assert.deepEqual(opened, [SESSION_OF[other]],
       'the card already in hand answers the keyboard with its session')
   })
 })
@@ -151,7 +154,7 @@ test('a double press on a card goes to its session, whether or not the page was 
     await press(mounted, card)
     await press(mounted, card)
     assert.equal(selectedId(mounted.container), other, 'the pair leaves the card it pressed in hand')
-    assert.deepEqual(opened, [`s-${other === 'n1' ? 'one' : other === 'n2' ? 'two' : 'three'}`],
+    assert.deepEqual(opened, [SESSION_OF[other]],
       'the pair goes to that card\'s session, and to nothing else')
   })
 })
@@ -174,7 +177,7 @@ test('the pair counts where the press landed, even after the camera moved the ca
     assert.equal(selectedId(mounted.container), other, 'the first half selected the card')
     await press(mounted, fieldOf(mounted.container), at)
     assert.equal(selectedId(mounted.container), other, 'the second half leaves the card in hand')
-    assert.deepEqual(opened, [`s-${other === 'n1' ? 'one' : other === 'n2' ? 'two' : 'three'}`],
+    assert.deepEqual(opened, [SESSION_OF[other]],
       'the press that lands where the card used to stand is still the pair')
   })
 })
@@ -220,7 +223,7 @@ test('a press held on a card closes its ring and takes that card\'s session; let
       await until(() => opened.length > 0, 'a held press took its card\'s session')
     })
     assert.equal(card.classList.contains('is-held'), false, 'the ring has run its turn')
-    assert.deepEqual(opened, [`s-${other === 'n1' ? 'one' : other === 'n2' ? 'two' : 'three'}`],
+    assert.deepEqual(opened, [SESSION_OF[other]],
       'the hold ran out and took that card\'s session')
   })
 })

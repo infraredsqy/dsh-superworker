@@ -17,6 +17,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bundleSkip, openBoardPane } from './helpers/client-shell.mjs'
+import { VIEW_MEMORY_KEY } from '../src/client/seams/view-memory.ts'
 import { json } from './helpers/record-fixtures.mjs'
 
 /** Five delivered cells: n4 is both a join and the newest delivery, n5 a join that is not. */
@@ -118,7 +119,7 @@ test('the ending holds where the day has moved on: a join behind the day keeps i
   await openBoardPane({
     record: deliveredBeyondBudget(),
     mode: 'map',
-    sessionStorageSeed: { 'dsh-superworker.view-memory': JSON.stringify({ mapLens: 'all' }) },
+    sessionStorageSeed: { [VIEW_MEMORY_KEY]: JSON.stringify({ mapLens: 'all' }) },
   }, async (mounted) => {
     const container = mounted.container
     assert.equal(mapOf(container).classList.contains('is-delivered'), true)

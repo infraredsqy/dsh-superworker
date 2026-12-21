@@ -14,18 +14,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createPanelPort, PANEL_FACE, REMOTE_PARAM_ORDER } from '../src/client/seams/data.ts'
+import { fakeNamespace as namespaceStandin } from './helpers/dsh-standins.mjs'
 
-function fakeNamespace(answer = { ok: true, value: { workspaceRoot: 'C:\\ws' } }) {
-  const calls = []
-  const namespace = {}
-  for (const method of ['watch', 'read', 'readSessions', 'addInstruction', 'archiveInstruction', 'reviveInstruction', 'removeInstruction', 'readConfig', 'setConfig', 'readNodeConfig', 'setNodeConfig', 'unsetNodeConfig', 'readPluginEvents', 'dismissPluginEvent', 'openNodeSession', 'consultMigration', 'consultRoute', 'consultConduct', 'consultUnassigned']) {
-    namespace[method] = async (...values) => {
-      calls.push({ method, values })
-      return answer
-    }
-  }
-  return { calls, namespace }
-}
+/* The endpoints the mounted namespace serves the panel's face through: the shared stand-in turns
+ * each into a recorded plain call, answering the reading unless the case hands its own answer. */
+const NS_METHODS = ['watch', 'read', 'readSessions', 'addInstruction', 'archiveInstruction', 'reviveInstruction', 'removeInstruction', 'readConfig', 'setConfig', 'readNodeConfig', 'setNodeConfig', 'unsetNodeConfig', 'readPluginEvents', 'dismissPluginEvent', 'openNodeSession', 'consultMigration', 'consultRoute', 'consultConduct', 'consultUnassigned']
+const fakeNamespace = (answer) => namespaceStandin({ methods: NS_METHODS, answer })
 
 function fakeCarrier(answer = { ok: true, value: { workspaceRoot: 'C:\\ws' } }) {
   const calls = []

@@ -26,7 +26,8 @@ import { bundleSkip, withMountedPanel } from './helpers/client-shell.mjs'
 import { json } from './helpers/record-fixtures.mjs'
 import { SEVERITY_WEIGHTS } from '../packages/superworker-core/plugins/issue/tools/storage.mjs'
 
-/** How many slots the pool weighs: the heaviest tier's own weight, taken from the plugin's constant. */
+/** How many slots the pool weighs: the heaviest tier's own weight, read off the plugin's constant
+ * without naming a tier here — so this fixture cannot drift from the table it is weighed by. */
 const HEAVIEST = Math.max(...Object.values(SEVERITY_WEIGHTS))
 
 /**
@@ -58,9 +59,6 @@ const record = () => ({
   }),
 })
 
-/** The heaviest tier's own weight, read off the plugin's constant without naming a tier here. */
-const HEAVIEST_TIER_WEIGHT = Math.max(...Object.values(SEVERITY_WEIGHTS))
-
 test('with the table in hand: the gauge is drawn, and it is built from the weights the plugin declares', { skip: bundleSkip }, async () => {
   await withMountedPanel({ record: record() }, async (mounted) => {
     const { act, window, container, tabs, settle } = mounted
@@ -83,7 +81,7 @@ test('with the table in hand: the gauge is drawn, and it is built from the weigh
       HEAVIEST + Math.min(...Object.values(SEVERITY_WEIGHTS)),
       'the slots carrying weight are the heaviest tier plus the lightest: the weights the plugin declares',
     )
-    assert.ok(HEAVIEST_TIER_WEIGHT > 0, 'the heaviest tier really has weight, or the two counts above say nothing')
+    assert.ok(HEAVIEST > 0, 'the heaviest tier really has weight, or the two counts above say nothing')
 
     /* The hover line on a severity badge names the weight that tier carries, as declared. */
     const chips = [...container.querySelectorAll('.superworker-sev')]

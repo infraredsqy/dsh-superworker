@@ -16,18 +16,23 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readInstructions, readProject } from '../src/model/index.ts'
 import { cardStatusWord, gateTitle, gateWord, instructionScopeWord, momentTitle, rowTitle, stampOf } from '../src/client/shared/words.ts'
-import { zh } from '../src/client/locales/zh.ts'
-import { en } from '../src/client/locales/en.ts'
+import { createLocalePort, localeOf } from '../src/client/seams/locale.ts'
 import { AT, instruction, node, cycle, record } from './helpers/record-fixtures.mjs'
 
-/** The translator the words are read through: a lookup into the record's own word table, with the
- * `{name}` placeholders substituted the way the real `Translate` does. */
-const say = (table) => (key, params) => {
-  const word = table[key]
-  if (params === undefined) return word
-  return word.replace(/\{([A-Za-z0-9_]+)\}/gu, (whole, name) => (name in params ? String(params[name]) : whole))
-}
-const t = say(zh)
+/** The translators the words are read through — the locale port's own reading, the road the panel
+ * actually draws with. The bundled table speaks with no service attached; the English reading
+ * arrives through a service that says which language it is in but cannot bind a translator, which
+ * is exactly the case the bundled table stands behind. */
+const t = localeOf(createLocalePort()).t
+const tEn = (() => {
+  const port = createLocalePort()
+  port.attach({
+    register: () => undefined,
+    bind: () => { throw new Error('this stand-in cannot bind') },
+    getLocale: () => ({ active: 'en' }),
+  })
+  return localeOf(port).t
+})()
 
 test('a card bound to a line names the line by its own id, verbatim', () => {
   const [entry] = readInstructions([instruction({ id: 'bound', scope: 'cycle', cycle: 'c1' })], {}, AT)
@@ -51,7 +56,6 @@ test('every row that is not a cycle binding reads with the globals', () => {
 /* ---- The stamp: how long ago, and which turn ------------------------------- */
 
 const at = new Date(Date.UTC(2026, 2, 10, 12, 0, 0))
-const tEn = say(en)
 const readingOf = (fields, cycles = []) =>
   readProject(record({ nodes: { n: node(fields) }, cycles, at })).nodeById.n
 
@@ -128,29 +132,26 @@ const wordOf = (reading, fault, dead) => cardStatusWord(t, reading, fault, dead)
 /** A relay fault reading: only the code the label reads off matters here. */
 const fault = { code: 'host-offline', count: 2, at: null }
 
-const nodeOf = (fields, cycles = []) =>
-  readProject(record({ nodes: { n: node(fields) }, cycles, at })).nodeById.n
-
 test('the foot says the unstarted cell\'s own kind of not-yet: ready when nothing is owed, next while it is', () => {
-  assert.deepEqual(wordOf(nodeOf({}), undefined, null), { kind: 'readiness', word: t('state.ready') }, 'a cell with every dependency met is ready to start')
+  assert.deepEqual(wordOf(readingOf({}), undefined, null), { kind: 'readiness', word: t('state.ready') }, 'a cell with every dependency met is ready to start')
   const owed = readProject(record({ nodes: { n: node(), owed: node({ dependencies: ['n'] }) }, cycles: [], at })).nodeById.owed
   assert.deepEqual(cardStatusWord(t, owed, undefined, null), { kind: 'readiness', word: t('state.next') }, 'a cell still owed a prerequisite has not earned "ready"')
 })
 
 test('the foot is silent for a cell whose frame already says everything: in hand, or delivered', () => {
-  const held = nodeOf({}, [cycle({ holding: [{ id: 'n', since: '2026-03-10T08:00:00.000Z' }] })])
+  const held = readingOf({}, [cycle({ holding: [{ id: 'n', since: '2026-03-10T08:00:00.000Z' }] })])
   assert.equal(wordOf(held, undefined, null), null, 'the running card needs no word')
-  const done = nodeOf({ status: 'completed', completed_at: '2026-03-10T09:00:00.000Z' })
+  const done = readingOf({ status: 'completed', completed_at: '2026-03-10T09:00:00.000Z' })
   assert.equal(wordOf(done, undefined, null), null, 'the delivered card needs no word')
 })
 
 test('the foot\'s rank: the gate outranks the fault, the fault outranks the stranded claim, the checkpoint\'s promise comes after, and the readiness word last', () => {
-  const gate = nodeOf({ mode: 'manual' })
+  const gate = readingOf({ mode: 'manual' })
   assert.deepEqual(wordOf(gate, fault, 'c1'), { kind: 'gate', word: t('gate.manual') }, 'a person\'s gate is the word, whatever else the cell carries')
-  const plain = nodeOf({})
+  const plain = readingOf({})
   assert.deepEqual(wordOf(plain, fault, 'c1'), { kind: 'fault' }, 'a relay fault is the fault chip: the kind rides along, the label is the chip\'s own')
   assert.deepEqual(wordOf(plain, undefined, 'c1'), { kind: 'stranded', word: t('state.stranded') }, 'the stranded claim\'s word, when no louder fact stands beside it')
-  const ahead = nodeOf({ mode: 'checkpoint' })
+  const ahead = readingOf({ mode: 'checkpoint' })
   assert.equal(ahead.checkpointAhead, true, 'the fixture stands a checkpoint the line has not reached yet')
   assert.deepEqual(wordOf(ahead, undefined, null), { kind: 'checkpoint', word: t('gate.checkpoint') }, 'the unreached checkpoint is a promise, not a wait')
   assert.deepEqual(wordOf(ahead, undefined, 'c1'), { kind: 'stranded', word: t('state.stranded') }, 'the stranded claim outranks the promise: a vanished session is news now')

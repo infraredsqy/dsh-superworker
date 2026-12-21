@@ -1,7 +1,8 @@
 /* The DSH-facing stand-ins the fixtures share: the settings document the panel's preferences ride
- * on, the locale service the words ride on, the slot roster a boot registers onto, and the machine
- * half's global-config port the settings page talks to. One copy of each; what one caller needs
- * beyond the common face stays at the caller as an opt-in — the unit
+ * on, the locale service the words ride on, the slot roster a boot registers onto, the machine
+ * half's global-config port the settings page talks to, and the `remote.superworker` namespace a
+ * mounted panel reads through with the gateway that mounts it. One copy of each; what one caller
+ * needs beyond the common face stays at the caller as an opt-in — the unit
  * tests sometimes measure a face deliberately less than the real thing, and "less" is not unified
  * away here.
  */
@@ -192,4 +193,53 @@ export function fakeGlobalConfigPort(reading, { onRead, onWrite } = {}) {
       return { ok: true, text: '' }
     },
   }
+}
+
+/**
+ * The `remote.superworker` namespace stand-in: each named method is a recorded plain call —
+ * `{ method, values }` into `calls` — answering `answer`, which may be a function of the method
+ * when one endpoint must answer its own reading. `streamed` adds `watch` as the one-frame stream
+ * the real gateway installs, and `opened` collects the arguments every open was called with.
+ *
+ * What a case needs beyond this face — a watch that yields its own frames, a dispose a case
+ * observes — stays at the caller: the channel cases build those by hand on purpose.
+ */
+export function fakeNamespace({ methods = [], answer = { ok: true, value: { workspaceRoot: 'C:\\ws' } }, streamed = false } = {}) {
+  const calls = []
+  const opened = []
+  const namespace = {}
+  for (const method of methods) {
+    namespace[method] = async (...values) => {
+      calls.push({ method, values })
+      return typeof answer === 'function' ? answer(method, values) : answer
+    }
+  }
+  if (streamed) {
+    namespace.watch = (...values) => {
+      opened.push(values)
+      const stream = (async function* () {
+        yield { at: 1, workspaceRoot: 'C:\\ws', reading: { workspaceRoot: 'C:\\ws' }, sessions: null }
+      })()
+      return Object.assign(stream, { dispose: () => undefined })
+    }
+  }
+  return { calls, namespace, opened }
+}
+
+/**
+ * A stand-in for DSH's Client gateway: `$mount` records the contribution and can be held open, so a
+ * case can put the port in the exact window the real one has (mount started, promise not settled).
+ */
+export function fakeRemote({ hold = false, refuse = null } = {}) {
+  const mounts = []
+  let release
+  const remote = {
+    $mount(contribution) {
+      mounts.push(contribution)
+      if (refuse !== null) return Promise.reject(refuse)
+      if (!hold) return Promise.resolve(async () => undefined)
+      return new Promise((resolve) => { release = () => resolve(async () => undefined) })
+    },
+  }
+  return { remote, mounts, release: () => release?.() }
 }

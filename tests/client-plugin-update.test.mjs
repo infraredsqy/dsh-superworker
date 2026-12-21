@@ -7,6 +7,7 @@ import {
   formatRequirementSummary,
   selectUpdateCandidate,
 } from '../src/client/seams/plugin-update.ts'
+import { drainFor, until } from './helpers/wait.mjs'
 
 test('selectUpdateCandidate: follow channel matches installed stability tier', () => {
   const versions = [
@@ -164,7 +165,9 @@ test('createDshPluginUpdate: local tgz/link install never calls listVersions', a
     },
   })
   source.ensureChecked()
-  await new Promise((resolve) => setTimeout(resolve, 20))
+  /* Nothing must land: the local install's road ends at listBundles. No fact announces "the chain
+   * gave up", so this is the shared negative wait — a bounded drain, which can only ever disprove. */
+  await drainFor()
   assert.equal(listVersionsCalls, 0)
   assert.deepEqual(source.getSnapshot(), { installed: null, versions: [] })
 })
@@ -199,7 +202,7 @@ test('createDshPluginUpdate: registry install fetches versions and opens plugin 
   let notifications = 0
   const off = source.subscribe(() => { notifications += 1 })
   source.ensureChecked()
-  await new Promise((resolve) => setTimeout(resolve, 20))
+  await until(() => source.getSnapshot().installed === '0.1.4-rc.1', 'the registry reading landed in the snapshot')
   off()
 
   assert.equal(notifications, 1)
@@ -242,7 +245,7 @@ test('createDshPluginUpdate: reads the namespace through get without touching gu
     },
   })
   source.ensureChecked()
-  await new Promise((resolve) => setTimeout(resolve, 20))
+  await until(() => source.getSnapshot().installed === '0.1.4-rc.1', 'the namespace reading landed in the snapshot')
   assert.deepEqual(source.getSnapshot(), {
     installed: '0.1.4-rc.1',
     versions: [{ version: '0.1.5-rc.1', prerelease: true, bundle: true }],
@@ -284,7 +287,7 @@ test('createDshPluginUpdate: waits for a late remote.pluginManager injection', a
   assert.deepEqual(injected, [['remote.pluginManager'], ['pluginNavigation']])
   source.subscribe(() => {})
   activate()
-  await new Promise((resolve) => setTimeout(resolve, 20))
+  await until(() => source.getSnapshot().installed === '0.1.4-rc.1', 'the late injection served its reading')
   assert.deepEqual(source.getSnapshot(), {
     installed: '0.1.4-rc.1',
     versions: [{ version: '0.1.5-rc.1', prerelease: true, bundle: true }],

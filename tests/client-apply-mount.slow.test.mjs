@@ -15,6 +15,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bundleSkip, loadSpecOnly } from './helpers/client-shell.mjs'
+import { fakeNamespace as namespaceStandin } from './helpers/dsh-standins.mjs'
 
 /**
  * A stand-in context carrying `connection` and a `remote` whose `$mount` resolves on demand.
@@ -23,18 +24,15 @@ import { bundleSkip, loadSpecOnly } from './helpers/client-shell.mjs'
  * is what makes the namespace readable to `get`, the same sequence the real gateway produces.
  */
 function harness() {
-  const opened = []
-  const namespace = {
-    read: async () => ({ ok: true, value: { workspaceRoot: 'C:\\ws' } }),
-    readSessions: async () => ({ ok: true, value: { workspaceRoot: 'C:\\ws', notes: {}, claims: {}, alive: null } }),
-    watch: () => {
-      opened.push('watch')
-      const stream = (async function* () {
-        yield { at: 1, workspaceRoot: 'C:\\ws', reading: { workspaceRoot: 'C:\\ws' }, sessions: null }
-      })()
-      return Object.assign(stream, { dispose: () => undefined })
-    },
-  }
+  /* The namespace the gateway installs once the mount lands — the two readings and the one-frame
+   * stream — stands up from the shared stand-in. */
+  const { namespace, opened } = namespaceStandin({
+    methods: ['read', 'readSessions'],
+    answer: (method) => (method === 'readSessions'
+      ? { ok: true, value: { workspaceRoot: 'C:\\ws', notes: {}, claims: {}, alive: null } }
+      : { ok: true, value: { workspaceRoot: 'C:\\ws' } }),
+    streamed: true,
+  })
   let present
   let land
   const rpc = { call: async () => ({ ok: true, value: { workspaceRoot: 'C:\\ws', notes: {}, claims: {}, alive: null } }) }

@@ -116,8 +116,17 @@ test('a colour token missing either palette fails by name', () => {
   const root = stage()
   try {
     /* The light statement of one colour gone, its dark statement kept: the token still
-     * states a literal somewhere, so the missing light palette must be named. */
-    writeSheet(root, TOKENS, readSheet(root, TOKENS).replace('  --superworker-map-state-gate: #985900;\n', ''))
+     * states a literal somewhere, so the missing light palette must be named. The cut is anchored
+     * on the token's own name, the way the dark block's removal below is anchored, and the case
+     * proves the cut landed — a sheet that moved would otherwise turn the replace into a silent
+     * no-op and fail the checker on a cause that is not the one stated here. */
+    const lightGate = /^  --superworker-map-state-gate: .*;\n/mu
+    const tokens = readSheet(root, TOKENS)
+    assert.match(tokens, lightGate, 'the staged sheet states the gate token on the light side')
+    const lightGone = tokens.replace(lightGate, '')
+    assert.ok(lightGone.length < tokens.length, 'the light statement was actually cut')
+    assert.match(lightGone, /--superworker-map-state-gate/u, 'the dark statement still stands')
+    writeSheet(root, TOKENS, lightGone)
     const lightRun = runCheck(root)
     assert.equal(lightRun.code, 1, 'the light palette gone must fail')
     assert.match(lightRun.text, /panel colour token missing a palette: --superworker-map-state-gate — light missing, dark stated/,

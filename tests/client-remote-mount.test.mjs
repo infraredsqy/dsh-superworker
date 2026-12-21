@@ -18,6 +18,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createPanelPort, NAMESPACE, REMOTE_PARAM_ORDER, REMOTE_STREAMS } from '../src/client/seams/data.ts'
 import { remoteContribution } from '../src/client/seams/remote-mount.ts'
+import { fakeNamespace as namespaceStandin, fakeRemote } from './helpers/dsh-standins.mjs'
 
 /** Silence one call of `console.warn`, handing back what it said. */
 async function quietWarnings(run) {
@@ -32,42 +33,15 @@ async function quietWarnings(run) {
   return warned
 }
 
-/**
- * A stand-in for DSH's Client gateway: `$mount` records the contribution and can be held open, so a
- * case can put the port in the exact window the real one has (mount started, promise not settled).
- */
-function fakeRemote({ hold = false, refuse = null } = {}) {
-  const mounts = []
-  let release
-  const remote = {
-    $mount(contribution) {
-      mounts.push(contribution)
-      if (refuse !== null) return Promise.reject(refuse)
-      if (!hold) return Promise.resolve(async () => undefined)
-      return new Promise((resolve) => { release = () => resolve(async () => undefined) })
-    },
-  }
-  return { remote, mounts, release: () => release?.() }
-}
-
-/** What the mounted namespace would look like once the gateway installs one; `read`/`readSessions` answer a reading. */
-function fakeNamespace({ streamed = true } = {}) {
-  const opened = []
-  const namespace = {
-    read: async () => ({ ok: true, value: { workspaceRoot: 'C:\\ws' } }),
-    readSessions: async () => ({ ok: true, value: { workspaceRoot: 'C:\\ws', notes: {}, claims: {}, alive: null } }),
-  }
-  if (streamed) {
-    namespace.watch = (...values) => {
-      opened.push(values)
-      const stream = (async function* () {
-        yield { at: 1, workspaceRoot: 'C:\\ws', reading: { workspaceRoot: 'C:\\ws' }, sessions: null }
-      })()
-      return Object.assign(stream, { dispose: () => undefined })
-    }
-  }
-  return { namespace, opened }
-}
+/** What the mounted namespace would look like once the gateway installs one: the two readings, and
+ * `watch` as the one-frame stream whose open arguments `opened` collects. */
+const fakeNamespace = ({ streamed = true } = {}) => namespaceStandin({
+  methods: ['read', 'readSessions'],
+  answer: (method) => (method === 'readSessions'
+    ? { ok: true, value: { workspaceRoot: 'C:\\ws', notes: {}, claims: {}, alive: null } }
+    : { ok: true, value: { workspaceRoot: 'C:\\ws' } }),
+  streamed,
+})
 
 test('the contribution: the wire names are the call table\'s, in its order — a reorder misaligns every argument', () => {
   const contribution = remoteContribution({ namespace: NAMESPACE, order: REMOTE_PARAM_ORDER, streams: REMOTE_STREAMS })

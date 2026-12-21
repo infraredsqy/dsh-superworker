@@ -12,6 +12,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createPanelPort } from '../src/client/seams/data.ts'
+import { fakeNamespace as namespaceStandin } from './helpers/dsh-standins.mjs'
 import { byDelivery, readProject } from '../src/model/index.ts'
 import { sparkTargetOf } from '../src/client/views/spark-jump.ts'
 import { palettesOf, inkOnGround, parseRules, winningDeclaration } from '../tools/lib/palette.mjs'
@@ -25,19 +26,19 @@ import { cycle, node, record } from './helpers/record-fixtures.mjs'
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
 const sheetText = (name) => sheetSource(repoRoot, name)
 
+/* The sheets and the palettes, read and parsed once: every ink case below judges the same parse,
+ * and no case re-reads a sheet to ask its question. */
+const themeRules = parseRules(readFileSync(join(repoRoot, 'tools', 'theme.css'), 'utf8'))
+const panelFiles = SHEETS.map(({ sheet }) => ({ path: sheet, rules: parseRules(sheetText(sheet)) }))
+const palettes = palettesOf(themeRules, panelFiles)
+
 /* ---- the data seam: which endpoint each write reaches, arguments as laid out ----------------- */
 
-function fakeNamespace(answer = { ok: true, value: { ok: true, text: '' } }) {
-  const calls = []
-  const namespace = {}
-  for (const method of ['watch', 'read', 'readSessions', 'addSpark', 'doneSpark', 'dropSpark']) {
-    namespace[method] = async (...values) => {
-      calls.push({ method, values })
-      return answer
-    }
-  }
-  return { calls, namespace }
-}
+/* The spark seams ride the mounted namespace too: the shared stand-in answers each named method
+ * with the write-shaped reading unless the case hands its own. */
+const SPARK_METHODS = ['watch', 'read', 'readSessions', 'addSpark', 'doneSpark', 'dropSpark']
+const fakeNamespace = (answer = { ok: true, value: { ok: true, text: '' } }) =>
+  namespaceStandin({ methods: SPARK_METHODS, answer })
 
 test('the spark seams: park lands on addSpark, done on doneSpark, set-aside on dropSpark, arguments passed positionally', async () => {
   const { calls, namespace } = fakeNamespace()
@@ -140,17 +141,16 @@ test('byDelivery: the past reads latest first, equals keep record order, and a l
  * @param selector - The element as the page draws it, layer class already off.
  * @param property - Which declaration carries the ink.
  * @param ground - The theme alias the element is drawn on.
+ * @param sheets - The parsed sheets, from the module's one read.
+ * @param inks - The palettes resolved from those sheets.
  */
-function inkOf(selector, property, ground) {
-  const themeRules = parseRules(readFileSync(join(repoRoot, 'tools', 'theme.css'), 'utf8'))
-  const panelFiles = SHEETS.map(({ sheet }) => ({ path: sheet, rules: parseRules(sheetText(sheet)) }))
-  const palettes = palettesOf(themeRules, panelFiles)
-  const won = winningDeclaration(selector, property, panelFiles)
+function inkOf(selector, property, ground, sheets = panelFiles, inks = palettes) {
+  const won = winningDeclaration(selector, property, sheets)
   assert.notEqual(won, undefined, `${selector} states its own ${property} in the sheets`)
   const value = won.value
   const measured = Object.fromEntries(['light', 'dark'].map((palette) => [
     palette,
-    inkOnGround(value, `var(${ground})`, palettes[palette]),
+    inkOnGround(value, `var(${ground})`, inks[palette]),
   ]))
   return { value, measured, from: won.file }
 }
@@ -175,7 +175,7 @@ test('the chronicle\'s emphasis out-inks the routine delivery on the axis, in bo
   }
   /* The floor is not enough on its own, so it is asserted beside the order rather than instead of it:
    * a mark a reader cannot resolve is not an emphasis either, however heavy it is. */
-  const floor = Number(parseRules(sheetText('tokens.css')).flatMap((rule) => rule.declarations)
+  const floor = Number(panelFiles.find(({ path }) => path === 'tokens.css').rules.flatMap((rule) => rule.declarations)
     .filter(([name]) => name === '--superworker-mark-floor').map(([, value]) => value)[0])
   for (const palette of ['light', 'dark']) {
     assert.ok(routine.measured[palette].ratio >= floor,
@@ -194,9 +194,6 @@ test('a row\'s caption on the opened body\'s patch reads no worse than the same 
   const onBase = inkOf('.superworker-rowtime', 'color', '--dsw-alias-bg-base')
   const onPatch = inkOf('.superworker-chron-rows .superworker-rowtime', 'color', '--dsw-alias-bg-base')
   const patch = 'color-mix(in srgb, var(--dsw-alias-bg-mask-1) 25%, var(--dsw-alias-bg-layer-1))'
-  const themeRules = parseRules(readFileSync(join(repoRoot, 'tools', 'theme.css'), 'utf8'))
-  const panelFiles = SHEETS.map(({ sheet }) => ({ path: sheet, rules: parseRules(sheetText(sheet)) }))
-  const palettes = palettesOf(themeRules, panelFiles)
   for (const palette of ['light', 'dark']) {
     const here = inkOnGround(onPatch.value, patch, palettes[palette], 'var(--dsw-alias-bg-layer-1)')
     const there = inkOnGround(onBase.value, 'var(--dsw-alias-bg-base)', palettes[palette])
