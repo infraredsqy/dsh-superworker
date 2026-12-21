@@ -663,6 +663,46 @@ test('a held manual cell reads as waiting when paused cleanly or without turn/en
   })
   assert.equal('waiting' in childBusy.main, false, 'a held manual cell with a live child read as waiting')
   assert.equal('alert' in childBusy.main, false, 'a held manual cell with a live child alerted')
+
+  /* A child that already returned after the main conversation's last turn/end (with no turn/end on the
+   * current round yet) is a yield waiting for wake-up, not a pause on the user or a stranded break. */
+  const yieldedNoEnding = readOverview({
+    sessions: snapshot([MAIN, 'c-1'], { [MAIN]: mainRow(MAIN), 'c-1': childRow('c-1', MAIN, false) }),
+    events: {
+      [MAIN]: [turnEnd(5, 'completed'), said(8, undefined, 'waiting for child')],
+      'c-1': [turnEnd(10, 'completed')],
+    },
+    pipelineSessions: [MAIN],
+    ownSession: MAIN,
+    judgement: packetOf({ nodeOf: { [MAIN]: OWED_NODE }, waitingSessions: [MAIN], heldSessions: [MAIN] }),
+  })
+  assert.equal('waiting' in yieldedNoEnding.main, false, 'a held manual cell yielding to a returned child read as waiting')
+  assert.equal('alert' in yieldedNoEnding.main, false, 'a held manual cell yielding to a returned child alerted')
+
+  const yieldedWithoutAnyEnding = readOverview({
+    sessions: snapshot([MAIN, 'c-1'], { [MAIN]: mainRow(MAIN), 'c-1': childRow('c-1', MAIN, false) }),
+    events: {
+      [MAIN]: [said(8, undefined, 'waiting for child')],
+      'c-1': [turnEnd(10, 'completed')],
+    },
+    pipelineSessions: [MAIN],
+    ownSession: MAIN,
+    judgement: packetOf({ nodeOf: { [MAIN]: OWED_NODE }, waitingSessions: [MAIN], heldSessions: [MAIN] }),
+  })
+  assert.equal('waiting' in yieldedWithoutAnyEnding.main, false, 'a held manual cell without turn/end yielding to a returned child read as waiting')
+  assert.equal('alert' in yieldedWithoutAnyEnding.main, false, 'a held manual cell without turn/end yielding to a returned child alerted')
+
+  const strandedYieldedWithoutEnding = readOverview({
+    sessions: snapshot([MAIN, 'c-1'], { [MAIN]: mainRow(MAIN), 'c-1': childRow('c-1', MAIN, false) }),
+    events: {
+      [MAIN]: [said(8, undefined, 'waiting for child')],
+      'c-1': [turnEnd(10, 'completed')],
+    },
+    pipelineSessions: [MAIN],
+    ownSession: MAIN,
+    judgement: packetOf({ nodeOf: { [MAIN]: OWED_NODE }, heldSessions: [MAIN], strandedNodes: [OWED_NODE] }),
+  })
+  assert.equal('alert' in strandedYieldedWithoutEnding.main, false, 'a stranded cell without turn/end yielding to a returned child alerted')
 })
 
 test('a snapshot nothing can be read off: an empty reading, and no throw', () => {

@@ -125,12 +125,14 @@ export function verdictOf(input: {
   if (input.delivered && input.settled) return 'delivered'
   if (!input.settled || !input.owed) return null
   const ending = input.ending
-  /* No readable ending: a child of its own still running means work is being done; otherwise a held
-   * manual cell paused without a `turn/end` (e.g. `ask_question`, or before a ticket is handed in)
-   * waits on the user even if the idle conversation dropped out of the live roster. For any other
-   * cell, the record's own claim outliving its session (`stranded`) is the only witness there is. */
+  /* No readable ending: a child of its own still running, or one that came home after this
+   * conversation's last word (`yielding`), means work is being handed over rather than paused or
+   * abandoned. Otherwise a held manual cell paused without a `turn/end` (e.g. `ask_question`, or
+   * before a ticket is handed in) waits on the user even if the idle conversation dropped out of the
+   * live roster. For any other cell, the record's own claim outliving its session (`stranded`) is
+   * the only witness there is. */
   if (ending === undefined) {
-    if (input.moving) return null
+    if (input.moving || input.yielding) return null
     if (input.cell?.manual === true) return input.cell.handed === true ? null : 'waiting'
     return input.cell?.stranded === true ? 'alert' : null
   }
