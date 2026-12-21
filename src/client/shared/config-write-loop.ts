@@ -108,9 +108,10 @@ export interface ConfigWriteLoop {
 }
 
 /**
- * The loop itself. One monotonic "went out" mark per write, and per scope key the mark of the read
- * that confirmed last: a read that began before a write cannot answer for it, and a read begun at
- * or after it does — the same rule as a read generation, stated as the question the write arms.
+ * The loop itself. One monotonic "succeeded" mark per write, and per scope key the highest mark of
+ * any read that confirmed: a read begun before a write succeeded cannot answer for it, and a read
+ * begun at or after it does — the same rule as a read generation, stated as the question the write
+ * arms.
  */
 export function useConfigWriteLoop(notes: LoopNotes): ConfigWriteLoop {
   const locks = useWriteLocks()
@@ -130,7 +131,7 @@ export function useConfigWriteLoop(notes: LoopNotes): ConfigWriteLoop {
         if (!live) return
         land({ phase: 'ok', reading })
         if (reading.ok) {
-          landed.current.set(prefix, startedAt)
+          landed.current.set(prefix, Math.max(landed.current.get(prefix) ?? -1, startedAt))
           readback.settle()
           notes.readLanded()
         } else {
@@ -154,12 +155,14 @@ export function useConfigWriteLoop(notes: LoopNotes): ConfigWriteLoop {
       notes.write({ kind: 'failure', failure: { code: 'config-write-failed' } })
     })
     if (token === null) return
-    const at = clock.current + 1
-    clock.current = at
     void writeToNote(write, {
       note: notes.write,
       after: (landedOk) => {
         if (landedOk) {
+          /* Advance on success, not dispatch: a faster write's read-back landing before this write
+           * commits must not satisfy this wait. */
+          const at = clock.current + 1
+          clock.current = at
           readback.arm(token, () => (landed.current.get(plan.prefix) ?? -1) >= at)
           plan.landed?.()
         } else {

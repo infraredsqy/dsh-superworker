@@ -32,11 +32,8 @@
    * the page's own base, the flow skin stands the field on the map's own ground (the token layer's),
    * and both fades read this one word so a fade can never disagree with what is under it. */
   --map-field-ground: var(--dsw-alias-bg-base);
-  /* A drag holds the page, it does not select the words under the pointer; and the browser's own
-     touch gestures stay out of the drawing, which is a map the reader moves rather than a page they
-     scroll. */
+  /* A drag holds the page, it does not select the words under the pointer. */
   user-select: none;
-  touch-action: none;
 }
 
 .superworker-page .superworker-field.is-panning {
@@ -95,6 +92,15 @@
 .superworker-page.is-map .superworker-board .superworker-unassigned {
   margin-right: var(--superworker-pad);
   margin-left: var(--superworker-pad);
+}
+
+/* The drawing surface fills the field behind the overlay layers so touch panning and pinching stay
+ * blocked on empty ground too, while sibling overlay scrollers keep native touch scrolling instead
+ * of inheriting `touch-action: none`. */
+.superworker-page .superworker-field-surface {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
 }
 
 /* The canvas is one absolutely positioned plane: everything is placed in canvas coordinates and
@@ -795,9 +801,6 @@
   max-height: 40%;
   overflow: auto;
   overscroll-behavior: contain;
-  /* The field holds touch for the drawing, but this plate is a scroller of its own: it keeps the
-   * vertical pan, the same answer the lens list wears. */
-  touch-action: pan-y;
   padding: 9px 11px;
   border-radius: var(--dsw-radius-sm);
   background: var(--dsw-alias-bg-layer-2);
@@ -930,9 +933,6 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  /* A scroller standing inside the field's touch hold keeps its own vertical pan, like the
-   * readout plate beside it. */
-  touch-action: pan-y;
   padding: 8px 12px 12px;
   border-top: 0.5px solid var(--dsw-alias-border-l1);
 }

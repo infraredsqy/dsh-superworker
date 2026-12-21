@@ -924,62 +924,63 @@ export function MapBody(props: {
         onPointerCancel={onPointerEnd}
         onPointerLeave={onPointerEnd}
       >
-        <div className="superworker-canvas" style={canvasStyle}>
-          <svg className="superworker-wires" width={placement.width} height={placement.height} aria-hidden="true">
-            {glints.length > 0 ? (
-              <defs>
-                <radialGradient id="superworker-map-glint-ink">
-                  <stop className="superworker-mglint-stop" />
-                  <stop offset="1" stopColor="transparent" />
-                </radialGradient>
-                {glints.map((glint) => (
-                  <mask
-                    key={glint.key}
-                    id={glint.track}
-                    maskUnits="userSpaceOnUse"
-                    x="0"
-                    y="0"
-                    width={placement.width}
-                    height={placement.height}
-                  >
-                    <path d={glint.d} stroke="white" strokeWidth="1.5" fill="none" />
-                  </mask>
+        <div className="superworker-field-surface">
+          <div className="superworker-canvas" style={canvasStyle}>
+            <svg className="superworker-wires" width={placement.width} height={placement.height} aria-hidden="true">
+              {glints.length > 0 ? (
+                <defs>
+                  <radialGradient id="superworker-map-glint-ink">
+                    <stop className="superworker-mglint-stop" />
+                    <stop offset="1" stopColor="transparent" />
+                  </radialGradient>
+                  {glints.map((glint) => (
+                    <mask
+                      key={glint.key}
+                      id={glint.track}
+                      maskUnits="userSpaceOnUse"
+                      x="0"
+                      y="0"
+                      width={placement.width}
+                      height={placement.height}
+                    >
+                      <path d={glint.d} stroke="white" strokeWidth="1.5" fill="none" />
+                    </mask>
+                  ))}
+                </defs>
+              ) : null}
+              <g>
+                {wires.map((wire) => (
+                  <path
+                    key={wire.key}
+                    className={wire.className}
+                    data-from={wire.from}
+                    data-to={wire.to}
+                    d={wire.d}
+                  />
                 ))}
-              </defs>
-            ) : null}
-            <g>
-              {wires.map((wire) => (
-                <path
-                  key={wire.key}
-                  className={wire.className}
-                  data-from={wire.from}
-                  data-to={wire.to}
-                  d={wire.d}
-                />
-              ))}
-            </g>
-            {glints.map((glint) => (
-              <g key={glint.key} mask={`url(#${glint.track})`}>
-                <circle
-                  className="superworker-mflow"
-                  r={glint.radius}
-                  fill="url(#superworker-map-glint-ink)"
-                  style={{
-                    offsetPath: `path('${glint.d}')`,
-                    ['--map-phase' as string]: `${String(glint.phase)}s`,
-                  }}
-                />
               </g>
-            ))}
-          </svg>
-          <div className="superworker-mnodes">
-            {placement.drawn.map((node, index) => {
-              const at = placement.pos[node.id]
-              /* A placed card is a card the record placed: `drawn` is empty when no record is
-               * under the pane, so the reading's own moment is always in hand here — the render's
-               * own clock is never a stand-in for it. */
-              const project = props.project
-              if (at === undefined || project === null) return null
+              {glints.map((glint) => (
+                <g key={glint.key} mask={`url(#${glint.track})`}>
+                  <circle
+                    className="superworker-mflow"
+                    r={glint.radius}
+                    fill="url(#superworker-map-glint-ink)"
+                    style={{
+                      offsetPath: `path('${glint.d}')`,
+                      ['--map-phase' as string]: `${String(glint.phase)}s`,
+                    }}
+                  />
+                </g>
+              ))}
+            </svg>
+            <div className="superworker-mnodes">
+              {placement.drawn.map((node, index) => {
+                const at = placement.pos[node.id]
+                /* A placed card is a card the record placed: `drawn` is empty when no record is
+                 * under the pane, so the reading's own moment is always in hand here — the render's
+                 * own clock is never a stand-in for it. */
+                const project = props.project
+                if (at === undefined || project === null) return null
                 return (
                   <Card
                     key={node.id}
@@ -987,31 +988,32 @@ export function MapBody(props: {
                     point={at}
                     phase={`${String(-(index * 1.3))}s`}
                     lit={emphasis.lit.has(node.id)}
-                  ahead={emphasis.ahead.has(node.id)}
-                  behind={behind.has(node.id)}
-                  latest={delivered && delivery?.latestId === node.id}
-                  join={delivered && delivery?.latestId !== node.id && (delivery?.joins.has(node.id) ?? false)}
-                  focused={node.id === focusId}
-                  held={node.id === holdId}
-                  launched={node.id === launchId}
-                  hasOverride={props.nodeConfigs?.has(node.id) ?? false}
-                  go={props.go}
-                  at={project.at}
-                  t={t}
-                  /* The line each card belongs to is printed only when the drawing holds every line:
-                   * under one scope it is the same word on every card — which the scope control has
-                   * already said. */
-                  tag={scope !== null}
-                  onSpotCycle={props.onSpotlight}
-                  onPickCycle={props.onFocusCycle}
-                  pointerDown={pointerDown}
-                  dead={props.stranded[node.id] ?? null}
-                  fault={props.relayFaults?.[node.id]}
-                  onPress={(x, y) => press(node, x, y)}
-                  onPressByKey={() => pressByKey(node)}
-                />
-              )
-            })}
+                    ahead={emphasis.ahead.has(node.id)}
+                    behind={behind.has(node.id)}
+                    latest={delivered && delivery?.latestId === node.id}
+                    join={delivered && delivery?.latestId !== node.id && (delivery?.joins.has(node.id) ?? false)}
+                    focused={node.id === focusId}
+                    held={node.id === holdId}
+                    launched={node.id === launchId}
+                    hasOverride={props.nodeConfigs?.has(node.id) ?? false}
+                    go={props.go}
+                    at={project.at}
+                    t={t}
+                    /* The line each card belongs to is printed only when the drawing holds every line:
+                     * under one scope it is the same word on every card — which the scope control has
+                     * already said. */
+                    tag={scope !== null}
+                    onSpotCycle={props.onSpotlight}
+                    onPickCycle={props.onFocusCycle}
+                    pointerDown={pointerDown}
+                    dead={props.stranded[node.id] ?? null}
+                    fault={props.relayFaults?.[node.id]}
+                    onPress={(x, y) => press(node, x, y)}
+                    onPressByKey={() => pressByKey(node)}
+                  />
+                )
+              })}
+            </div>
           </div>
         </div>
 
