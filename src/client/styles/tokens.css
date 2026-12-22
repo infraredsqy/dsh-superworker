@@ -282,8 +282,7 @@
  * references the same keyframes: a full turn (`superworker-spin`), a line's dashes walking toward
  * where it points (`superworker-flow`, one 16px step per pass), and a person gate's border breathing
  * (`superworker-breathe`). A motion's clock and duration stay with the rule that draws it; only the
- * keyframes are shared. A fourth self-looping motion is a change to the design, and the overview
- * sheet's own guard says so. */
+ * keyframes are shared. */
 @keyframes superworker-flow {
   to {
     stroke-dashoffset: -16;
@@ -1262,4 +1261,21 @@ body[data-ds-dark-theme] .superworker-page {
   --superworker-map-flow-shine: #ffffff75;
   --superworker-map-flow-wash: 17%;
   --superworker-map-hold-tip: #f2f7ff;
+}
+
+/* The overview's flow-skin values — the window stage's own member of the same family the map's
+ * palette above serves. The wash strength a state hue mixes at on the stage (a dark ground reads
+ * the same mix stronger, so it takes the bigger share), the reach of the halo it leans out of a
+ * running frame, and the sweep's bright stop — light in both palettes, so it reads as light rather
+ * than as ink. `overview.css` reads these through var() and states none of them again; the two
+ * looks share them, and neither look states a window's box. */
+.superworker-page {
+  --superworker-opane-wash-strength: 8%;
+  --superworker-opane-halo: 24px;
+  --superworker-opane-shine: #e7f4ff;
+}
+
+body[data-ds-dark-theme] .superworker-page {
+  --superworker-opane-wash-strength: 12%;
+  --superworker-opane-shine: #e7f4ff;
 }

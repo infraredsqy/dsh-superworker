@@ -26,6 +26,7 @@ import { across, stageAt } from './helpers/client-interact.mjs'
 import { json } from './helpers/record-fixtures.mjs'
 import { defer, flush } from './helpers/wait.mjs'
 import { SLOW } from './helpers/slow.mjs'
+import { layoutOverview } from '../src/client/views/overview-geom.ts'
 
 /** The record: one node, one line, and the note that names m1 as that node's session. */
 const record = () => ({
@@ -660,6 +661,45 @@ test('a delivered window at rest wears the done frame, not the running one', { s
     assert.notEqual(main, null, 'the delivered window is not drawn')
     assert.ok(main.className.includes('is-done'), 'the delivered window does not wear the done frame')
     assert.ok(!main.className.includes('is-run'), 'the delivered window still wears the running frame')
+  })
+})
+
+/* The stage's default look is the flow skin, and the windows' boxes are the geometry's own answer
+ * reaching the pane untouched: the placement this case computes for the pinned stage is the same
+ * numbers the panes wear inline. Both looks stand on these numbers (the skin-blindness is pinned in
+ * `client-overview-skin.test.mjs`); what is pinned here is that the geometry really reaches the
+ * drawing, and that a stage with no style choice stands on the flow skin. */
+test('the stage stands on the flow skin by default, and the geometry reaches the panes untouched', { skip: bundleSkip }, async () => {
+  const service = fakeSessionsService()
+  service.set('m1', [said('start.', 1000)])
+  service.set('c1', [read('a.ts', 300)])
+  await withMountedPanel({
+    record: record(),
+    sessionsService: service,
+    useSessions: (select) => select(snapshotOf([{ id: 'c1', running: true, title: 'the first child' }])),
+  }, async (mounted) => {
+    await stageAt(mounted, 1024, 720)
+    const root = container(mounted).querySelector('.superworker-overview')
+    assert.ok(root.className.includes('is-glow'), 'the stage did not stand on the flow skin by default')
+    assert.ok(!root.className.includes('is-plain'), 'the stage drew the plain look without being asked')
+
+    /* The geometry's constants ride the field as variables, one source: the sheet consumes them and
+     * states no copy of its own. */
+    const field = container(mounted).querySelector('.superworker-ofield')
+    assert.equal(field.style.getPropertyValue('--superworker-orow-h'), '26px', 'the row height did not arrive from the geometry')
+    assert.equal(field.style.getPropertyValue('--superworker-main-head'), '96px', 'the main window’s head did not arrive from the geometry')
+
+    const placement = layoutOverview({ stage: { width: 1024, height: 720 }, mainRows: 1, childRows: [1], legCount: 1 })
+    const main = container(mounted).querySelector('[data-window="m1"]')
+    const child = container(mounted).querySelector('[data-window="c1"]')
+    assert.notEqual(main, null, 'the main window is not drawn')
+    assert.notEqual(child, null, 'the child window is not drawn')
+    assert.equal(main.style.left, `${String(placement.main.left)}px`, 'the main window did not stand where the geometry put it')
+    assert.equal(main.style.width, `${String(placement.main.width)}px`, 'the main window is not as wide as the geometry made it')
+    assert.equal(main.style.top, `${String(placement.main.top)}px`, 'the main window did not stand where the geometry put it')
+    assert.equal(main.style.height, `${String(placement.main.height)}px`, 'the main window is not as tall as the geometry made it')
+    assert.equal(child.style.left, `${String(placement.children[0].left)}px`, 'the child did not stand where the geometry put it')
+    assert.equal(child.style.width, `${String(placement.children[0].width)}px`, 'the child is not as wide as the geometry made it')
   })
 })
 

@@ -44,8 +44,10 @@
  *   stand on the children column's own top edge. A count, never an eighth window.
  */
 
-/** One feed row's height; the feed's room is counted in these. */
-export const ROW_H = 24
+/** One feed row's height; the feed's room is counted in these. The v10 window's rows stand a
+ *  breath taller (26 against the 24 the first sheet drew), so the line rides the design's own
+ *  rhythm; the capacity below keeps its meaning, and the tallest window still stands ten rows. */
+export const ROW_H = 26
 
 /** The lane the node rail keeps on the left; windows and nameplates stay right of it. */
 export const RAIL_LANE = 56
@@ -53,9 +55,11 @@ export const RAIL_LANE = 56
 /** Where the rail's own marks start, inside the lane. */
 export const RAIL_LEFT = 16
 
-/** The windows' widest: a child is always the narrower one. */
-export const MAIN_MAX_W = 440
-export const CHILD_MAX_W = 420
+/** The windows' widest, at the v10 pair's own proportion: the main window takes the reading's
+ *  width and the child the narrow column beside it — never the near-twin widths that read as two
+ *  peers. A child is always the narrower one. */
+export const MAIN_MAX_W = 448
+export const CHILD_MAX_W = 260
 
 /**
  * The narrowest the main window stands while the stage has the room for it.
@@ -97,6 +101,11 @@ export const CHILD_FOOT = 12
 /** The field's height ends, and the blank kept at the stage's edges — the field is never taller than the stage. */
 export const FIELD_MAX_H = 380
 export const FIELD_PAD = 8
+
+/** The ground between a broken window's own bottom edge and the floating retry button hanging
+ *  under it. The button is absolutely placed from its window's box, so the gap is geometry like
+ *  every other distance on this stage — stated once, here. */
+export const RETRY_GAP = 14
 
 /** The window frame's hairline on both ends; without it the last row would be counted as fitting when it does not. */
 export const BOX_BORDER = 2
@@ -162,7 +171,7 @@ function roomOf(height: number, head: number, foot: number): number {
 /** The tallest a feed could ever stand, in rows: the bound the caller gives the reading's cut. The
  * capacity is the rows the tallest window can stand, and the main window is that window — its head
  * and foot are the deeper pair, so at the field's own height it holds the fewest rows of the two
- * frames and its count is the bound both keep: 96 + n*24 + 20 + 2 <= 380 stands ten rows. */
+ * frames and its count is the bound both keep: 96 + n*26 + 20 + 2 <= 380 stands ten rows. */
 export const READING_CAPACITY = roomOf(FIELD_MAX_H, MAIN_HEAD, MAIN_FOOT)
 
 /**

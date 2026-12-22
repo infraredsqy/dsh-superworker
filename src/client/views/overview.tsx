@@ -88,16 +88,25 @@
  */
 import * as React from 'react'
 import type { OverviewReading } from '../../model/index.ts'
-import { ROW_H } from './overview-geom.ts'
+import {
+  CHILD_FOOT,
+  CHILD_HEAD,
+  FEED_LEFT,
+  FEED_RIGHT,
+  MAIN_FOOT,
+  MAIN_HEAD,
+  RETRY_GAP,
+  ROW_H,
+} from './overview-geom.ts'
 import { useOverviewStage } from './overview-stage.ts'
 import { useOverviewCast, useOverviewCastCommit } from './overview-cast.ts'
 import { useOverviewHandover } from './overview-handover.ts'
 import { useOverviewFlights } from './overview-flights.ts'
 import { useOverviewOpenings } from './overview-openings.ts'
 import { useOverviewFresh } from './overview-fresh.ts'
-import { OverviewLinks, OverviewRail, SpillMark, WindowPane } from './overview-panes.tsx'
+import { OverviewLinks, OverviewRail, SpillMark, verdictOf, WindowPane } from './overview-panes.tsx'
 import { OverviewModeControl } from './overview-mode.tsx'
-import type { OverviewMode } from '../seams/prefs.ts'
+import type { MapStyle, OverviewMode } from '../seams/prefs.ts'
 import type { WindowGo } from './overview-motion.ts'
 
 export type { WindowGo } from './overview-motion.ts'
@@ -127,6 +136,24 @@ export function OverviewPane(props: {
    * which bar was pressed. Absent, the rail is a drawing: its bars are marks, and no press lands.
    */
   readonly pick?: ((session: string) => void) | null
+  /**
+   * Which of the two looks the stage wears: the flow skin (the sweep, the wash, the walking light)
+   * or the plain one without them. The external geometry is the same drawing under both — the skin
+   * is a class on this root and nothing else — so a switch re-dresses the stage in place and no
+   * window moves. Absent, the flow skin stands, which is the panel's own default.
+   */
+  readonly mapStyle?: MapStyle
+  /**
+   * Where a press on the floating retry button goes, when the main window is broken. The button
+   * hangs below the broken window's own box, absolutely placed from the geometry, and is drawn
+   * only when the callback is handed in — no callback, no button.
+   */
+  readonly onRetry?: (() => void) | undefined
+  /**
+   * The word the retry button carries. The panel's locale tables are not this node's to extend, so
+   * the text arrives from the caller; without it the button wears the shared glyph alone.
+   */
+  readonly retryLabel?: string | undefined
 }): React.ReactElement {
   const { reading } = props
   /* The pane assembles the motion stations and their drawing: each fact owns its own hook and its
@@ -194,8 +221,15 @@ export function OverviewPane(props: {
   /* The rail's lit bar: the leg the stage is drawing, which is the main window's own step. A leg is
    * a step of the line, so the lit bar is a step and never the child column's first seat. */
   const litId = reading.main?.id
+  /* Whether the stage's own window is the broken one: the same verdict the pane reads, so the
+   * floating button belongs to exactly the window that wears the break's frame. */
+  const mainBroken = reading.main !== null && verdictOf({ window: reading.main, reads: true, main: true }).broken
+  const plain = props.mapStyle === 'plain'
   return (
-    <div className={`superworker-overview${props.mode === 'brief' ? ' is-brief' : ''}`} ref={stage.bodyRef}>
+    <div
+      className={`superworker-overview${props.mode === 'brief' ? ' is-brief' : ''}${plain ? ' is-plain' : ' is-glow'}`}
+      ref={stage.bodyRef}
+    >
       <OverviewRail visible={cast.placement.railVisible} legs={reading.legs} litId={litId} pick={props.pick ?? null} />
       <div
         className={`superworker-ofield${cast.settling ? ' is-settle' : ''}${flights.joining ? ' is-join' : ''}${handover.appearing ? ' is-first' : ''}`}
@@ -205,9 +239,15 @@ export function OverviewPane(props: {
            * as well would add that offset a second time. */
           '--superworker-plate-out': `${cast.placement.plateOut}px`,
           '--superworker-orow-h': `${ROW_H}px`,
+          '--superworker-main-head': `${MAIN_HEAD}px`,
+          '--superworker-main-foot': `${MAIN_FOOT}px`,
+          '--superworker-child-head': `${CHILD_HEAD}px`,
+          '--superworker-child-foot': `${CHILD_FOOT}px`,
+          '--superworker-feed-left': `${FEED_LEFT}px`,
+          '--superworker-feed-right': `${FEED_RIGHT}px`,
         } as React.CSSProperties}
       >
-        <OverviewLinks links={flights.links} />
+        <OverviewLinks links={flights.links} flow={!plain} />
         {stage.measured && reading.main !== null ? (
           <WindowPane
             box={cast.placement.main}
@@ -224,6 +264,22 @@ export function OverviewPane(props: {
             now={props.now}
             go={props.go}
           />
+        ) : null}
+        {stage.measured && reading.main !== null && mainBroken && props.onRetry !== undefined ? (
+          <button
+            type="button"
+            className="superworker-oretry"
+            style={{
+              /* The window's own right end, on the ground the geometry keeps below it: the button
+                 hangs under the box, absolutely placed, so nothing in the document flow moves —
+                 and no window is pushed up to make room for it. */
+              left: cast.placement.main.left + cast.placement.main.width,
+              top: cast.placement.main.top + cast.placement.main.height + RETRY_GAP,
+            }}
+            onClick={props.onRetry}
+          >
+            {props.retryLabel ?? '↻'}
+          </button>
         ) : null}
         {reading.children.map((one) => {
           /* The box comes from the cast by id, never from the child's index: a window still folding

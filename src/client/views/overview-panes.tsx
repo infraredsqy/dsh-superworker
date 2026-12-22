@@ -11,8 +11,6 @@ import {
   CHILD_FOOT,
   CHILD_HEAD,
   FAULT_MARK,
-  FEED_LEFT,
-  FEED_RIGHT,
   HEAD_RIGHT,
   LINK_DOT_R,
   MAIN_FOOT,
@@ -21,7 +19,7 @@ import {
   MARK_CHECK_STROKE,
   MARK_SCRIM,
   RAIL_LEFT,
-  RING_SIZE,
+  ROW_H,
   SPILL_DOTS,
   layoutFault,
   layoutMark,
@@ -48,6 +46,25 @@ const ROW_WORDS: Readonly<Record<OverviewRowKind, WordKey>> = {
   dispatch: 'overview.row.dispatch',
   fail: 'overview.row.fail',
   tool: 'overview.row.tool',
+}
+
+/**
+ * The verdict a window's cell carries, read off the record's own facts: a person's gate first, then
+ * the delivered check, then the break. The stage reads the same three facts when it decides where a
+ * floating retry belongs, so the two never drift apart — one reading, stated here once, wearing
+ * `reads` the way the drawing does (a page handed on from states no verdict).
+ */
+export function verdictOf(input: {
+  readonly window: OverviewWindow
+  /** Whether this window states the record's verdict at all. */
+  readonly reads: boolean
+  /** Whether this window is the stage's main one: the check is the main window's alone. */
+  readonly main: boolean
+}): { readonly atGate: boolean; readonly handed: boolean; readonly broken: boolean } {
+  const atGate = input.reads && input.window.waiting === true
+  const handed = input.reads && input.main && !atGate && input.window.delivered === true
+  const broken = input.reads && !atGate && !handed && input.window.alert === true
+  return { atGate, handed, broken }
 }
 
 /** The row's own mark, one small drawing per kind, the way the state marks are drawn. */
@@ -153,8 +170,13 @@ function Feed(props: {
   readonly fresh: boolean
   /** Whether the conversation is over and its frame says nothing: the rows stay where they stand, said dimmer. */
   readonly veiled: boolean
-  readonly head: number
-  readonly foot: number
+  /** Whether this window is the main one: the head and foot the feed stands between are the main
+   *  pair's, read off the CSS variables the stage hands down from the geometry. */
+  readonly main: boolean
+  /** Whether the decision band has taken the newest row's seat at the foot: the feed's own floor
+   *  lifts one row, so the band replaces that row instead of drawing over one the feed still
+   *  claims. The lift is the band's own height, the row height the box was measured with. */
+  readonly lift: boolean
 }): React.ReactElement {
   const brief = props.brief
   const count = brief === null ? props.window.rows.length : brief.length
@@ -162,7 +184,7 @@ function Feed(props: {
   return (
     <div
       className={`superworker-ofeed${count > props.room ? ' is-fade' : ''}${props.veiled ? ' is-veiled' : ''}`}
-      style={{ left: FEED_LEFT, right: FEED_RIGHT, top: props.head, bottom: props.foot }}
+      style={props.lift ? { bottom: 'calc(var(--superworker-main-foot) + var(--superworker-orow-h))' } : undefined}
     >
       {placeholder
         ? <PlaceholderRows count={props.room} />
@@ -274,6 +296,30 @@ function BriefRows(props: {
   )
 }
 
+/** The decision band's one line: the newest row of whichever drawing stands in front, drawn again
+ *  at the foot where the veil cannot dim it — the reading a stopped window acts on, kept readable
+ *  below the mark. The line is the feed's own row, same mark, same ink; nothing new is said. */
+function decisionRowOf(t: (key: WordKey) => string, window: OverviewWindow, brief: readonly BriefRow[] | null): React.ReactElement | null {
+  if (brief !== null) {
+    const last = brief.at(-1)
+    if (last === undefined) return null
+    return (
+      <div className={`superworker-orow is-${last.kind}`}>
+        {last.kind === 'step' ? <StepMark /> : null}
+        <span className="superworker-orow-t">{briefLineOf(t, last)}</span>
+      </div>
+    )
+  }
+  const last = window.rows.at(-1)
+  if (last === undefined) return null
+  return (
+    <div className={`superworker-orow is-${last.kind}`}>
+      <KindMark kind={last.kind} />
+      <span className="superworker-orow-t">{`${t(ROW_WORDS[last.kind])} · ${last.text}`}</span>
+    </div>
+  )
+}
+
 /**
  * A window's span as this drawing says it. A window still running is measured to the display's own
  * ticking moment — that number has to keep counting while no frame moves, and the reading's own moment
@@ -335,19 +381,19 @@ export function WindowPane(props: {
       if (target !== null) props.go?.open(target)
     },
   })
-  /* The states a window wears, one drawing per fact and the person's gate first. A gate — a checkpoint
+  /* The states a window wears, one drawing per fact and the person's gate first — read through the
+   * shared verdict, the one the stage reads too when it decides where a floating retry belongs. A
+   * gate — a checkpoint
    * or a manual node, the reading does not say which and this drawing never asks — is why its
    * conversation stopped, so the window breathes amber and carries no check. The rest reach both
    * windows: a leg that stopped with its work still owed is a ghost, and it is drawn broken exactly
    * like the conversation this panel lives in — the debt is the same debt whoever left it. */
-  const atGate = reads && pane.waiting === true
+  const { atGate, handed, broken } = verdictOf({ window: pane, reads, main: props.main })
   /* The check is the record's delivery and nothing else. A conversation that merely went quiet has
    * not handed anything in, and earns no mark at all. */
-  const handed = reads && props.main && !atGate && pane.delivered === true
   /* The broken leg: work is owed, nobody is doing it, and the conversation did not just yield to a
    * leg of its own. It is drawn by its frame, not by a mark inside it — the whole window is the one
    * drawing, and a red border is read sooner than any glyph. */
-  const broken = reads && !atGate && !handed && pane.alert === true
   /* The veil answers one fact: this conversation has a verdict, and the verdict is what the reader
    * acts on — so its rows are context and step back. Three verdicts wear it — work handed in, a
    * break, a person's gate — and the frame's ink is what tells them apart. The veil follows the
@@ -358,6 +404,10 @@ export function WindowPane(props: {
    * own fact rather than off `settled`, because a gate is a person being owed whether or not the
    * conversation behind it happens to be quiet. */
   const veiled = atGate || handed || broken
+  /* A stopped window's newest row stands again in the decision band at the foot, so the band — not
+   * the veil — is where the reading acts. The mark and the fault line centre on the band above it:
+   * the band is one row of the window's own measure, taken out of the band they centre on. */
+  const bandFoot = props.main && veiled ? foot + ROW_H : foot
   /* The mark a window's cell carries: the check for work handed in, the pause for a word owed to a
    * person. Both take the band's middle, the same 44 square and the same pen, because they are one
    * verdict at two shapes — the reader who learned where the check stands finds the gate there too,
@@ -367,7 +417,7 @@ export function WindowPane(props: {
       width: box.width,
       height: box.height,
       head,
-      foot,
+      foot: bandFoot,
       size: MARK_CHECK,
       stroke: MARK_CHECK_STROKE,
     })
@@ -377,7 +427,7 @@ export function WindowPane(props: {
    * this one there too. The word says only how the turn ended; the conversation behind the press
    * carries the detail, which is why the line keeps it to a few syllables in every language. */
   const fault = broken
-    ? layoutFault({ width: box.width, height: box.height, head, foot })
+    ? layoutFault({ width: box.width, height: box.height, head, foot: bandFoot })
     : undefined
   /* The ring says "still moving" on both windows — the conversation this panel lives in is as much a
    * thing that runs as a leg it dispatched, and a reader who has to look for the spinner only on some
@@ -392,6 +442,17 @@ export function WindowPane(props: {
    * the air is not re-aimed by a re-measure under it, and the render only reads what is already
    * flying. */
   const born = props.born
+  /* The decision band's line, read once: a stopped main window shows its newest row again at the
+   * foot, where the veil cannot dim it. The feed lifts exactly one row when — and only when — the
+   * band really has a line to stand there, so a verdict that arrived before the first row never
+   * leaves a band-shaped blank. */
+  const decisionRow = props.main && veiled ? decisionRowOf(t, pane, props.brief) : null
+  /* The nameplate's status badge: the state's own icon at the plate's left end. A moving window
+   * wears the running waveform; a verdict wears its glyph — the pause at a gate, the check for work
+   * handed in, the fault for a break — and a window that stopped without a verdict wears the quiet
+   * dot. The child's title line keeps its own ring and gains none of this: one moving mark per
+   * window, and the child's is the ring. */
+  const badgeState = atGate ? ' is-wait' : broken ? ' is-broken' : handed ? ' is-done' : moving ? ' is-run' : ''
   const cls = [
     'superworker-opane',
     props.main ? 'is-main' : 'is-child',
@@ -434,23 +495,40 @@ export function WindowPane(props: {
       {...pressable}
     >
       {props.main ? (
-        /* The nameplate is this window's title line, so its own right end carries the two facts a
-         * child's title line carries: how long the conversation has run, and the ring while it still
-         * moves. The number lives here and not on the readings line, where it would stand in the
-         * left-aligned flow and be read as part of the caption. */
+        /* The nameplate is this window's name line: the state's badge at its left end, the title and
+         * the readings beside it, and how long the conversation has run at its right end. The number
+         * lives at the plate's own right end and not on the readings line, where it would stand in
+         * the left-aligned flow and be read as part of the caption. */
         <div className="superworker-oplate">
-          <p className="superworker-oplate-t">
-            <span className="superworker-oplate-n">{pane.title ?? ''}</span>
-            <span className="superworker-ocorner">
-              <span className="superworker-num">{elapsedOf(t, spanOf(pane, props.now, props.verdict === false))}</span>
-            </span>
-          </p>
-          {readings === null ? null : (
-            <p className="superworker-oplate-m">
-              <span>{readings}</span>
+          <span className={`superworker-obadge${badgeState}`} aria-hidden="true">
+            {moving && !atGate ? (
+              <span className="superworker-obadge-wave">
+                <i /><i /><i />
+              </span>
+            ) : atGate ? (
+              <PauseGlyph stroke={1.7} />
+            ) : handed ? (
+              <CheckGlyph stroke={1.7} />
+            ) : broken ? (
+              <FaultGlyph stroke={1.2} />
+            ) : (
+              <i className="superworker-obadge-dot" />
+            )}
+          </span>
+          <div className="superworker-oplate-id">
+            <p className="superworker-oplate-t">
+              <span className="superworker-oplate-n">{pane.title ?? ''}</span>
             </p>
-          )}
-          {moving ? <i className="superworker-oring" aria-hidden="true" style={{ width: RING_SIZE, height: RING_SIZE }} /> : null}
+            {readings === null && !broken ? null : (
+              <p className="superworker-oplate-m">
+                {readings === null ? null : <span>{readings}</span>}
+                {broken ? <span className="superworker-ofault-word">{t(faultWordOf(pane.ending))}</span> : null}
+              </p>
+            )}
+          </div>
+          <span className="superworker-ocorner">
+            <span className="superworker-num">{elapsedOf(t, spanOf(pane, props.now, props.verdict === false))}</span>
+          </span>
         </div>
       ) : (
         <div className="superworker-ohead" style={{ right: HEAD_RIGHT }}>
@@ -466,9 +544,10 @@ export function WindowPane(props: {
         provisional={props.provisional === true}
         fresh={props.fresh}
         veiled={veiled}
-        head={head}
-        foot={foot}
+        main={props.main}
+        lift={decisionRow !== null}
       />
+      {decisionRow === null ? null : <div className="superworker-odecision">{decisionRow}</div>}
       {mark === undefined ? null : (
         <span
           className={`superworker-omark${handed ? '' : ' is-gate'}`}
@@ -566,6 +645,9 @@ export function OverviewRail(props: {
 /** The ties from dispatch rows to the windows they opened: drawn first, so the windows stand over them. */
 export function OverviewLinks(props: {
   readonly links: readonly OverviewTie[]
+  /** Whether the flow skin stands: the light that walks the tie is the flow skin's own drawing,
+   *  and the plain skin neither draws it nor renders it. */
+  readonly flow?: boolean
 }): React.ReactElement | null {
   if (props.links.length === 0) return null
   return (
@@ -573,6 +655,13 @@ export function OverviewLinks(props: {
       {props.links.map(({ id, link }) => (
         <g key={id}>
           <path className="superworker-olink is-live" d={link.d} />
+          {props.flow === true ? (
+            <circle
+              className="superworker-olink-spark"
+              r={LINK_DOT_R}
+              style={{ offsetPath: `path('${link.d}')` } as React.CSSProperties}
+            />
+          ) : null}
           <circle className="superworker-olink-dot" cx={link.fromX} cy={link.fromY} r={LINK_DOT_R} />
         </g>
       ))}
