@@ -28,16 +28,18 @@ import { VIEW_MEMORY_DEFAULTS, readViewMemory, rememberView } from '../seams/vie
 import { moveView, pinView, pinnedOrder, unpinView } from '../shared/tabs.ts'
 import { TabRow, type DropSide } from './tab-row.tsx'
 import { useT } from '../seams/locale.ts'
-import { failureWord, legacyNoticeWords, overviewEmptySaid } from '../shared/words.ts'
+import { failureWord, finishWords, lastDoneName, legacyNoticeWords, overviewEmptySaid, readyPlanSaid } from '../shared/words.ts'
 import type { Outcome } from '../shared/failure.ts'
 import type { Note } from '../shared/outcome.ts'
 import { writeToNote } from '../shared/outcome.ts'
 import type { PanelPort } from '../seams/data.ts'
+import { createCelebrationGate, factsOfLastDone, type SessionStatusSnapshot, type SessionStatusSource } from '../seams/session-status.ts'
 import { NO_WORKSPACES, workspaceOf, type WorkspaceSource } from '../seams/workspaces.ts'
 import type { SessionWindows } from '../seams/session-events.ts'
 import { OverviewPane, type WindowGo } from './overview.tsx'
-import { OverviewEmptyStage } from './overview-empty.tsx'
+import { LastDoneLink, OverviewEmptyStage, OverviewIdleStage } from './overview-empty.tsx'
 import { OverviewLaunch } from './overview-launch.tsx'
+import { OverviewFinish } from './overview-finish.tsx'
 import { BoardPane } from './board.tsx'
 import type { NodeGo } from './map.tsx'
 import type { InspectorBundle } from './node-inspector.tsx'
@@ -56,7 +58,7 @@ import { IssuePool } from './pool.tsx'
 import type { JumpTarget } from './spark-jump.ts'
 import { SparkPool } from './spark.tsx'
 import { PaneFrame } from '../shared/widgets.tsx'
-import { useFrameChannel } from './panel-frame.ts'
+import { cockpitKindOf, useFrameChannel } from './panel-frame.ts'
 import { usePreference, useRememberedView, useRowOrder } from './panel-hooks.ts'
 import { PanelDoors } from './panel-doors.tsx'
 import { QuickStartDialog, useQuickStart } from './panel-guide.tsx'
@@ -93,6 +95,12 @@ export interface PanelProps {
   readonly host?: PanelHost | undefined
   /** DSH-only plugin update checker and Plugins-page opener; omitted on standalone hosts. */
   readonly pluginUpdate?: PluginUpdateSource | undefined
+  /**
+   * The session-status face, when this host has the seam: DSH's completion reminders behind one
+   * duck-typed face. Absent on hosts without it, and the celebration judgment falls back to what
+   * the panel knows on its own.
+   */
+  readonly sessionStatus?: SessionStatusSource | undefined
 }
 
 const NO_UPDATE_SNAPSHOT: PluginUpdateSnapshot = Object.freeze({ installed: null, versions: [] })
@@ -104,10 +112,15 @@ const NO_PLUGIN_UPDATE: PluginUpdateSource = {
 }
 
 const NO_SESSIONS: ReadonlySet<string> = new Set<string>()
+/** The status reading when this host has no session-status road at all: one stable object. */
+const NO_STATUS: SessionStatusSnapshot = { readingReady: false, rows: new Map() }
+const subscribeNone = (): (() => void) => () => undefined
 
 /* The consult doors: the port's own method names, which are also the whole difference between the
- * four callbacks — one consult hand, one argument shape, four endpoints. */
-const CONSULT_HANDS = ['consultMigration', 'consultRoute', 'consultConduct', 'consultUnassigned'] as const
+ * doors still standing on this panel — one consult hand, one argument shape per door. The line
+ * skill's door is deliberately not among them: conducting the line is the standing corner's old
+ * road, and the 当前页 answers that ask through its own stage now. */
+const CONSULT_HANDS = ['consultMigration', 'consultRoute', 'consultUnassigned', 'consultInit'] as const
 type ConsultHand = (typeof CONSULT_HANDS)[number]
 
 export function SuperworkerPanel(props: PanelProps): React.ReactElement {
@@ -193,7 +206,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   })
   const {
     load, reading, pageSpace, project, overview, stage, stranded, relayFaults, nodeConfigs,
-    notes, birthplaces, setPickedLeg, now, refresh,
+    ready, lastDone, finishedNodes, inFlight, retry, notes, birthplaces, setPickedLeg, now, refresh,
   } = frame
 
   const [note, setNote] = React.useState<Note | null>(null)
@@ -322,6 +335,35 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     void writeToNote(() => opened, { note: (next) => setNote(next) }).finally(() => setConsulting(false))
   }, [consulting, openSession])
 
+  /* The drawer's launch press: one line's advance, out through the shared write hand — a landed
+   * advance changes this record, so the read-again rides with it. The line's own press stands down
+   * while its call is out, and the whole drawer's stand down with it: two advances in one window
+   * would plan the same line twice. The session a landed advance opened is drawn here by the
+   * record's own turn — the next frame fronts the windows — so this press, unlike a consult door,
+   * carries no navigation of its own. */
+  const [launching, setLaunching] = React.useState<string | null>(null)
+  const launchCycle = React.useCallback((cycle: string): void => {
+    if (launching !== null) return
+    setLaunching(cycle)
+    void onWrite(() => port.advanceCycle(sessionId ?? '', workspaceRoot, cycle)).finally(() => {
+      setLaunching((held) => (held === cycle ? null : held))
+    })
+  }, [launching, onWrite, port, sessionId, workspaceRoot])
+  /* The floating retry's write: the stranded ticket and claim are cleared, then the round opens
+   * again. The same one-in-flight guard covers the press. */
+  const [retrying, setRetrying] = React.useState<string | null>(null)
+  const pressRetry = React.useCallback((): void => {
+    const target = retry
+    if (target === null || retrying !== null) return
+    setRetrying(target.node)
+    void onWrite(() => port.retryNode(sessionId ?? '', workspaceRoot, target.cycle, target.node)).finally(() => {
+      setRetrying((held) => (held === target.node ? null : held))
+    })
+  }, [retry, retrying, onWrite, port, sessionId, workspaceRoot])
+  /* The ready stage's switch companion, counted in beats: the drawer's first title takes the
+   * reader's next stop when the press asks for it. */
+  const [switchBeat, setSwitchBeat] = React.useState(0)
+
   /* The standing corner's two doors, each a bare skill invocation for a first word: the graph's and
    * the line's own sessions. What the session then asks — whether the graph needs drawing, which
    * line to drive — is the skill's own opening conversation, so neither door carries a reading of
@@ -335,8 +377,8 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   }, [consult, port, sessionId, workspaceRoot])
   const consultMigration = consulters.consultMigration
   const consultRoute = consulters.consultRoute
-  const consultConduct = consulters.consultConduct
   const consultUnassigned = consulters.consultUnassigned
+  const consultInit = consulters.consultInit
 
   /* Whether the record still holds a node that could ever be worked: any cell not yet delivered and
    * not shelved out of the game — the stage reading's answer, the line door's light, and nothing
@@ -470,6 +512,64 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     openOnMap({ kind: 'node', id: nodeId, inspect: true })
   }, [openOnMap])
 
+  /* The quiet foot the ready and turned-over stages share: the way back to what finished last —
+   * on this machine's session when the record names one and it is still here, on the finished
+   * line's own map when it is not. No time word rides it: a jump does not say how long ago. */
+  const lastDoneFoot = lastDone === null ? undefined : (
+    <LastDoneLink
+      label={t('overview.lastdone.label')}
+      name={lastDoneName(lastDone)}
+      aria={t('overview.lastdone.aria')}
+      onPress={() => {
+        const session = lastDone.lastNodeSessionId
+        if (session !== undefined && openSession !== undefined && (knownSessions ?? NO_SESSIONS).has(session)) openSession(session)
+        else openTopology(lastDone.cycleId)
+      }}
+    />
+  )
+
+  /* The completion celebration. The judgment is upstream's (`seams/session-status.ts`): the
+   * finished line's facts over the finished line's own road — DSH's unread reminder when this host
+   * has the table, the known-sessions fallback when it does not — with the dedupe ledger behind
+   * it, one workspace to a ledger. The ledger's key is the frame's own canonical root, so two
+   * spellings of one workspace keep one memory. */
+  const statusSource = props.sessionStatus
+  const statusSnapshot = React.useSyncExternalStore(
+    statusSource?.subscribe ?? subscribeNone,
+    statusSource?.getSnapshot ?? ((): SessionStatusSnapshot => NO_STATUS),
+    statusSource?.getSnapshot ?? ((): SessionStatusSnapshot => NO_STATUS),
+  )
+  const celebrationGate = React.useMemo(() => createCelebrationGate(pageSpace), [pageSpace])
+  /* The page's own beat of "this completion was read": filing the memory is a write to the
+   * browser store, which no reading here subscribes to, so the judgment re-asks only when this
+   * counter moves. Without it a landed 知道了 would file the ledger and leave the band standing. */
+  const [celebrationRead, setCelebrationRead] = React.useState(0)
+  const celebration = React.useMemo(() => {
+    if (lastDone === null) return null
+    const facts = factsOfLastDone(lastDone)
+    const verdict = celebrationGate.judge({
+      facts,
+      ...(statusSource !== undefined ? { status: statusSnapshot } : {}),
+      knownSessions: knownSessions ?? NO_SESSIONS,
+      baselineAt: celebrationGate.baselineAt,
+    })
+    return verdict.celebrate ? { ...verdict, cycleId: lastDone.cycleId } : null
+  }, [celebrationGate, lastDone, statusSource, statusSnapshot, knownSessions, celebrationRead])
+  /* The two moves, and they are one verb: this completion is read. `知道了` files it — and clears
+   * the host's unread dot beside it, when the host both can and is ready; `查看结果` files it and
+   * opens the finished line's result, on this machine's session when it is still here, on the
+   * record's node page (the line's own map) when it is not. */
+  const acknowledgeFinish = React.useCallback((open: boolean): void => {
+    if (celebration === null) return
+    celebrationGate.mark(celebration.key)
+    setCelebrationRead((beat) => beat + 1)
+    if (statusSource?.mark !== undefined && statusSnapshot.readingReady) statusSource.mark(celebration.sessionId, false)
+    if (!open) return
+    const known = knownSessions ?? NO_SESSIONS
+    if (openSession !== undefined && known.has(celebration.sessionId)) openSession(celebration.sessionId)
+    else openTopology(celebration.cycleId)
+  }, [celebration, celebrationGate, statusSource, statusSnapshot, knownSessions, openSession, openTopology])
+
   const configNodes = React.useMemo(
     () => (project === null ? [] : project.nodes.map((node) => ({ id: node.id, ...(node.title !== undefined ? { title: node.title } : {}), owners: ownersOf(node) }))),
     [project],
@@ -506,6 +606,31 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
           : reading !== null && everySourceIs(reading, 'unusable')
             ? t('panel.unreadable')
             : null
+
+  /* The 当前页's cockpit: which of the frameless idle stages fronts the pane, judged once from the
+   * record's own facts. A line being worked or standing at a person's gate fronts the windows
+   * instead — the cockpit is the idle page's stage, never a second drawing over a live one. */
+  const cockpitKind = React.useMemo(
+    () => cockpitKindOf({ noRecord, inFlight, readyCount: ready.length, runnable, finished: lastDone !== null }),
+    [noRecord, inFlight, ready.length, runnable, lastDone],
+  )
+  /* Which ready line the ready stage fronts: the record's first, then the one the reader moved up
+   * with the drawer's switch — held on this screen, let go when the workspace changes or when the
+   * line it names is no longer waiting. */
+  const [featured, setFeatured] = React.useState<string | null>(null)
+  React.useEffect(() => {
+    setFeatured(null)
+  }, [pageSpace])
+  const featuredId = React.useMemo(() => {
+    if (cockpitKind !== 'ready') return null
+    const first = ready[0]
+    if (first === undefined) return null
+    return featured !== null && ready.some((one) => one.id === featured) ? featured : first.id
+  }, [cockpitKind, ready, featured])
+  const featuredPlan = React.useMemo(
+    () => (featuredId === null ? undefined : ready.find((one) => one.id === featuredId)),
+    [ready, featuredId],
+  )
 
   /* The legacy-directory state is a fourth nothing-to-draw case, but it says more than one
    * sentence: the workspace still holds only the previous record directory, so the content area
@@ -639,18 +764,84 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
         {/* The frame fills the footprint in every view — each pane scrolls what does not fit inside
             itself — and every pane inside it is a direct child, so its own `flex` does the sharing. */}
         <div className="superworker-frame is-fill" id="frame">
-          {/* The overview's pane draws the session's windows over one stage: the reading above
-              carries the windows and their rows, this cell only stands the pane under its tab. No
-              window to draw is an empty stage with its own sentence, never a stand-in window: the
-              law is "draw nothing that is not there". The standing corner hangs on the pane's own
-              edge in every state — doors first, then the stage's sentence. */}
+          {/* The overview's pane draws one stage over the record: while a line is being worked or
+              stands at a person's gate, the session's windows (`overview === null` guards the very
+              first beat); while the record idles, the cockpit's frameless stage — the ready state,
+              the turned-over one, or, for the corners neither claims, the older empty sentence.
+              The standing drawer hangs on the pane's right edge beside all of them, and stands down
+              only while the celebration owns the stage. */}
           <PaneFrame id="overview" active={effectiveTab === 'overview'} noNodes={false} fill className="superworker-ohost superworker-corner-host">
-            {overview === null
+            {cockpitKind !== null ? (
+              cockpitKind === 'ready' ? (
+                <OverviewIdleStage
+                  kind="ready"
+                  skin={stored.mapStyle}
+                  title={t('overview.idle.ready.title', { title: featuredPlan === undefined ? '' : featuredPlan.title ?? featuredPlan.id })}
+                  detail={featuredPlan === undefined ? undefined : readyPlanSaid(t, featuredPlan)}
+                  primary={{
+                    label: t('overview.idle.ready.cta'),
+                    glyph: 'start',
+                    busy: launching !== null || consulting,
+                    onPress: () => { if (featuredId !== null) launchCycle(featuredId) },
+                  }}
+                  aside={ready.length > 1 ? (
+                    <button
+                      type="button"
+                      className="superworker-btn superworker-oidle-switch"
+                      onClick={() => setSwitchBeat((beat) => beat + 1)}
+                    >
+                      {t('overview.idle.switch')}
+                    </button>
+                  ) : undefined}
+                  foot={lastDoneFoot}
+                />
+              ) : (
+                <OverviewIdleStage
+                  kind="done"
+                  skin={stored.mapStyle}
+                  title={t('overview.idle.done.title')}
+                  detail={t('overview.idle.done.body')}
+                  primary={{ label: t('overview.idle.done.cta'), glyph: 'init', busy: consulting, onPress: consultRoute }}
+                  foot={lastDoneFoot}
+                />
+              )
+            ) : overview === null
               ? null
               : emptySaid === null
-                ? <OverviewPane key={pageSpace} reading={overview} now={now} go={windowGo} pick={setPickedLeg} mode={overviewMode} onMode={pickOverviewMode} />
+                ? <OverviewPane
+                    key={pageSpace}
+                    reading={overview}
+                    now={now}
+                    go={windowGo}
+                    pick={setPickedLeg}
+                    mode={overviewMode}
+                    onMode={pickOverviewMode}
+                    mapStyle={stored.mapStyle}
+                    onRetry={retry === null ? undefined : pressRetry}
+                    retryLabel={t('overview.retry')}
+                  />
                 : <OverviewEmptyStage said={emptySaid} />}
-            <OverviewLaunch runnable={runnable} busy={consulting} onRoute={consultRoute} onConduct={consultConduct} />
+            <OverviewLaunch
+              ready={ready}
+              featured={featuredId}
+              hidden={celebration !== null}
+              busy={consulting || launching !== null}
+              onFeature={setFeatured}
+              onLaunch={launchCycle}
+              onRoute={consultRoute}
+              switchBeat={switchBeat}
+            />
+            {celebration === null || lastDone === null ? null : (
+              <OverviewFinish
+                plain={stored.mapStyle === 'plain'}
+                title={finishWords(t, lastDone, finishedNodes).title}
+                detail={finishWords(t, lastDone, finishedNodes).detail}
+                ackLabel={t('overview.finish.ack')}
+                viewLabel={t('overview.finish.view')}
+                onAcknowledge={() => acknowledgeFinish(false)}
+                onView={() => acknowledgeFinish(true)}
+              />
+            )}
           </PaneFrame>
 
           <BoardPane
@@ -734,17 +925,26 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
           </div>
         </div>
       ) : (
-        <div className="superworker-none">
-          <p>{nothing}</p>
-          {noRecord ? (
-            <React.Fragment>
-              <button type="button" className="superworker-btn" disabled={consulting} onClick={consultRoute}>
-                {t('panel.no-record.start')}
-              </button>
-              <OverviewLaunch runnable={false} busy={consulting} onRoute={consultRoute} onConduct={consultConduct} />
-            </React.Fragment>
-          ) : null}
-        </div>
+        noRecord ? (
+          /* The uninitialized workspace's own stage: the cockpit's welcome. One move — the
+           * initialization session, whose skill runs `init` itself — and the one sentence saying
+           * where the record will live. The drawer and the corner have no business here: nothing
+           * waits to be launched, and a door that cannot open says nothing at all. */
+          <div className="superworker-none">
+            <OverviewIdleStage
+              kind="uninit"
+              skin={stored.mapStyle}
+              title={t('overview.idle.welcome.title')}
+              detail={t('overview.idle.welcome.body')}
+              primary={{ label: t('overview.idle.welcome.cta'), glyph: 'init', busy: consulting, onPress: consultInit }}
+              foot={<p className="superworker-oidle-hint">{t('overview.idle.welcome.hint')}</p>}
+            />
+          </div>
+        ) : (
+          <div className="superworker-none">
+            <p>{nothing}</p>
+          </div>
+        )
       )}
 
       {note === null ? null : (

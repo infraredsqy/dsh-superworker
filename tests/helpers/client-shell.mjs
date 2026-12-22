@@ -19,7 +19,7 @@
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { JSDOM } from 'jsdom'
+import { JSDOM, VirtualConsole } from 'jsdom'
 import assert from 'node:assert/strict'
 import { fakeSettingsForm, fakeSlotRoster } from './dsh-standins.mjs'
 import { fakeWorkspaceFiles } from './workspace-files-port.mjs'
@@ -74,9 +74,16 @@ const clientOf = (loaded, React) => loaded.factory((name) => {
  * machine had — a `--test-isolation=none` file cannot leak its page into the files after it.
  */
 function bootPage({ sessionStorage = true } = {}) {
+  /* The page's own virtual console: everything the page itself prints still reaches the console —
+   * and through it, the boot's every-error-is-a-failure reading — while jsdom's own environment
+   * gaps ("Not implemented: X") are held out. Those are the sandbox's shape, not the panel's
+   * words: a canvas the page cannot paint is a drawing the panel skips, not a console error. */
+  const virtualConsole = new VirtualConsole()
+  virtualConsole.sendTo(console, { omitJSDOMErrors: true })
   const dom = new JSDOM('<!doctype html><html><head></head><body><div id="app"></div></body></html>', {
     url: 'http://127.0.0.1/',
     pretendToBeVisual: true,
+    virtualConsole,
   })
   const globals = [
     ['window', dom.window],
@@ -229,8 +236,8 @@ export async function withStandalonePage(run) {
  * forwarded the way the real seat forwards them. `settingsForm` replaces the stand-in settings
  * document the boot attaches (a case that needs the write round trip held open passes one built with
  * `deferred`); it comes back as `form`, so the case can answer what stands queued. `onConsult`
- * answers the host's standing-corner doors for a case that presses one: it is handed
- * `{ door, sessionId, workspaceRoot }` (`door` is `route` or `conduct`) and may answer with a
+ * answers the host's consult doors for a case that presses one: it is handed
+ * `{ door, sessionId, workspaceRoot }` (`door` is `route`, `conduct` or `init`) and may answer with a
  * promise (a case holding the call open to judge a door mid-flight); every call is recorded on
  * `consulted`, so a case can read which door the press opened and which workspace it named.
  * `openSession` is DSH's navigation gateway, the same hand the seat passes
@@ -239,6 +246,9 @@ export async function withStandalonePage(run) {
  * re-renders the mounted panel with the same props, so a case that holds a mutable snapshot can move
  * it and redraw. `openView` opens one view by whichever road it stands on — a tab in the row or an
  * item under the menu — so a case that wants a pane need not also assert where the reader left it.
+ * `localStorageSeed` seeds entries into the page's `window.localStorage` before the first render,
+ * the way a returning reader's browser already holds them — the celebration ledger is the reader a
+ * case needs to have come back.
  * `withPrefs: false` mounts the way a seat with no settings service does — the panel is handed no
  * prefs source at all (`props.prefs === undefined`), which is the one host the panel cannot ask a
  * document anything of.
@@ -253,12 +263,12 @@ export async function withStandalonePage(run) {
  * draws first and `deliverConfigForms()` puts the service in place and fires the injections it
  * completed. That is the shape a settings document that arrives a beat after the first screen has.
  */
-export async function mountBuiltPanel({ record, workspaceRoot = 'C:\\workspace-for-the-render-check', sessionId = 'render-check-session', useSessions, sessionsService, workspaces, settingsForm, onConsult, openSession, agents, weightsFolder, guideSeen = true, withPrefs = true, withConfigForms = true, lateConfigForms = false, sessionStorage = true, sessionStorageSeed }) {
+export async function mountBuiltPanel({ record, workspaceRoot = 'C:\\workspace-for-the-render-check', sessionId = 'render-check-session', useSessions, sessionsService, workspaces, settingsForm, onConsult, openSession, agents, weightsFolder, guideSeen = true, withPrefs = true, withConfigForms = true, lateConfigForms = false, sessionStorage = true, sessionStorageSeed, localStorageSeed }) {
   const page = { ...bootPage({ sessionStorage }), actEnvironment: Object.getOwnPropertyDescriptor(globalThis, 'IS_REACT_ACT_ENVIRONMENT') }
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   const realError = console.error
   try {
-    return await bootMountedPanel(page, { record, workspaceRoot, sessionId, useSessions, sessionsService, workspaces, settingsForm, onConsult, openSession, agents, weightsFolder, guideSeen, withPrefs, withConfigForms, lateConfigForms, sessionStorageSeed })
+    return await bootMountedPanel(page, { record, workspaceRoot, sessionId, useSessions, sessionsService, workspaces, settingsForm, onConsult, openSession, agents, weightsFolder, guideSeen, withPrefs, withConfigForms, lateConfigForms, sessionStorageSeed, localStorageSeed })
   } catch (error) {
     /* The boot died before any case held the mount: put everything the boot wrote back before the
      * refusal travels — the same taking-down the mount's own `unmount` performs. */
@@ -271,10 +281,13 @@ export async function mountBuiltPanel({ record, workspaceRoot = 'C:\\workspace-f
 
 /** The boot itself, over the page the wrapper laid down: the globals it may still write are the
  * console capture (restored by `unmount`), and the page's own bindings ride `page.restore()`. */
-async function bootMountedPanel(page, { record, workspaceRoot = 'C:\\workspace-for-the-render-check', sessionId = 'render-check-session', useSessions, sessionsService, workspaces, settingsForm, onConsult, openSession, agents, weightsFolder, guideSeen = true, withPrefs = true, withConfigForms = true, lateConfigForms = false, sessionStorage = true, sessionStorageSeed }) {
+async function bootMountedPanel(page, { record, workspaceRoot = 'C:\\workspace-for-the-render-check', sessionId = 'render-check-session', useSessions, sessionsService, workspaces, settingsForm, onConsult, openSession, agents, weightsFolder, guideSeen = true, withPrefs = true, withConfigForms = true, lateConfigForms = false, sessionStorage = true, sessionStorageSeed, localStorageSeed }) {
   const { window } = page
   if (sessionStorage && sessionStorageSeed !== undefined) {
     for (const [key, value] of Object.entries(sessionStorageSeed)) window.sessionStorage.setItem(key, value)
+  }
+  if (localStorageSeed !== undefined) {
+    for (const [key, value] of Object.entries(localStorageSeed)) window.localStorage.setItem(key, value)
   }
 
   /* Every `console.error` is a failure: this is the one reading a smoke case can take without
@@ -314,6 +327,11 @@ async function bootMountedPanel(page, { record, workspaceRoot = 'C:\\workspace-f
   const asked = []
   /* Every standing-corner press a case made, with the door it named and the answer that case chose to give it. */
   const consulted = []
+  /* Every line advance and every cell retry a case made: the two writes the 当前页's own stage and
+   * drawer hand out. An advance's entry is `{ cycle, sessionId, workspaceRoot }`, a retry's adds
+   * the `node`; the answers are this boot's own. */
+  const advanced = []
+  const retried = []
   const wrapped = (run) => async (...values) => {
     try {
       return { ok: true, value: await run(...values) }
@@ -362,6 +380,18 @@ async function bootMountedPanel(page, { record, workspaceRoot = 'C:\\workspace-f
     consultConduct: wrapped((sessionId, workspaceRoot) => {
       consulted.push({ door: 'conduct', sessionId, workspaceRoot })
       return onConsult === undefined ? { ok: true, session: 'consult-check-session' } : onConsult({ door: 'conduct', sessionId, workspaceRoot })
+    }),
+    consultInit: wrapped((sessionId, workspaceRoot) => {
+      consulted.push({ door: 'init', sessionId, workspaceRoot })
+      return onConsult === undefined ? { ok: true, session: 'consult-check-session' } : onConsult({ door: 'init', sessionId, workspaceRoot })
+    }),
+    advanceCycle: wrapped((sessionId, workspaceRoot, cycle) => {
+      advanced.push({ cycle, sessionId, workspaceRoot })
+      return { ok: true, session: `advance-${cycle}-session` }
+    }),
+    retryNode: wrapped((sessionId, workspaceRoot, cycle, node) => {
+      retried.push({ cycle, node, sessionId, workspaceRoot })
+      return { ok: true, session: `retry-${node}-session` }
     }),
   }
 
@@ -482,6 +512,8 @@ async function bootMountedPanel(page, { record, workspaceRoot = 'C:\\workspace-f
     form,
     asked,
     consulted,
+    advanced,
+    retried,
     consoleErrors,
     /* The panel's own port object — a case that holds one write open to judge a control mid-flight
      * replaces a member on this object (the panel looks its members up at call time). */

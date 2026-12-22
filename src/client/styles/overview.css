@@ -1293,3 +1293,555 @@
     animation: none;
   }
 }
+
+/* ---- The frameless cockpit --------------------------------------------------
+ * The idle 当前页: the welcome (no record), the ready stage (a line waiting to be launched), and
+ * the turned-over stage (the work all delivered). One grammar for the three — the mark, the title,
+ * the one human sentence, the one primary move, the quiet foot — centred on the pane, with no
+ * frame around it: the stage itself is the page here. The mark follows the panel's map-style
+ * preference like every other surface: the flow skin draws the stacked tile with its circuit
+ * wings, plain draws a bare line glyph, and neither look states a box the drawing did not measure. */
+.superworker-page .superworker-oidle {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 32px 24px;
+  text-align: center;
+}
+.superworker-page .superworker-oidle-title {
+  margin: 0;
+  max-width: 570px;
+  font: var(--dsw-font-l-20);
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+}
+.superworker-page .superworker-oidle-desc {
+  margin: 0;
+  max-width: 500px;
+  font: var(--dsw-font-s-14);
+  line-height: 1.9;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+.superworker-page .superworker-oidle-desc b {
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.superworker-page .superworker-oidle-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+/* The primary move is the panel's own primary button, stood up to the stage's weight: the same
+   plate, the theme's ink on it, one size larger than a row's action. */
+.superworker-page .superworker-oidle-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 20px;
+  border-radius: var(--dsw-radius-sm);
+  font: var(--dsw-font-s-strong-14);
+}
+.superworker-page .superworker-oidle-foot {
+  display: flex;
+  align-items: center;
+  margin-top: 8px;
+}
+.superworker-page .superworker-oidle-hint {
+  margin: 0;
+  font: var(--dsw-font-xs-13);
+  color: var(--dsw-alias-label-tertiary);
+}
+/* The quiet jump back to what finished last: a reading row, not a control plate — the hover only
+   lifts the ink, and the name it carries is the record's own word, ellipsized, never wrapped. */
+.superworker-page .superworker-oidle-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 6px;
+  background: none;
+  border: 0;
+  font: var(--dsw-font-xs-13);
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+.superworker-page .superworker-oidle-back-label {
+  flex: none;
+}
+.superworker-page .superworker-oidle-back strong {
+  min-width: 0;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+  color: var(--dsw-alias-label-secondary);
+}
+.superworker-page .superworker-oidle-back svg:last-child {
+  flex: none;
+}
+.superworker-page .superworker-oidle-back:hover {
+  color: var(--dsw-alias-label-primary);
+}
+.superworker-page .superworker-oidle-back:hover strong {
+  color: var(--dsw-alias-label-primary);
+}
+
+/* The flow skin's mark, drawn in the state's own hue: the ready line runs blue, the finished line
+   delivered green, and the uninitialized one stays the quiet structure ink. The wings are the
+   traces at a third strength; the tiles are the panel's layers mixed toward that hue, lightest
+   underneath. The gate rhombus on a ready line's right wing is the gate's own ink — the one place
+   the mark says a person will be asked. */
+.superworker-page .superworker-oidle-art {
+  width: min(100%, 320px);
+  overflow: visible;
+  color: var(--superworker-state-run);
+}
+.superworker-page .superworker-oidle.is-done .superworker-oidle-art {
+  color: var(--superworker-state-done);
+}
+.superworker-page .superworker-oidle.is-uninit .superworker-oidle-art {
+  color: var(--dsw-alias-label-tertiary);
+}
+.superworker-page .superworker-oidle-art .superworker-oidle-wing path {
+  stroke: currentColor;
+  stroke-width: 1.2;
+  opacity: 0.45;
+}
+.superworker-page .superworker-oidle-art .superworker-oidle-wing rect {
+  fill: currentColor;
+  opacity: 0.45;
+}
+.superworker-page .superworker-oidle-wing .superworker-oidle-gate path {
+  stroke: var(--superworker-state-gate);
+  fill: color-mix(in srgb, var(--superworker-state-gate) 12%, transparent);
+  opacity: 1;
+}
+.superworker-page .superworker-oidle-wing .superworker-oidle-gate circle {
+  fill: var(--superworker-state-gate);
+}
+.superworker-page .superworker-oidle-art .superworker-oidle-tile {
+  stroke-width: 1;
+}
+.superworker-page .superworker-oidle-tile.is-under {
+  fill: var(--dsw-alias-bg-layer-1);
+  stroke: currentColor;
+  stroke-opacity: 0.3;
+}
+.superworker-page .superworker-oidle-tile.is-mid {
+  fill: color-mix(in srgb, currentColor 7%, var(--dsw-alias-bg-layer-1));
+  stroke: currentColor;
+  stroke-opacity: 0.55;
+}
+.superworker-page .superworker-oidle-tile.is-top {
+  fill: color-mix(in srgb, currentColor 14%, var(--dsw-alias-bg-layer-1));
+  stroke: currentColor;
+}
+.superworker-page .superworker-oidle-stamp {
+  stroke: currentColor;
+  fill: none;
+}
+.superworker-page .superworker-oidle.is-ready .superworker-oidle-stamp path {
+  fill: currentColor;
+  stroke: none;
+}
+
+/* The plain skin keeps its own bargain: no art at all, one bare glyph instead, in the same state
+   inks. The glyph is a drawing, not a plate, so it takes no ground of its own. */
+.superworker-page .superworker-oidle.is-plain .superworker-oidle-art {
+  display: none;
+}
+.superworker-page .superworker-oidle:not(.is-plain) .superworker-oidle-mark {
+  display: none;
+}
+.superworker-page .superworker-oidle-mark {
+  color: var(--dsw-alias-label-tertiary);
+}
+.superworker-page .superworker-oidle.is-ready .superworker-oidle-mark {
+  color: var(--superworker-state-run);
+}
+.superworker-page .superworker-oidle.is-done .superworker-oidle-mark {
+  color: var(--superworker-state-done);
+}
+
+/* ---- The standing drawer ----------------------------------------------------
+ * The 当前页's own edge control: every ready line the stage is not fronting, each with its
+   explicit start press, and the graph door at the foot. Resident, on the right edge, centred —
+   the soft elevation material, like every floating control here — and the list scrolls inside
+   itself under a height cap, so a plan with many lines neither truncates them nor moves the page. */
+.superworker-page .superworker-odrawer {
+  position: absolute;
+  right: var(--superworker-corner);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 232px;
+  max-height: 80%;
+  padding: 6px;
+  background: var(--dsw-alias-bg-layer-2);
+  border-radius: var(--dsw-radius-md);
+  box-shadow: var(--dsw-elevation-soft);
+}
+.superworker-page .superworker-odrawer-list {
+  flex: 0 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+}
+.superworker-page .superworker-odrawer-list[data-empty] {
+  display: none;
+}
+.superworker-page .superworker-odrawer-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px;
+  border-radius: var(--dsw-radius-sm);
+}
+.superworker-page .superworker-odrawer-row:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.superworker-page .superworker-odrawer-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 0;
+  background: none;
+  border: 0;
+  text-align: left;
+  font: var(--dsw-font-xs-13);
+  color: var(--dsw-alias-label-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.superworker-page .superworker-odrawer-name.is-pick {
+  cursor: pointer;
+}
+.superworker-page .superworker-odrawer-name.is-pick:hover {
+  color: var(--superworker-state-business);
+}
+/* The start press is the panel's one filled action at its smallest: the same plate and word ink
+   the primary button wears, so "this runs it now" reads the same at every size. */
+.superworker-page .superworker-odrawer-go {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--superworker-state-business);
+  color: var(--superworker-state-business-ink);
+  font: var(--dsw-font-xxs-strong-12);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.superworker-page .superworker-odrawer-go:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--superworker-state-business) 88%, var(--dsw-alias-label-primary));
+}
+.superworker-page .superworker-odrawer-go:disabled {
+  background: var(--dsw-alias-interactive-bg-active);
+  color: var(--dsw-alias-label-dimmed);
+  cursor: default;
+}
+.superworker-page .superworker-odrawer-route {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  background: none;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxxs-11);
+  font-family: var(--ds-font-family-code);
+  cursor: pointer;
+}
+.superworker-page .superworker-odrawer-route:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+.superworker-page .superworker-odrawer-route:disabled {
+  color: var(--dsw-alias-label-dimmed);
+  cursor: default;
+}
+
+/* ---- The completion celebration ---------------------------------------------
+ * The "just finished and unseen" overlay: a full-width band in the flow skin — emblem, circuit
+   wings, the one finite burst — or a small dialog in plain. It lays over the pane like every
+   masked surface here, on the theme's own mask ink, the ground behind it softly blurred; its
+   entrance is the stage's own appearance (a scale about the band's centre), and its burst is
+   planned once with a deadline, so a celebration can never hang a loop over the page. */
+.superworker-page .superworker-ofinish {
+  --superworker-ofin-mint: var(--superworker-state-done);
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  align-items: center;
+  background: var(--dsw-alias-bg-mask-1);
+  isolation: isolate;
+  color: var(--dsw-alias-label-primary);
+}
+/* The ground behind the band softens — the theme's own backdrop material, the one blur this panel
+   is allowed to spend. Plain skips it: its dialog already carries the page's own ground. */
+.superworker-page .superworker-ofinish:not(.is-plain) {
+  backdrop-filter: var(--dsw-menu-backdrop-filter);
+}
+.superworker-page .superworker-ofin-band {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  padding: 30px 18px 34px;
+  text-align: center;
+  background:
+    radial-gradient(ellipse 38% 130% at 50% 0, color-mix(in srgb, var(--superworker-ofin-mint) 16%, transparent), transparent),
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--superworker-ofin-mint) 14%, var(--dsw-alias-bg-layer-1)),
+      var(--dsw-alias-bg-layer-1) 30%,
+      var(--dsw-alias-bg-layer-2) 50%,
+      var(--dsw-alias-bg-layer-1) 70%,
+      color-mix(in srgb, var(--superworker-ofin-mint) 14%, var(--dsw-alias-bg-layer-1))
+    );
+  box-shadow: var(--dsw-elevation-prominent);
+  animation: superworker-opane-appear 0.24s cubic-bezier(0.22, 0.61, 0.36, 1) backwards;
+  transform-origin: center center;
+}
+/* The two edge hairlines: the band's own light, brightest at the middle. */
+.superworker-page .superworker-ofin-band::before,
+.superworker-page .superworker-ofin-band::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--superworker-ofin-mint) 30%, transparent),
+    var(--superworker-ofin-mint) 28%,
+    color-mix(in srgb, var(--superworker-ofin-mint) 40%, var(--dsw-alias-label-primary)) 50%,
+    var(--superworker-ofin-mint) 72%,
+    color-mix(in srgb, var(--superworker-ofin-mint) 30%, transparent)
+  );
+}
+.superworker-page .superworker-ofin-band::after {
+  top: auto;
+  bottom: 0;
+}
+.superworker-page .superworker-ofin-grid {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--superworker-ofin-mint) 26%, transparent) 0.8px, transparent 1px);
+  background-size: 9px 9px;
+  mask-image: linear-gradient(90deg, black, transparent 38% 62%, black);
+}
+.superworker-page .superworker-ofin-circuit {
+  position: absolute;
+  top: calc(50% - 100px);
+  left: 0;
+  width: calc(50% - 200px);
+  height: 200px;
+  pointer-events: none;
+}
+.superworker-page .superworker-ofin-circuit.is-right {
+  left: auto;
+  right: 0;
+  transform: scaleX(-1);
+}
+.superworker-page .superworker-ofin-trace-base {
+  stroke: color-mix(in srgb, var(--superworker-ofin-mint) 55%, transparent);
+  stroke-width: 1;
+}
+.superworker-page .superworker-ofin-trace {
+  stroke: color-mix(in srgb, var(--superworker-ofin-mint) 40%, var(--dsw-alias-label-primary));
+  stroke-width: 1;
+  stroke-dasharray: 0.14 1.2;
+  stroke-dashoffset: 1;
+  animation: superworker-ofin-pulse 1.16s 0.34s ease-out both;
+}
+.superworker-page .superworker-ofin-spark {
+  fill: color-mix(in srgb, var(--superworker-ofin-mint) 60%, transparent);
+}
+@keyframes superworker-ofin-pulse {
+  from {
+    stroke-dashoffset: -1;
+    opacity: 0;
+  }
+  20%,
+  69% {
+    opacity: 0.95;
+  }
+  to {
+    stroke-dashoffset: 0.14;
+    opacity: 0;
+  }
+}
+.superworker-page .superworker-ofin-emblem {
+  width: 108px;
+  height: 58px;
+  display: block;
+  color: var(--superworker-ofin-mint);
+  filter: drop-shadow(0 0 11px color-mix(in srgb, var(--superworker-ofin-mint) 30%, transparent));
+}
+.superworker-page .superworker-ofin-emblem-edge {
+  stroke: currentColor;
+  stroke-opacity: 0.55;
+}
+.superworker-page .superworker-ofin-emblem-face {
+  fill: currentColor;
+}
+.superworker-page .superworker-ofin-emblem-tick {
+  stroke: var(--dsw-alias-bg-layer-2);
+  fill: none;
+  stroke-dasharray: 1;
+}
+.superworker-page .superworker-ofin-emblem-spark {
+  fill: color-mix(in srgb, var(--superworker-ofin-mint) 70%, var(--dsw-alias-label-primary));
+}
+/* The burst's tint probe: a real property's used value, so the canvas reads one colour the theme
+   has already resolved instead of a var() chain it cannot substitute itself. */
+.superworker-page .superworker-ofin-tint {
+  position: absolute;
+  width: 0;
+  height: 0;
+  color: var(--superworker-ofin-mint);
+}
+.superworker-page .superworker-ofin-copy {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  max-width: 100%;
+  min-width: 0;
+}
+.superworker-page .superworker-ofin-title {
+  margin: 13px 0 0;
+  font: var(--dsw-font-l-20);
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+}
+/* The band's own voice: the headline and the way into the result wear the celebration's hue — the
+   delivered ink, mixed toward the reading ink for the words, and as the one filled plate for the
+   move — the same reading the design's band gives them. */
+.superworker-page .superworker-ofinish:not(.is-plain) .superworker-ofin-title {
+  color: color-mix(in srgb, var(--superworker-ofin-mint) 42%, var(--dsw-alias-label-primary));
+}
+.superworker-page .superworker-ofin-view {
+  background: color-mix(in srgb, var(--superworker-ofin-mint) 70%, var(--dsw-alias-label-primary));
+  border: 1px solid color-mix(in srgb, var(--superworker-ofin-mint) 45%, var(--dsw-alias-bg-layer-1));
+  color: var(--dsw-alias-bg-layer-2);
+}
+.superworker-page .superworker-ofin-view:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--superworker-ofin-mint) 58%, var(--dsw-alias-label-primary));
+  color: var(--dsw-alias-bg-layer-2);
+}
+.superworker-page .superworker-ofin-desc {
+  margin: 11px 0 0;
+  max-width: 520px;
+  font: var(--dsw-font-s-14);
+  line-height: 1.65;
+  color: var(--dsw-alias-label-secondary);
+}
+.superworker-page .superworker-ofin-acts {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 22px;
+}
+.superworker-page .superworker-ofin-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+/* Plain keeps its own bargain again: a small dialog, left-read, no decoration anywhere — the mark,
+   the words, and the two moves. */
+.superworker-page .superworker-ofinish.is-plain {
+  justify-items: center;
+  padding: 16px;
+  /* The plain dialog owns the page outright: the stage's ground behind it, nothing dimmed through
+     — the design's plain overlay reads as a small sheet on the page, not as a veil over it. */
+  background: var(--dsw-alias-bg-base);
+}
+.superworker-page .superworker-ofinish.is-plain .superworker-ofin-band {
+  width: min(100%, 420px);
+  justify-items: stretch;
+  padding: 24px;
+  text-align: left;
+  background: var(--dsw-alias-bg-layer-2);
+  border-radius: var(--dsw-radius-lg);
+  box-shadow: var(--dsw-elevation-prominent);
+}
+.superworker-page .superworker-ofinish.is-plain .superworker-ofin-band::before,
+.superworker-page .superworker-ofinish.is-plain .superworker-ofin-band::after,
+.superworker-page .superworker-ofinish.is-plain .superworker-ofin-grid,
+.superworker-page .superworker-ofinish.is-plain .superworker-ofin-circuit,
+.superworker-page .superworker-ofinish.is-plain .superworker-ofin-canvas {
+  display: none;
+}
+.superworker-page .superworker-ofinish.is-plain .superworker-ofin-copy {
+  grid-template-columns: 26px minmax(0, 1fr);
+  gap: 10px;
+  justify-items: start;
+}
+.superworker-page .superworker-ofinish.is-plain .superworker-ofin-mark {
+  color: var(--superworker-ofin-mint);
+}
+.superworker-page .superworker-ofinish.is-plain .superworker-ofin-title {
+  grid-column: 2;
+  align-self: center;
+  margin: 0;
+  font: var(--dsw-font-base-16);
+  color: var(--dsw-alias-label-primary);
+}
+.superworker-page .superworker-ofinish.is-plain .superworker-ofin-view {
+  background: var(--dsw-alias-label-primary);
+  border: 0;
+  color: var(--dsw-alias-bg-layer-2);
+}
+.superworker-page .superworker-ofinish.is-plain .superworker-ofin-view:hover:not(:disabled) {
+  background: var(--dsw-alias-label-primary);
+  color: var(--dsw-alias-bg-layer-2);
+}
+.superworker-page .superworker-ofinish.is-plain .superworker-ofin-desc {
+  grid-column: 2;
+  margin: 0;
+}
+.superworker-page .superworker-ofinish.is-plain .superworker-ofin-acts {
+  grid-column: 1 / -1;
+  justify-self: end;
+  gap: 9px;
+  margin-top: 14px;
+}
+/* Reduced motion: the still band is the whole celebration — the trace pulse ends on its first
+   frame's absence (the global rule spends the time, and a decoration whose end state is invisible
+   is not drawn at all), and the canvas is never started under it. */
+@media (prefers-reduced-motion: reduce) {
+  .superworker-page .superworker-ofin-trace,
+  .superworker-page .superworker-ofin-band {
+    animation: none;
+  }
+  .superworker-page .superworker-ofin-trace {
+    stroke-dashoffset: 0.14;
+    opacity: 0;
+  }
+}

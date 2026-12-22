@@ -228,10 +228,7 @@ function Entry(props: PanelArgs & { readonly useSessions?: unknown; readonly use
    * composition provides it, the context's service face beside or beneath it, `undefined` when
    * this host has neither — the celebration judgment's fallback door. */
   const sessionStatus = foldSessionStatus(sessionStatusSnapshotOf(props.useSessionStatus), props.sessionStatus)
-  /* The status source rides through to the panel as its own optional prop. The typed field lands
-   * on `PanelProps` with the integration wiring; until then this intersection is the one hand
-   * that carries it without widening the panel's own declared face. */
-  const panelProps: PanelProps & { readonly sessionStatus?: SessionStatusSource | undefined } = {
+  const panelProps: PanelProps = {
     port: props.port,
     sessionId,
     /* The seat's own word, when it gave one: a cell that stands in a conversation hands it over,

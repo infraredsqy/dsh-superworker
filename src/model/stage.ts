@@ -80,7 +80,7 @@ export interface LastDoneReading {
   /** The line's own id; what the record calls it. */
   readonly cycleId: string
   /** The line's own title, when the record wrote one. */
-  readonly cycleTitle?: string
+  readonly title?: string
   /** The cell its latest completed step walked; `null` when that step named no cell. */
   readonly lastNodeId: string | null
   /** That cell's own title, when the record wrote one. */

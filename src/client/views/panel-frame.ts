@@ -5,13 +5,23 @@
  * too, so the panel shell only takes the answers and draws them.
  */
 import * as React from 'react'
-import type { OverviewReading, OverviewSnapshot, ProjectReading, StageReading } from '../../model/index.ts'
+import type {
+  LastDoneReading,
+  OverviewReading,
+  OverviewSnapshot,
+  ProjectReading,
+  ReadyCycleReading,
+  StageReading,
+} from '../../model/index.ts'
 import {
+  dispatchCycleOf,
   owedSessions,
   readBirthplaces,
   readJudgement,
+  readLastDone,
   readOverview,
   readProject,
+  readReadyCycles,
   readRelayFaultsMap,
   readSessions,
   readStage,
@@ -65,6 +75,23 @@ export interface FrameChannel {
   readonly project: ProjectReading | null
   readonly overview: OverviewReading | null
   readonly stage: StageReading
+  /** Every line waiting to be launched, in record order (`readReadyCycles`). */
+  readonly ready: readonly ReadyCycleReading[]
+  /** The delivered line that finished last (`readLastDone`); `null` when none stands. */
+  readonly lastDone: LastDoneReading | null
+  /**
+    * How many distinct cells the finished line delivered, when the record names them; the count a
+    * completion says differs from `lastDone.completedCount` when a line reran a cell — the steps
+    * counted there would say one node twice.
+    */
+  readonly finishedNodes: number | null
+  /** Whether any line is being worked or stands at a person's gate: the cockpit stands down while it is. */
+  readonly inFlight: boolean
+  /**
+    * The broken main window's own cell — the line and node the floating retry names. `null` while
+    * no break stands on the main window, or the window works no cell this record can name.
+    */
+  readonly retry: Readonly<{ cycle: string; node: string }> | null
   readonly stranded: Record<string, string>
   readonly relayFaults: ReturnType<typeof readRelayFaultsMap>
   readonly nodeConfigs: ReadonlySet<string>
@@ -74,6 +101,43 @@ export interface FrameChannel {
   readonly now: number
   /** Re-arm the frame read after a write of this panel's own landed. */
   readonly refresh: () => void
+}
+
+/** The 当前页's three idle states, in the frame's own words; `null` is "no cockpit here". */
+export type CockpitKind = 'uninit' | 'ready' | 'done'
+
+/** What one cockpit judgment reads — all of it record facts the frame already holds. */
+export interface CockpitInput {
+  /** The workspace has no `.superworker/` record at all. */
+  readonly noRecord: boolean
+  /** Some line is being worked or stands at a person's gate: the windows are the subject, not the cockpit. */
+  readonly inFlight: boolean
+  /** How many lines wait to be launched (`readReadyCycles`). */
+  readonly readyCount: number
+  /** Whether the record still holds an undelivered cell (`StageReading.runnable`). */
+  readonly runnable: boolean
+  /** Whether a delivered line stands in the record (`readLastDone` answered) — the turned-over fact. */
+  readonly finished: boolean
+}
+
+/**
+ * Which idle state the 当前页 fronts, judged once from the record's own facts:
+ *
+ * - no record → the welcome stage, whatever else is true;
+ * - a line in flight or at a gate → no cockpit: the stage shows the line;
+ * - lines waiting to be launched → the ready stage, even while the finished sessions of the last
+ *   line are still drawable here (the cockpit is the upgrade over holding that last conversation);
+ * - nothing left to launch and no undelivered cell, with a delivered line in the record → the
+ *   turned-over stage;
+ * - anything else — a record whose leftovers are odd corners (a fresh record with no nodes, work
+ *   only this machine cannot see) → no cockpit; the older empty sentences still say those.
+ */
+export function cockpitKindOf(input: CockpitInput): CockpitKind | null {
+  if (input.noRecord) return 'uninit'
+  if (input.inFlight) return null
+  if (input.readyCount > 0) return 'ready'
+  if (!input.runnable && input.finished) return 'done'
+  return null
 }
 
 export function useFrameChannel(options: {
@@ -322,6 +386,47 @@ export function useFrameChannel(options: {
     [overview, sessionsRead, project, notes],
   )
 
+  /* The cockpit's facts, judged from the record like every other reading here: the lines waiting to
+   * be launched, the delivered line that finished last, and whether any line is being worked or
+   * stands at a person's gate. The judgment of *which stage the 当前页 fronts* is the view's
+   * (`overview-empty.tsx`); this layer only hands the record's own answers over. */
+  const ready = React.useMemo(
+    () => (project === null ? [] : readReadyCycles(project)),
+    [project],
+  )
+  const lastDone = React.useMemo(
+    () => (project === null ? null : readLastDone(project)),
+    [project],
+  )
+  const finishedNodes = React.useMemo((): number | null => {
+    if (lastDone === null || project === null) return null
+    const cycle = project.cycles.find((one) => one.id === lastDone.cycleId)
+    if (cycle === undefined) return null
+    const ids = new Set(
+      cycle.path
+        .filter((step) => step.result === 'completed' && step.node !== undefined)
+        .map((step) => step.node as string),
+    )
+    return ids.size > 0 ? ids.size : null
+  }, [project, lastDone])
+  const inFlight = React.useMemo(
+    () => project !== null && project.cycles.some((one) => one.state === 'running' || one.state === 'waiting'),
+    [project],
+  )
+  /* The floating retry's target: the broken main window's own cell. The window's session is turned
+   * round through the judgement packet — the one map of which cell each session works — and the
+   * line it belongs to is the cell's last owner, the same word a dispatch names. */
+  const retry = React.useMemo(() => {
+    const main = overview === null ? null : overview.main
+    if (main === null || main.alert !== true) return null
+    const node = judgement === undefined ? undefined : judgement.nodeOf[main.id]
+    if (node === undefined || project === null) return null
+    const reading = project.nodeById[node]
+    if (reading === undefined) return null
+    const cycle = dispatchCycleOf(reading)
+    return cycle === null ? null : { cycle, node }
+  }, [overview, judgement, project])
+
   /* The event windows the overview holds open: every window the reading names, every leg its rail
    * offers — a bar is measured by the rows the leg's window would hold, so that log has to be open
    * before the bar can be drawn to scale — plus the sessions that could still become one — the leg's
@@ -380,6 +485,6 @@ export function useFrameChannel(options: {
 
   return {
     load, reading, pageSpace, project, overview, stage, stranded, relayFaults, nodeConfigs,
-    notes, birthplaces, setPickedLeg, now, refresh,
+    ready, lastDone, finishedNodes, inFlight, retry, notes, birthplaces, setPickedLeg, now, refresh,
   }
 }

@@ -649,11 +649,50 @@ export const zh = {
   'overview.empty.no-session': '这个工作区没有已执行的节点。',
   'overview.empty.no-window': '当前没有可识别的运行中会话。',
   'overview.empty.no-window-running': '还有 {count} 个节点在运行，但在这个 DSH 里找不到它们的会话。',
-  /* The standing corner: two doors and their fold. The words name the two skills' own work — the
-   * graph's and the line's — and are heard only, never drawn: the doors answer with glyphs. */
-  'overview.launch.pin': '启动',
+  /* The frameless cockpit the 当前页 fronts while nothing is being worked. The welcome names the
+   * one initialization move and where the record will live; the ready stage says what launching
+   * the fronted line actually does (the plan sentence's pieces ride one sentence key, so the join
+   * and the full stop are this language's own); the turned-over stage says the work is done and
+   * offers the way into a new plan. Each stage keeps one quiet jump back to what finished last. */
+  'overview.idle.welcome.title': '欢迎使用超级工坊！',
+  'overview.idle.welcome.body': '初始化工坊后，即可规划节点并自动推进任务。',
+  'overview.idle.welcome.cta': '初始化工坊',
+  'overview.idle.welcome.hint': '将在当前目录生成 .superworker/',
+  'overview.idle.ready.title': '「{title}」已就绪！',
+  'overview.idle.ready.cta': '开始推进',
+  'overview.idle.plan.single': '共 1 个节点，启动后立即开始推进',
+  'overview.idle.plan.said': '{wave}，{total}，{gate}。',
+  'overview.idle.plan.wave': '首轮会同时开启 {count} 个任务',
+  'overview.idle.plan.solo': '将从第 1 个任务开始推进',
+  'overview.idle.plan.total': '共 {count} 个节点',
+  'overview.idle.plan.gates': '中途有 {count} 处需要你确认',
+  'overview.idle.plan.auto': '全程自动推进，完成后提醒你验收',
+  'overview.idle.switch': '切换规划',
+  'overview.idle.done.title': '所有节点都完工啦！',
+  'overview.idle.done.body': '随时使用超级工坊规划新目标，或开启新的任务。',
+  'overview.idle.done.cta': '开启新规划',
+  'overview.lastdone.label': '上次完成：',
+  'overview.lastdone.aria': '打开上次完成的会话',
+  /* The completion celebration: the headline and the warm sentence under it, and its two moves —
+   * 知道了 files the completion as read (and clears the host's unread dot when it can); 查看结果
+   * files it and opens the finished line's result, falling back to the node page when this machine
+   * no longer holds the session. */
+  'overview.finish.title': '「{title}」已完成！',
+  'overview.finish.body': '用 {elapsed} 顺利完成了 {count} 个节点，干得漂亮。',
+  'overview.finish.body.no-elapsed': '顺利完成了 {count} 个节点，干得漂亮。',
+  'overview.finish.body.only-elapsed': '用时 {elapsed}，干得漂亮。',
+  'overview.finish.body.bare': '顺利完成，干得漂亮。',
+  'overview.finish.ack': '知道了',
+  'overview.finish.view': '查看结果',
+  /* The standing drawer on the 当前页's right edge: every line waiting to be launched but not
+   * fronted by the stage, each with its explicit start press, and the graph door at the foot. */
+  'overview.launch.drawer': '待启动的规划',
+  'overview.launch.start': '启动',
+  'overview.launch.pick': '将这条规划设为主推',
   'overview.launch.route': '开一个改图会话',
-  'overview.launch.conduct': '开一个推线会话',
+  /* The one word the floating retry says, beside the glyph: the pane's own comment defers the word
+   * to the caller, and the caller is this panel. */
+  'overview.retry': '重试',
   /* A window's own readings line and its rows' verbs. The two person-waiting modes reuse the gate
    * words — the same fact said the same way on every view — so only the third mode needs a word of
    * its own here. */

@@ -579,11 +579,50 @@ export const en: Readonly<Record<WordKey, string>> = {
   'overview.empty.no-session': 'No node has run in this workspace yet.',
   'overview.empty.no-window': 'No running session can be recognised right now.',
   'overview.empty.no-window-running': '{count} nodes are still running, but this DSH cannot find their conversations.',
-  /* The standing corner: two doors and their fold. The words name the two skills' own work — the
-   * graph's and the line's — and are heard only, never drawn: the doors answer with glyphs. */
-  'overview.launch.pin': 'Launch',
+  /* The frameless cockpit the 当前页 fronts while nothing is being worked. The welcome names the
+   * one initialization move and where the record will live; the ready stage says what launching
+   * the fronted line actually does (the plan sentence's pieces ride one sentence key, so the join
+   * and the full stop are this language's own); the turned-over stage says the work is done and
+   * offers the way into a new plan. Each stage keeps one quiet jump back to what finished last. */
+  'overview.idle.welcome.title': 'Welcome to Superworker!',
+  'overview.idle.welcome.body': 'Initialize the workshop, and planning and hands-off progress can start.',
+  'overview.idle.welcome.cta': 'Initialize the workshop',
+  'overview.idle.welcome.hint': 'A .superworker/ record will be created in the current directory',
+  'overview.idle.ready.title': '“{title}” is ready!',
+  'overview.idle.ready.cta': 'Start it',
+  'overview.idle.plan.single': 'one node in total — starting it gets going right away',
+  'overview.idle.plan.said': '{wave}, {total}, {gate}.',
+  'overview.idle.plan.wave': 'the first wave opens {count} tasks at once',
+  'overview.idle.plan.solo': 'it will start with the first task',
+  'overview.idle.plan.total': '{count} nodes in all',
+  'overview.idle.plan.gates': '{count} checkpoints will wait for your word along the way',
+  'overview.idle.plan.auto': 'it runs on its own and will let you know when it is done',
+  'overview.idle.switch': 'Switch plan',
+  'overview.idle.done.title': 'Every node is done!',
+  'overview.idle.done.body': 'Plan a new goal with Superworker whenever you like, or start something new.',
+  'overview.idle.done.cta': 'Plan something new',
+  'overview.lastdone.label': 'Last finished:',
+  'overview.lastdone.aria': 'Open the last finished line',
+  /* The completion celebration: the headline and the warm sentence under it, and its two moves —
+   * 知道了 files the completion as read (and clears the host's unread dot when it can); 查看结果
+   * files it and opens the finished line's result, falling back to the node page when this machine
+   * no longer holds the session. */
+  'overview.finish.title': '“{title}” is done!',
+  'overview.finish.body': '{elapsed} to see {count} nodes through cleanly — well done.',
+  'overview.finish.body.no-elapsed': '{count} nodes seen through cleanly — well done.',
+  'overview.finish.body.only-elapsed': '{elapsed} on the clock — well done.',
+  'overview.finish.body.bare': 'Seen through cleanly — well done.',
+  'overview.finish.ack': 'Got it',
+  'overview.finish.view': 'See the result',
+  /* The standing drawer on the 当前页's right edge: every line waiting to be launched but not
+   * fronted by the stage, each with its explicit start press, and the graph door at the foot. */
+  'overview.launch.drawer': 'Plans waiting to start',
+  'overview.launch.start': 'Start',
+  'overview.launch.pick': 'Make this plan the featured one',
   'overview.launch.route': 'Open a graph session',
-  'overview.launch.conduct': 'Open a line session',
+  /* The one word the floating retry says, beside the glyph: the pane's own comment defers the word
+   * to the caller, and the caller is this panel. */
+  'overview.retry': 'Retry',
   /* A window's own readings line and its rows' verbs. The two person-waiting modes reuse the gate
    * words, so only the third mode needs a word of its own here. */
   'overview.weight.light': 'light',

@@ -1,72 +1,111 @@
 /**
- * The overview's standing corner: two doors, unfolded out of the shared launch corner
- * (`launch-corner.tsx`) the Instructions (`view.notes`) and Sparks (`view.spark`) pages hang
- * their own forms on, on the pane's
- * bottom-right edge, in every state the stage can be in.
+ * The 当前页's standing drawer on its right edge — the launch corner's replacement on this page,
+ * and the one place every line waiting to be launched stays reachable: every ready line the main
+ * stage is not fronting is a row here, each with its explicit `启动` press (the advance goes
+ * straight out), and the graph's own door (`/sw-route`) sits at the foot.
  *
- * The corner is deliberately the panel's dumbest control: each door opens one session whose first
- * word is the bare skill invocation — the graph's (`/sw-route`) or the line's (`/sw-conduct`) — and
- * every question a setup or a start could ask is that skill's own opening conversation, never a
- * reading made here. A superworker may run a second line while one runs, so no state of the record
- * decides whether opening is allowed; the one judgment attached to the corner — whether the record
- * still holds a node that could ever be worked — is judged in the model's stage reading
- * (`readStage`) and arrives here as the `runnable` prop, where it only greys the line's door.
+ * The drawer is resident, not folded: it hangs on the pane's edge in every state the 当前页 can be
+ * in except the two that answer it themselves — the uninitialized stage (there is nothing to
+ * launch and the page says so) and the celebration (which owns the stage until it is read). There
+ * is no handle to open it and no corner disc behind it: a resident control needs no door of its
+ * own. The list scrolls inside itself under a height cap, so a plan with many lines neither
+ * truncates them nor pushes the page around.
  *
- * Collapsed it is one quiet disc, so an empty stage keeps its emptiness; a press stands the two
- * doors up over it, and a press anywhere else folds them back. Each door wears the invocation it
- * opens the session with — slash, skill, command face — so what a press starts is read before the
- * press. Both roads are presses, never a hover — the reader is on a touch screen half the time,
- * and a control that opens on hover has no road there.
+ * When the main stage fronts the ready state, a row's title is a switch: pressing it moves that
+ * line to the stage as the featured one. Anywhere else the titles are names — the stage has no
+ * featured line to hand over, and a name that did nothing would be a lie.
+ *
+ * There is deliberately no line door here: conducting the line already on the stage is the stage's
+ * own subject, and a second road to it would say the same thing twice.
  */
 import * as React from 'react'
-import { CONDUCT_SKILL, ROUTE_SKILL } from '../shared/constants.ts'
-import { LaunchCorner } from './launch-corner.tsx'
+import type { ReadyCycleReading } from '../../model/index.ts'
+import { ROUTE_SKILL } from '../shared/constants.ts'
 import { useT } from '../seams/locale.ts'
 
 export function OverviewLaunch(props: {
-  /** Whether the record still holds a node that could be worked — judged by the model's stage reading; this corner only wears it as the line door's light. */
-  readonly runnable: boolean
-  /** Whether a door's call is in flight: both doors and the fold stand down while it is. */
+  /** Every line waiting to be launched, in record order — the drawer's own reading. */
+  readonly ready: readonly ReadyCycleReading[]
+  /** The line the ready stage fronts, when it does; its row stays out of the list. */
+  readonly featured: string | null
+  /** The celebration stands: the drawer stands down with the rest of the stage's controls. */
+  readonly hidden: boolean
+  /** A launch or a door is out: the presses stand down until it settles. */
   readonly busy: boolean
+  /** The line a title pick hands to the stage. */
+  readonly onFeature: (cycle: string) => void
+  /** The advance one `启动` press asks for. */
+  readonly onLaunch: (cycle: string) => void
+  /** The graph door: one session whose first word is the bare `/sw-route`. */
   readonly onRoute: () => void
-  readonly onConduct: () => void
-}): React.ReactElement {
+  /**
+    * The ready stage's switch companion, counted in beats: the drawer has nowhere to send focus on
+    * its own, so the stage hands its press over — a new beat moves the reader's next stop onto the
+    * drawer's first title. Absent or unchanged, the drawer never takes focus by itself.
+    */
+  readonly switchBeat?: number | undefined
+}): React.ReactElement | null {
   const t = useT()
+  const listRef = React.useRef<HTMLDivElement | null>(null)
+  const rows = props.featured === null
+    ? props.ready
+    : props.ready.filter((one) => one.id !== props.featured)
+  /* The switch beat lands here: the first title that can take the pick takes the focus. */
+  React.useEffect(() => {
+    if (props.switchBeat === undefined || props.switchBeat === 0) return
+    listRef.current?.querySelector<HTMLElement>('.superworker-odrawer-name.is-pick')?.focus({ preventScroll: true })
+  }, [props.switchBeat])
+
+  if (props.hidden) return null
   return (
-    <LaunchCorner pinLabel={t('overview.launch.pin')} pinDisabled={props.busy}>
-      {(close) => (
-        <React.Fragment>
-          <button
-            type="button"
-            className="superworker-unfold superworker-ofab-door is-route"
-            aria-label={t('overview.launch.route')}
-            disabled={props.busy}
-            onClick={() => { close(); props.onRoute() }}
-          >
-            {/* The graph's glyph: one node handed down to two — the drawing the map's own rail says. */}
-            <svg viewBox="0 0 12 12" width="14" height="14" aria-hidden="true">
-              <path d="M6 3.6 3.4 8.7M6 3.6l2.6 5.1" fill="none" stroke="currentColor" strokeWidth="1.1" />
-              <circle cx="6" cy="2.7" r="1.3" fill="currentColor" />
-              <circle cx="2.9" cy="9.2" r="1.3" fill="currentColor" />
-              <circle cx="9.1" cy="9.2" r="1.3" fill="currentColor" />
-            </svg>
-            <span className="superworker-ofab-word">{ROUTE_SKILL}</span>
-          </button>
-          <button
-            type="button"
-            className="superworker-unfold superworker-ofab-door is-conduct"
-            aria-label={t('overview.launch.conduct')}
-            disabled={props.busy || !props.runnable}
-            onClick={() => { close(); props.onConduct() }}
-          >
-            {/* The line's glyph: the same play a reader reads as "this runs". */}
-            <svg viewBox="0 0 12 12" width="14" height="14" aria-hidden="true">
-              <path d="M4.2 2.9v6.2l5-3.1z" fill="currentColor" />
-            </svg>
-            <span className="superworker-ofab-word">{CONDUCT_SKILL}</span>
-          </button>
-        </React.Fragment>
-      )}
-    </LaunchCorner>
+    <aside className="superworker-odrawer" aria-label={t('overview.launch.drawer')}>
+      <div className="superworker-odrawer-list" ref={listRef} data-empty={rows.length === 0 ? '' : undefined}>
+        {rows.map((one) => {
+          const name = one.title ?? one.id
+          return (
+            <div className="superworker-odrawer-row" key={one.id} data-id={one.id}>
+              {props.featured === null ? (
+                <span className="superworker-odrawer-name" title={name}>{name}</span>
+              ) : (
+                <button
+                  type="button"
+                  className="superworker-odrawer-name is-pick"
+                  title={t('overview.launch.pick')}
+                  onClick={() => props.onFeature(one.id)}
+                >
+                  {name}
+                </button>
+              )}
+              <button
+                type="button"
+                className="superworker-odrawer-go"
+                disabled={props.busy}
+                onClick={() => props.onLaunch(one.id)}
+              >
+                <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
+                  <path d="M3.2 2.4 9.6 6 3.2 9.6Z" fill="currentColor" />
+                </svg>
+                <span>{t('overview.launch.start')}</span>
+              </button>
+            </div>
+          )
+        })}
+      </div>
+      <button
+        type="button"
+        className="superworker-odrawer-route"
+        aria-label={t('overview.launch.route')}
+        disabled={props.busy}
+        onClick={props.onRoute}
+      >
+        <svg viewBox="0 0 12 12" width="13" height="13" aria-hidden="true">
+          <path d="M6 3.6 3.4 8.7M6 3.6l2.6 5.1" fill="none" stroke="currentColor" strokeWidth="1.1" />
+          <circle cx="6" cy="2.7" r="1.3" fill="currentColor" />
+          <circle cx="2.9" cy="9.2" r="1.3" fill="currentColor" />
+          <circle cx="9.1" cy="9.2" r="1.3" fill="currentColor" />
+        </svg>
+        <span className="superworker-odrawer-route-word">{ROUTE_SKILL}</span>
+      </button>
+    </aside>
   )
 }

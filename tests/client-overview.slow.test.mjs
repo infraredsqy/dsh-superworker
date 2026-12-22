@@ -4,9 +4,9 @@
  * for DSH's `sessions` service, and the navigation gateway is the one the seat passes down. What the
  * cases hold down: a press on the main window opens its own conversation, a press on a child opens
  * that child's, and a tap a touch can make is one press with nothing taking the gesture; the rail
- * switches the drawn step and never draws two; the standing corner opens a door's session once,
- * lands the reader in the session it just opened, and stands down while the call is out — while a
- * refused door leaves the reader where they are; and a window whose conversation this machine cannot
+ * switches the drawn step and never draws two; the standing drawer's graph door opens its session
+ * once, lands the reader in the session it just opened, and stands down while the call is out —
+ * while a refused door leaves the reader where they are; and a window whose conversation this machine cannot
  * open stays the drawing it was, as does every window on a host with no gateway at all.
  *
  * The drawing itself — the boxes, the motion marks, the tails — is on the hand pass, not here.
@@ -703,7 +703,7 @@ test('the stage stands on the flow skin by default, and the geometry reaches the
   })
 })
 
-/* ------------------------------------------------------------------ the standing corner: a door opens its own session */
+/* ------------------------------------------------------------------ the standing drawer: the graph door opens its own session */
 
 /** The same record with no session note at all: the nodes no conversation has run. */
 const recordWithoutNotes = () => {
@@ -728,19 +728,17 @@ const recordUnstarted = () => ({
   }),
 })
 
-/** The standing corner's three pieces, read where the reader sees them. */
-function launchCorner(mounted) {
-  const corner = mounted.container.querySelector('#pane-overview .superworker-ofab')
-  if (corner === null) return null
+/** The standing drawer's pieces, read where the reader sees them. */
+function launchDrawer(mounted) {
+  const drawer = mounted.container.querySelector('#pane-overview .superworker-odrawer')
+  if (drawer === null) return null
   return {
-    corner,
-    pin: corner.querySelector('.superworker-ofab-pin'),
-    route: corner.querySelector('.superworker-ofab-door.is-route'),
-    conduct: corner.querySelector('.superworker-ofab-door.is-conduct'),
+    drawer,
+    route: drawer.querySelector('.superworker-odrawer-route'),
   }
 }
 
-test('the standing corner: a press unfolds the doors, a door opens that door\'s session, and the corner stands down while the call is out', { skip: bundleSkip }, async () => {
+test('the standing drawer: the graph door opens its own session, and the door stands down while the call is out', { skip: bundleSkip }, async () => {
   const gate = defer()
   await withMountedPanel({
     record: recordUnstarted(),
@@ -748,76 +746,53 @@ test('the standing corner: a press unfolds the doors, a door opens that door\'s 
     useSessions: (select) => select(snapshotOf([])),
     onConsult: ({ door }) => (door === 'route' ? gate.promise : { ok: true, session: 'consult-check-session' }),
   }, async (mounted) => {
-    const corner = launchCorner(mounted)
-    assert.notEqual(corner, null, 'the standing corner is missing')
-    assert.equal(corner.corner.classList.contains('is-open'), false, 'the corner stood unfolded')
-    assert.equal(corner.conduct.disabled, false, 'the line door stayed dark with a node still to work')
-    assert.equal(corner.route.disabled, false, 'the graph door did not stay pressable')
-
-    /* Fold open: the pin stands the doors up over it. */
-    await mounted.act(async () => {
-      corner.pin.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
-    })
-    assert.equal(corner.corner.classList.contains('is-open'), true, 'the pin did not unfold the doors')
+    const drawer = launchDrawer(mounted)
+    assert.notEqual(drawer, null, 'the standing drawer is missing')
+    assert.equal(drawer.route.disabled, false, 'the graph door did not stay pressable')
+    assert.equal(drawer.drawer.querySelector('.superworker-ofab-door'), null, 'no folded doors on the drawer')
 
     /* The route door answers with the door it named, this session, and the root the selector gave. */
     await mounted.act(async () => {
-      corner.route.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
+      drawer.route.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
     })
     assert.deepEqual(
       mounted.consulted,
       [{ door: 'route', sessionId: 'render-check-session', workspaceRoot: '' }],
       'the press did not reach the host half with the door, this session and the root the selector gave',
     )
-    assert.equal(corner.route.disabled, true, 'the doors stayed pressable while the call was out')
-    assert.equal(corner.pin.disabled, true, 'the fold stayed pressable while the call was out')
-    assert.equal(corner.corner.classList.contains('is-open'), false, 'the corner stayed unfolded after its press')
+    assert.equal(drawer.route.disabled, true, 'the door stayed pressable while the call was out')
 
     await mounted.act(async () => {
       gate.resolve({ ok: true, session: 'consult-check-session' })
       await flush()
     })
-    assert.equal(corner.route.disabled, false, 'the doors never came back after the call settled')
+    assert.equal(drawer.route.disabled, false, 'the door never came back after the call settled')
     assert.ok(mounted.container.querySelector('.superworker-page > .superworker-innone') === null, 'a landed consult wrote a note line: it has nothing to say')
     assert.equal(mounted.consulted.length, 1, 'one press opened more than one session')
   })
 })
 
-test('a door press lands the panel in the session it opened, and a refused one navigates nowhere', { skip: bundleSkip }, async () => {
+test('the graph door lands the panel in the session it opened', { skip: bundleSkip }, async () => {
   const went = []
   await withMountedPanel({
     record: recordUnstarted(),
     sessionsService: fakeSessionsService(),
     useSessions: (select) => select(snapshotOf([])),
-    /* Each door answers with its own session, so the case can tell which conversation was opened
-     * apart from which one was navigated to. */
     onConsult: ({ door }) => ({ ok: true, session: `${door}-session` }),
     openSession: (id) => { went.push(id) },
   }, async (mounted) => {
-    const corner = launchCorner(mounted)
-    await mounted.act(async () => {
-      corner.pin.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
-    })
+    const drawer = launchDrawer(mounted)
     /* Pressing a door is asking to be in that conversation: opening it and going there are one move,
      * and the session the panel lands in is the one that door just opened — not merely some session. */
     await mounted.act(async () => {
-      corner.route.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
+      drawer.route.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
       await flush()
     })
     assert.deepEqual(went, ['route-session'], 'the graph door opened a session and left the reader behind')
-
-    await mounted.act(async () => {
-      corner.pin.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
-    })
-    await mounted.act(async () => {
-      corner.conduct.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
-      await flush()
-    })
-    assert.deepEqual(went, ['route-session', 'conduct-session'], 'the line door opened a session and left the reader behind')
   })
 })
 
-test('a refused door navigates nowhere: there is no session to be carried into', { skip: bundleSkip }, async () => {
+test('a refused graph door navigates nowhere: there is no session to be carried into', { skip: bundleSkip }, async () => {
   const went = []
   await withMountedPanel({
     record: recordUnstarted(),
@@ -826,12 +801,9 @@ test('a refused door navigates nowhere: there is no session to be carried into',
     onConsult: () => ({ ok: false, code: 'no-session-service', detail: 'agents' }),
     openSession: (id) => { went.push(id) },
   }, async (mounted) => {
-    const corner = launchCorner(mounted)
+    const drawer = launchDrawer(mounted)
     await mounted.act(async () => {
-      corner.pin.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
-    })
-    await mounted.act(async () => {
-      corner.route.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
+      drawer.route.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
       await flush()
     })
     assert.deepEqual(went, [], 'a refused door carried the reader off to a session that was never opened')

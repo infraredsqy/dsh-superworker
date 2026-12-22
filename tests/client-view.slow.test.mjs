@@ -860,7 +860,7 @@ test('a host that hands a prefs store but never a settings form still opens the 
   })
 })
 
-test('noRecord empty state offers a Quick Start /sw-route button and the standing + launcher', { skip: bundleSkip }, async () => {
+test('the uninitialized workspace fronts the welcome stage: one initialization move, no launcher', { skip: bundleSkip }, async () => {
   const consulted = []
   await withMountedPanel({
     record: {},
@@ -868,14 +868,20 @@ test('noRecord empty state offers a Quick Start /sw-route button and the standin
   }, async (mounted) => {
     const { window, act, container } = mounted
 
-    const startBtn = container.querySelector('.superworker-none > .superworker-btn')
-    assert.notEqual(startBtn, null, 'noRecord shows the Quick Start button')
-    assert.notEqual(container.querySelector('.superworker-none .superworker-ofab'), null, 'noRecord keeps the + launcher')
+    const none = container.querySelector('.superworker-none')
+    assert.notEqual(none, null, 'noRecord keeps the none stage')
+    assert.equal(none.querySelector('.superworker-oidle.is-uninit') !== null, true, 'the welcome stage fronts it')
+    assert.equal(none.textContent.includes(word('overview.idle.welcome.title')), true, 'the welcome title is on the stage')
+    assert.equal(none.querySelector('.superworker-ofab'), null, 'no corner launcher on the welcome stage')
+    assert.equal(none.querySelector('.superworker-odrawer'), null, 'no drawer on the welcome stage')
+
+    const startBtn = none.querySelector('.superworker-oidle-cta')
+    assert.equal(startBtn?.textContent.includes(word('overview.idle.welcome.cta')), true, 'the one move is the initialization')
 
     await act(async () => { startBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
     await mounted.settle()
     assert.equal(consulted.length, 1)
-    assert.equal(consulted[0].door, 'route')
+    assert.equal(consulted[0].door, 'init', 'the press opened the initialization session, not a planning one')
   })
 })
 

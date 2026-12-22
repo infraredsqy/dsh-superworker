@@ -23,6 +23,7 @@ import type {
   DayParts,
   DepsReading,
   ElapsedParts,
+  LastDoneReading,
   GateReading,
   IssueState,
   OverviewEnding,
@@ -33,6 +34,7 @@ import type {
   RelayFaultReading,
   SparkCensus,
   SparkState,
+  ReadyCycleReading,
   StageEmpty,
   StampKind,
   SuperworkerReading,
@@ -401,6 +403,82 @@ const EMPTY_WORDS: Readonly<Record<StageEmpty, WordKey>> = {
 export function overviewEmptySaid(t: Translate, kind: StageEmpty, running = 0): string {
   if (kind === 'no-window' && running > 0) return t('overview.empty.no-window-running', { count: running })
   return t(EMPTY_WORDS[kind])
+}
+
+/* ---- The 当前页's own stages ------------------------------------------------- */
+
+/**
+ * The ready stage's one sentence: what launching this line actually does, in the reader's own
+ * words — the first wave's width, the line's whole size, and whether a person will be asked at a
+ * gate. The numbers are the record's own readings (`ReadyCycleReading`); this side only says them,
+ * and a single-node line says its one short sentence instead of a plan with nothing to plan.
+ */
+export function readyPlanSaid(t: Translate, plan: Pick<ReadyCycleReading, 'firstWave' | 'totalNodes' | 'checkpoints'>): string {
+  if (plan.totalNodes <= 1) return t('overview.idle.plan.single')
+  const wave = plan.firstWave > 1
+    ? t('overview.idle.plan.wave', { count: plan.firstWave })
+    : t('overview.idle.plan.solo')
+  const gate = plan.checkpoints > 0
+    ? t('overview.idle.plan.gates', { count: plan.checkpoints })
+    : t('overview.idle.plan.auto')
+  /* The clauses ride one sentence key, so the join and the full stop are the language's own — the
+   * composition never carries a punctuation mark of its own. */
+  return t('overview.idle.plan.said', {
+    wave,
+    total: t('overview.idle.plan.total', { count: plan.totalNodes }),
+    gate,
+  })
+}
+
+/**
+ * The name a stage or a celebration says for the finished line: the cell it last walked, then the
+ * line's own title, then the record's id for it — the record's words, in the record's order, and
+ * nothing invented when the record named none.
+ */
+export function lastDoneName(lastDone: LastDoneReading): string {
+  return lastDone.lastNodeTitle ?? lastDone.title ?? lastDone.cycleId
+}
+
+/** What the celebration reads, in the two pieces the band draws. */
+export interface FinishWords {
+  /** The headline: which line is done. */
+  readonly title: string
+  /** The one sentence under it: what the line measured, said like a person would. */
+  readonly detail: string
+}
+
+/**
+ * The "just finished" celebration's words: the line's own name in the headline, and the one warm
+ * sentence under it — how long the line took, how many of its cells came to rest. A reading the
+ * record did not write is not said: with no measured span the sentence drops it, with no countable
+ * cells it says the completion alone.
+ */
+export function finishWords(t: Translate, lastDone: LastDoneReading, finishedNodes: number | null): FinishWords {
+  const title = t('overview.finish.title', { title: lastDone.title ?? lastDone.cycleId })
+  const elapsed = elapsedOf(t, lastDone.elapsedSeconds)
+  if (finishedNodes === null) {
+    return { title, detail: elapsed === '--' ? t('overview.finish.body.bare') : t('overview.finish.body.only-elapsed', { elapsed }) }
+  }
+  return {
+    title,
+    detail: elapsed === '--'
+      ? t('overview.finish.body.no-elapsed', { count: finishedNodes })
+      : t('overview.finish.body', { elapsed, count: finishedNodes }),
+  }
+}
+
+/**
+ * The digit runs of one sentence, laid out as pieces so a drawing can lift the numbers: the reading
+ * is the sentence's own, and only the emphasis is the caller's. Digit-only — no guess about which
+ * words matter in which language; a string piece is verbatim, a `{ n }` piece is a number run.
+ */
+export function emphasizeNumbers(said: string): readonly (string | { readonly n: string })[] {
+  const out: (string | { readonly n: string })[] = []
+  for (const [index, piece] of said.split(/(\d+)/u).entries()) {
+    if (piece.length === 0) continue
+    out.push(index % 2 === 1 ? { n: piece } : piece)
+  }
+  return out
 }
 
 /** What each refusal code reads as. One entry per code, so a new code fails to compile until it speaks. */
