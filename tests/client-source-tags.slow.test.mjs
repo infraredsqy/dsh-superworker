@@ -78,7 +78,8 @@ test('a plugin-laid cell wears one quiet source tag; the planned cell beside it 
 })
 
 /** The stage record: one cell (with or without a source), the note that names the main session as
- * its conversation, and the list row that keeps the main window on the stage. */
+ * its conversation, and the list row that keeps the main window on the stage. The line holds its
+ * cell, so the windows stage fronts — an idling ready line fronts the cockpit instead. */
 const stageRecord = (inserted) => ({
   '.superworker/ideas.json': json({
     nodes: {
@@ -91,7 +92,7 @@ const stageRecord = (inserted) => ({
   }),
   '.superworker/state.json': json({
     cycles: [
-      { id: 'c0', title: 'a line', created_at: '2026-01-08T00:00:00.000Z', updated_at: '2026-01-08T00:00:00.000Z', holding: [], path: [], nodes: ['n0'] },
+      { id: 'c0', title: 'a line', created_at: '2026-01-08T00:00:00.000Z', updated_at: '2026-01-08T00:00:00.000Z', holding: [{ id: 'n0', since: '2026-01-08T00:00:00.000Z' }], path: [], nodes: ['n0'] },
     ],
   }),
   '.superworker/instructions.json': json({ instructions: [] }),
