@@ -22,7 +22,7 @@ import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { defaultAntigravityDeps } from '../src/host/antigravity-adapter/machine.ts'
 import { open } from 'superworker-core'
-import { dispatchCell, installRelay, trackedExecutorOf } from '../src/host/relay.ts'
+import { advanceCycle, dispatchCell, installRelay, retryNode, trackedExecutorOf } from '../src/host/relay.ts'
 import { SuperworkerRecordsGateway } from '../src/host/gateway.ts'
 import { shippedPluginsDir } from '../src/host/skill-paths.ts'
 import { aliasOf, diskPort } from './helpers/disk-port.mjs'
@@ -435,6 +435,90 @@ test('A cell dispatch that fails: the refusal carries the engine\'s words, no cl
   assert.ok((outcome.detail ?? '').length > 0, 'the refusal carries the engine\'s own words')
   assert.equal(agents.created.length, 0)
   assert.ok(!existsSync(claimPath(root, 'c-1', 'n-2')), 'no session, no claim')
+})
+
+/* ── the panel's two relay doors beside the button: the line advance, and the faulted-cell retry.
+   Both walk the same chain and leave the same marks a dispatch leaves; the pins here are the
+   doors' own invariants, not the engine's (that one is `superworker-core`'s suite). ── */
+
+test('The advance door carries a held cell: one session, the claim on disk — the marks a dispatch leaves', async () => {
+  const root = rigRecordRoot(['n-1'])
+  const agents = fakeAgents()
+  const { ctx } = context({ root, agents })
+  await withStage(asStage(root), async () => {
+    const outcome = await advanceCycle(ctx, 'caller', root, 'c-1')
+    assert.equal(outcome.ok, true, JSON.stringify(outcome))
+    assert.equal(agents.created.length, 1, 'exactly one session opened')
+    assert.equal(outcome.session, agents.created[0].options.sessionId, 'the answer names the session the advance landed')
+    assert.ok(existsSync(claimPath(root, 'c-1', 'n-1')), 'the claim lands with the advance')
+  })
+})
+
+test('A parked line is not a refusal: with the claim already out, the advance door answers ok and names no session', async () => {
+  const root = rigRecordRoot(['n-1'])
+  const agents = fakeAgents()
+  const { ctx } = context({ root, agents })
+  await withStage(asStage(root), async () => {
+    const first = await dispatchCell(ctx, 'caller', root, 'c-1', 'n-1')
+    assert.equal(first.ok, true, JSON.stringify(first))
+    const outcome = await advanceCycle(ctx, 'caller', root, 'c-1')
+    assert.equal(outcome.ok, true, JSON.stringify(outcome))
+    assert.equal(outcome.session, '', 'the plan says wait: nothing opened, and nothing was refused')
+    assert.equal(agents.created.length, 1, 'a parked line opens no second session')
+  })
+})
+
+test('The advance door refuses on an engine rejection: the failure table\'s code, no session, no claim', async () => {
+  const root = rigRecordRoot(['n-1'])
+  const agents = fakeAgents()
+  const { ctx } = context({ root, agents })
+  await withStage(asStage(root), async () => {
+    const outcome = await advanceCycle(ctx, 'caller', root, 'no-such-line')
+    assert.equal(outcome.ok, false)
+    assert.equal(outcome.code, 'dispatch-refused')
+    assert.ok((outcome.detail ?? '').length > 0, 'the refusal carries the engine\'s own words')
+    assert.equal(agents.created.length, 0)
+    assert.ok(!existsSync(claimPath(root, 'c-1', 'n-1')), 'no session, no claim')
+  })
+})
+
+test('The retry door reopens a faulted cell: the stranded claim goes, one fresh session opens, a claim is back', async () => {
+  const root = rigRecordRoot(['n-1'])
+  const agents = fakeAgents()
+  const { ctx } = context({ root, agents })
+  await withStage(asStage(root), async () => {
+    const first = await dispatchCell(ctx, 'caller', root, 'c-1', 'n-1')
+    assert.equal(first.ok, true, JSON.stringify(first))
+
+    /* The session died without any notice — the claim it left keeps the cell spoken for: the next
+     * dispatch answers ok with no session, and nothing opens. That stranded state is what the
+     * retry exists to clear. */
+    const stranded = await dispatchCell(ctx, 'caller', root, 'c-1', 'n-1')
+    assert.equal(stranded.ok, true, JSON.stringify(stranded))
+    assert.equal(stranded.session, '', 'the stranded claim names no session of its own')
+    assert.equal(agents.created.length, 1, 'the claim keeps the dead cell spoken for')
+
+    const outcome = await retryNode(ctx, 'caller', root, 'c-1', 'n-1')
+    assert.equal(outcome.ok, true, JSON.stringify(outcome))
+    assert.equal(agents.created.length, 2, 'the retry opened exactly one more session')
+    assert.notEqual(outcome.session, first.session, 'the retry minted a fresh session, not the dead one')
+    assert.equal(outcome.session, agents.created[1].options.sessionId)
+    assert.ok(existsSync(claimPath(root, 'c-1', 'n-1')), 'the new leg carries its own claim')
+  })
+})
+
+test('The retry door refuses on a cell the line does not hold: the failure table\'s code, nothing opened, the held cell untouched', async () => {
+  const root = rigRecordRoot(['n-1'])
+  const agents = fakeAgents()
+  const { ctx } = context({ root, agents })
+  await withStage(asStage(root), async () => {
+    const outcome = await retryNode(ctx, 'caller', root, 'c-1', 'n-2')
+    assert.equal(outcome.ok, false)
+    assert.equal(outcome.code, 'dispatch-refused', 'a refused retry is the same failure face a refused dispatch wears')
+    assert.ok((outcome.detail ?? '').includes('n-2'), `the refusal names the cell it turned down: ${outcome.detail}`)
+    assert.equal(agents.created.length, 0, 'a refused retry opens nothing')
+    assert.ok(!existsSync(claimPath(root, 'c-1', 'n-1')), 'the held cell was not dispatched by a refused retry')
+  })
 })
 
 /** The fault slot a failed background handoff leaves, as it is on disk. */

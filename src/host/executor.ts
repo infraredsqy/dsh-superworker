@@ -10,8 +10,8 @@
  *
  * The consult sessions the panel opens are sibling opens in this file ({@link
  * openConsultSession}, {@link openRouteSession}, {@link openConductSession}, {@link
- * openUnassignedSession}): the sides they share with the node open are spelled once in the
- * adapter module — the session-side probe ({@link sessionSideOf}), the standing preset
+ * openUnassignedSession}, {@link openInitSession}): the sides they share with the node open are
+ * spelled once in the adapter module — the session-side probe ({@link sessionSideOf}), the standing preset
  * ({@link presetSideOf}), and the queued mint+attach+instruction stretch ({@link
  * openSessionSides}, with the caller's differences hung on two hooks) — and they drop the
  * record-facing halves (no launch prompt to read, no note to write), because a workspace
@@ -158,6 +158,15 @@ const ROUTE_PROMPT = '/sw-route'
 const CONDUCT_PROMPT = '/sw-conduct'
 
 /**
+ * The workshop initialization door's word: the same bare invocation, named for the scene it serves
+ * — a workspace with no record directory yet. The route skill's own cold start is the
+ * initialization: it runs `init` on the workspace first and asks its planning questions after, so
+ * this door carries no sentence of its own — one composed here would be a second place that spells
+ * what initialization is for.
+ */
+const INIT_PROMPT = '/sw-route'
+
+/**
  * Open the standing corner's route door: one session of this host's own, at the named workspace,
  * whose first instruction is the bare `/sw-route` invocation — the graph's own door, drawn nodes,
  * edges, lines and starts alike.
@@ -196,4 +205,19 @@ export function openUnassignedSession(
   workspaceRoot: string,
 ): Promise<SessionOpenOutcome> {
   return openConsult(ctx, sessionId, workspaceRoot, UNASSIGNED_PROMPT)
+}
+
+/**
+ * Open the workshop initialization door: one session of this host's own, at the named workspace,
+ * whose first instruction sends the route skill in — the skill's own cold-start conversation runs
+ * `init` on a workspace with no record, which is the whole initialization. No host workspace is
+ * created and nothing is written into `.superworker/` here: the records are born inside the
+ * session, the way every other door leaves them.
+ */
+export function openInitSession(
+  ctx: Context,
+  sessionId: SessionId,
+  workspaceRoot: string,
+): Promise<SessionOpenOutcome> {
+  return openConsult(ctx, sessionId, workspaceRoot, INIT_PROMPT)
 }

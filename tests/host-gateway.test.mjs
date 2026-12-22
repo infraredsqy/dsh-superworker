@@ -46,10 +46,13 @@ const ENDPOINTS = [
   'setConfig',
   'readSessions',
   'openNodeSession',
+  'advanceCycle',
+  'retryNode',
   'consultMigration',
   'consultRoute',
   'consultConduct',
   'consultUnassigned',
+  'consultInit',
 ]
 
 const wired = await Promise.all([
@@ -766,6 +769,29 @@ test('The gateway boundary refuses a root argument that is neither a string nor 
     assert.equal(readHome.ok, true, String(readHome.message))
     assert.equal(readHome.value.workspaceRoot, own, 'the empty-string read did not fall back to this session\'s own root')
     assert.equal(agents.created.length, 0, 'none of the cells in this case may mint a session')
+  })
+})
+
+test('The advance, retry and init doors narrow their root at the same boundary: one code, nothing opened, nothing moved', { skip: !wired }, async () => {
+  await withStage(await writeRig(), async ({ call, own, sandbox, named, agents }) => {
+    const before = [recordsOf(own), recordsOf(sandbox), recordsOf(named)]
+    const DOORS = {
+      advanceCycle: { cycle: 'c-1' },
+      retryNode: { cycle: 'c-1', node: 'n-1' },
+      consultInit: {},
+    }
+    for (const [door, args] of Object.entries(DOORS)) {
+      const answer = await call(door, { sessionId: 's1', workspaceRoot: { length: 1 }, ...args })
+      assert.equal(answer.ok, true, `${door}: ${String(answer.message)}`)
+      assert.equal(answer.value.ok, false, `${door}: a non-string root must be refused, not acted on`)
+      assert.equal(answer.value.code, 'root-not-string', `${door}: the refusal is the boundary's one code: ${JSON.stringify(answer.value)}`)
+    }
+    assert.equal(agents.created.length, 0, 'a refused door minted no session')
+    assert.deepEqual(
+      [recordsOf(own), recordsOf(sandbox), recordsOf(named)],
+      before,
+      'a refused door moved a record anyway',
+    )
   })
 })
 test('The three write endpoints and the two settings ones also answer through the gateway', { skip: !wired }, async () => {

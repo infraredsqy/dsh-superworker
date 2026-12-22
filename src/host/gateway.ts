@@ -444,6 +444,27 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
   }
 
   /**
+    * Carry one named line forward: the engine re-plans the line and lands the legs it can, on the
+    * dispatch relay's own serial chain (`gateway/consult.ts` carries the relay doors).
+    * @param workspaceRoot - The workspace to advance the line in, absolute; an empty string means this session's own root.
+    * @param cycle - Which line to carry forward, by line id.
+    */
+  async advanceCycle(sessionId: SessionId, workspaceRoot: string, cycle: string): Promise<SessionOpenOutcome> {
+    return this.#consult.advanceCycle(sessionId, workspaceRoot, cycle)
+  }
+
+  /**
+    * Retry one faulted cell: the engine's own retry clears the stranded ticket and claim, then the
+    * dispatch opens the round again (`gateway/consult.ts` carries the relay doors).
+    * @param workspaceRoot - The workspace the cell sits in, absolute; an empty string means this session's own root.
+    * @param cycle - Which line the cell sits on, by line id.
+    * @param node - Which cell to retry, by node id.
+    */
+  async retryNode(sessionId: SessionId, workspaceRoot: string, cycle: string, node: string): Promise<SessionOpenOutcome> {
+    return this.#consult.retryNode(sessionId, workspaceRoot, cycle, node)
+  }
+
+  /**
    * Open the consult session the panel's legacy notice links to: one session of this host's own,
    * at the named workspace, whose first instruction is the engine's fixed consult sentence
    * (`gateway/consult.ts` carries the four consult doors).
@@ -478,5 +499,15 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    */
   async consultUnassigned(sessionId: SessionId, workspaceRoot: string): Promise<SessionOpenOutcome> {
     return this.#consult.consultUnassigned(sessionId, workspaceRoot)
+  }
+
+  /**
+    * Open the workshop initialization door, for a workspace with no record directory yet: the
+    * route skill's own cold start runs `init` there — no host workspace is created, nothing is
+    * written into `.superworker/` by this door (`gateway/consult.ts` carries the consult doors).
+    * @param workspaceRoot - The workspace to open the session in, absolute; an empty string means this session's own root.
+    */
+  async consultInit(sessionId: SessionId, workspaceRoot: string): Promise<SessionOpenOutcome> {
+    return this.#consult.consultInit(sessionId, workspaceRoot)
   }
 }

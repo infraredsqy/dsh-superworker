@@ -47,10 +47,13 @@ export const REMOTE_METHODS: readonly string[] = [
   'dismissPluginEvent',
   'readSessions',
   'openNodeSession',
+  'advanceCycle',
+  'retryNode',
   'consultMigration',
   'consultRoute',
   'consultConduct',
   'consultUnassigned',
+  'consultInit',
   'watch',
 ]
 

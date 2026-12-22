@@ -22,7 +22,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { executorOf, openConsultSession, openConductSession, openNodeSession, openRouteSession, openUnassignedSession } from '../src/host/executor.ts'
+import { executorOf, openConsultSession, openConductSession, openInitSession, openNodeSession, openRouteSession, openUnassignedSession } from '../src/host/executor.ts'
 import { UNASSIGNED_PROMPT } from 'superworker-core'
 import { PER_ROOT_STATE_CAP } from '../src/host/bounded-map.ts'
 import { canonicalRootOf } from '../src/host/seams.ts'
@@ -196,6 +196,25 @@ test('the standing corner refuses an in-process caller\'s non-string root instea
   assert.match(outcome.detail, /not a string/)
   assert.match(outcome.detail, /length/)
   assert.equal(rigging.agents.created.length, 0, 'a session was minted on a tree nobody named')
+})
+
+test('The init door opens on the bare invocation too: one session, attached, no note, nothing written into the record', async () => {
+  const root = tempRoot('superworker-executor-ws-')
+  const agents = fakeAgents()
+  const { ctx } = context({ files: {}, agents: agents.registry, sessions: {} })
+
+  const outcome = await openInitSession(ctx, 's1', root)
+
+  assert.equal(outcome.ok, true, JSON.stringify(outcome))
+  assert.equal(outcome.session, agents.created[0].options.sessionId, 'the answer names the session it minted')
+  assert.equal(agents.created.length, 1, 'the init door opens exactly one session')
+  assert.equal(agents.created[0].options.meta.cwd, realpathSync(root), 'cwd must be this workspace root')
+  assert.equal(agents.created[0].followups[0].content[0].text, '/sw-route', 'the init door opens on the bare invocation: the skill\'s own cold start is the initialization')
+  assert.equal(
+    existsSync(join(root, '.superworker')),
+    false,
+    'the door itself writes nothing: the records are born inside the session',
+  )
 })
 
 test('Probe: the standing corner asks the same question first, refusing by the same code when there is no agent registry', async () => {

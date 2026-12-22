@@ -258,6 +258,51 @@ export function dispatchCell(
 }
 
 /**
+ * Carry one named line forward: the panel's advance door, on the same process-wide chain as the
+ * dispatch door above it. The engine re-plans the line and lands the legs it can — one
+ * `conductor.advance`, the same road the relay's own trigger walks — so an advance pressed by hand
+ * leaves the same marks as one a turn-end notice carried. A line the plan parks is not a refusal:
+ * the answer comes back with no session named, and a rejection the engine did raise rides the
+ * shared failure table like any dispatch refusal.
+ */
+export function advanceCycle(
+  ctx: Context,
+  sessionId: SessionId,
+  workspaceRoot: string,
+  cycle: string,
+): Promise<DispatchOutcome> {
+  return chained(async () => {
+    const root = await (await workspaceRootOf(ctx, { sessionId, named: workspaceRoot, emptyNamed: 'root' })).canonicalRoot()
+    return carryLine(ctx, sessionId, root, cycle)
+  })
+}
+
+/**
+ * Retry one faulted cell: the engine's own retry verb takes the old handoff ticket down and — with
+ * `drop: true` — the `started` claim with it, which is what a dead session needs: the claim is what
+ * a second dispatch answers `already_open` on, so the cell stays stranded until it goes. The
+ * dispatch door then opens the round again, and the new leg's receipt is remembered like any
+ * dispatch's. Either step refusing rides the shared failure table; a refused retry opens nothing.
+ */
+export function retryNode(
+  ctx: Context,
+  sessionId: SessionId,
+  workspaceRoot: string,
+  cycle: string,
+  node: string,
+): Promise<DispatchOutcome> {
+  return chained(async () => {
+    const root = await (await workspaceRootOf(ctx, { sessionId, named: workspaceRoot, emptyNamed: 'root' })).canonicalRoot()
+    try {
+      await dispatchHandleOf(ctx, sessionId, root).ledger.cycles.retry(cycle, node, { drop: true })
+    } catch (error) {
+      return classifyDispatchFailure(messageOf(error))
+    }
+    return runDispatch(ctx, sessionId, root, cycle, node)
+  })
+}
+
+/**
  * One engine-touching step, appended to the process-wide chain: a refusal in front does not poison
  * the line, and two entries never interleave their engine calls. The chain idiom is the shared
  * factory's ({@link chainOf}); what this file owns is the process-wide scope of it.

@@ -121,6 +121,10 @@ export interface PanelPort {
   dismissPluginEvent(sessionId: string, workspaceRoot: string, cycle: string, plugin: string): Promise<Outcome>
   /** Open, on the host, the session that works one node of one line: the plan's prompt goes in as the first instruction. */
   openNodeSession(sessionId: string, workspaceRoot: string, cycle: string, node: string): Promise<Outcome>
+  /** Carry one named line forward: the engine re-plans and lands the legs it can, on the host's own serial chain. */
+  advanceCycle(sessionId: string, workspaceRoot: string, cycle: string): Promise<Outcome>
+  /** Retry one faulted cell: the stranded ticket and claim are cleared, then the round opens again. */
+  retryNode(sessionId: string, workspaceRoot: string, cycle: string, node: string): Promise<Outcome>
   /** Hand a legacy record directory's migration to an agent: the host opens the session that does it. */
   consultMigration(sessionId: string, workspaceRoot: string): Promise<Outcome>
   /** Open the standing corner's route door: one session whose first word is the bare `/sw-route`. */
@@ -129,6 +133,8 @@ export interface PanelPort {
   consultConduct(sessionId: string, workspaceRoot: string): Promise<Outcome>
   /** Open a consult session to classify unassigned nodes in the current workspace. */
   consultUnassigned(sessionId: string, workspaceRoot: string): Promise<Outcome>
+  /** Open the workshop initialization session: the route skill's cold start runs `init` on a workspace with no record. */
+  consultInit(sessionId: string, workspaceRoot: string): Promise<Outcome>
 }
 
 /** What one endpoint call yields before the two branches are unfolded: the value, or why not. */
@@ -320,10 +326,13 @@ export const REMOTE_PARAM_ORDER: Readonly<Record<string, readonly string[]>> = {
   readPluginEvents: ['sessionId', 'workspaceRoot'],
   dismissPluginEvent: ['sessionId', 'workspaceRoot', 'cycle', 'plugin'],
   openNodeSession: ['sessionId', 'workspaceRoot', 'cycle', 'node'],
+  advanceCycle: ['sessionId', 'workspaceRoot', 'cycle'],
+  retryNode: ['sessionId', 'workspaceRoot', 'cycle', 'node'],
   consultMigration: ['sessionId', 'workspaceRoot'],
   consultRoute: ['sessionId', 'workspaceRoot'],
   consultConduct: ['sessionId', 'workspaceRoot'],
   consultUnassigned: ['sessionId', 'workspaceRoot'],
+  consultInit: ['sessionId', 'workspaceRoot'],
 }
 
 /** The arguments this endpoint call receives: laid out per the parameter table; keys absent from it are dropped. */
@@ -602,6 +611,27 @@ export const PANEL_FACE = {
   consultUnassigned: {
     endpoint: 'consultUnassigned',
     unfold: 'open',
+    args: (sessionId: string, workspaceRoot: string) => ({ sessionId, workspaceRoot }),
+  },
+  advanceCycle: {
+    endpoint: 'advanceCycle',
+    unfold: 'open',
+    /* The advance's answer is the node open's own shape: the session it landed, or why it refused.
+     * A parked line answers ok with no session — the panel prints nothing on it, the same silence
+     * a landed open keeps. */
+    args: (sessionId: string, workspaceRoot: string, cycle: string) => ({ sessionId, workspaceRoot, cycle }),
+  },
+  retryNode: {
+    endpoint: 'retryNode',
+    unfold: 'open',
+    /* And the same shape again: the retry leg's session when it lands, the host's own refusal code
+     * when the engine turned the retry or the re-dispatch down. */
+    args: (sessionId: string, workspaceRoot: string, cycle: string, node: string) => ({ sessionId, workspaceRoot, cycle, node }),
+  },
+  consultInit: {
+    endpoint: 'consultInit',
+    unfold: 'open',
+    /* And the consult silence: the session appears in DSH and runs the initialization itself. */
     args: (sessionId: string, workspaceRoot: string) => ({ sessionId, workspaceRoot }),
   },
 } satisfies { readonly [M in PanelMethod]: FaceOf<M> }

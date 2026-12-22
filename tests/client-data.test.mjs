@@ -18,7 +18,7 @@ import { fakeNamespace as namespaceStandin } from './helpers/dsh-standins.mjs'
 
 /* The endpoints the mounted namespace serves the panel's face through: the shared stand-in turns
  * each into a recorded plain call, answering the reading unless the case hands its own answer. */
-const NS_METHODS = ['watch', 'read', 'readSessions', 'addInstruction', 'archiveInstruction', 'reviveInstruction', 'removeInstruction', 'readConfig', 'setConfig', 'readNodeConfig', 'setNodeConfig', 'unsetNodeConfig', 'readPluginEvents', 'dismissPluginEvent', 'openNodeSession', 'consultMigration', 'consultRoute', 'consultConduct', 'consultUnassigned']
+const NS_METHODS = ['watch', 'read', 'readSessions', 'addInstruction', 'archiveInstruction', 'reviveInstruction', 'removeInstruction', 'readConfig', 'setConfig', 'readNodeConfig', 'setNodeConfig', 'unsetNodeConfig', 'readPluginEvents', 'dismissPluginEvent', 'openNodeSession', 'advanceCycle', 'retryNode', 'consultMigration', 'consultRoute', 'consultConduct', 'consultUnassigned', 'consultInit']
 const fakeNamespace = (answer) => namespaceStandin({ methods: NS_METHODS, answer })
 
 function fakeCarrier(answer = { ok: true, value: { workspaceRoot: 'C:\\ws' } }) {
@@ -226,6 +226,56 @@ test('the standing corner seam: the endpoints are consultRoute/consultConduct(se
     await other.consultConduct('s1', ''),
     { ok: false, code: 'no-session-service', detail: 'agents' },
     'the host half\'s refusal code crosses as it is, the panel spells the words',
+  )
+})
+
+test('the relay-door seam: advanceCycle and retryNode pass cycle/node positionally, and a landed door prints nothing', async () => {
+  const { calls, namespace } = fakeNamespace({ ok: true, value: { ok: true, session: 'session-minted' } })
+  const port = createPanelPort({ get: (name) => (name === 'remote.superworker' ? namespace : undefined) })
+
+  const advanced = await port.advanceCycle('s1', 'C:\\picked', 'c1')
+  const retried = await port.retryNode('s1', 'C:\\picked', 'c1', 'n1')
+
+  assert.deepEqual(advanced, { ok: true, text: '', session: 'session-minted' }, 'a landed advance prints nothing and says where it opened')
+  assert.deepEqual(retried, { ok: true, text: '', session: 'session-minted' })
+  assert.deepEqual(calls, [
+    { method: 'advanceCycle', values: ['s1', 'C:\\picked', 'c1'] },
+    { method: 'retryNode', values: ['s1', 'C:\\picked', 'c1', 'n1'] },
+  ])
+
+  /* A parked line answers ok with no session: the door landed, nothing opened, nothing to print. */
+  const parked = fakeNamespace({ ok: true, value: { ok: true, session: '' } })
+  const other = createPanelPort({ get: (name) => (name === 'remote.superworker' ? parked.namespace : undefined) })
+  assert.deepEqual(
+    await other.advanceCycle('s1', '', 'c1'),
+    { ok: true, text: '', session: '' },
+    'a parked line is the door\'s own ok, not a refusal the panel would print',
+  )
+
+  const refused = fakeNamespace({ ok: true, value: { ok: false, code: 'dispatch-refused', detail: 'cycle "c1" is not holding n9' } })
+  const down = createPanelPort({ get: (name) => (name === 'remote.superworker' ? refused.namespace : undefined) })
+  assert.deepEqual(
+    await down.retryNode('s1', '', 'c1', 'n9'),
+    { ok: false, code: 'dispatch-refused', detail: 'cycle "c1" is not holding n9' },
+    'the host half\'s refusal code crosses as it is, the panel spells the words',
+  )
+})
+
+test('the init-door seam: the endpoint is consultInit(sessionId, workspaceRoot), a landed call opens and prints nothing', async () => {
+  const { calls, namespace } = fakeNamespace({ ok: true, value: { ok: true, session: 'session-minted' } })
+  const port = createPanelPort({ get: (name) => (name === 'remote.superworker' ? namespace : undefined) })
+
+  const outcome = await port.consultInit('s1', 'C:\\picked')
+
+  assert.deepEqual(outcome, { ok: true, text: '', session: 'session-minted' })
+  assert.deepEqual(calls, [{ method: 'consultInit', values: ['s1', 'C:\\picked'] }])
+
+  const refused = fakeNamespace({ ok: false, error: { code: 'root-not-string', message: '' } })
+  const other = createPanelPort({ get: (name) => (name === 'remote.superworker' ? refused.namespace : undefined) })
+  assert.deepEqual(
+    await other.consultInit('s1', ''),
+    { ok: false, code: 'root-not-string' },
+    'the boundary refusal crosses as it is, the panel spells the words',
   )
 })
 
