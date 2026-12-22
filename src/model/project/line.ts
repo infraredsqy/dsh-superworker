@@ -10,7 +10,7 @@
  * asked of the cell and nowhere else (`gateOf` in `project/cell.ts`), and this
  * side never re-spells it.
  */
-import type { CycleReading, CycleState, HoldingReading, NodeReading, StepReading } from '../contract.ts'
+import type { CycleReading, CycleState, HoldingReading, NodeReading, ProjectReading, StepReading } from '../contract.ts'
 import type { SuperworkerCycle, SuperworkerStep } from '../records.ts'
 import { asList, cutAt, field, happenedAt, secondsBetween, text, toMoment } from '../fields.ts'
 import { belongsTo } from '../reading.ts'
@@ -201,4 +201,55 @@ export function finishCycle(
     parked,
     ...field('title', cycle.title),
   }
+}
+
+/**
+ * One line waiting to be launched, and what its first move would be: the subgraph facts a launch
+ * card is made of, and nothing more.
+ *
+ * Which lines count is the record's own five words, asked once: a line is waiting to be launched
+ * when its derived state is `idle` — not paused, not held (running), not stopped at a person's
+ * gate (waiting), not delivered (archived) — and its subgraph still holds an undelivered cell. No
+ * second state vocabulary is invented here; the exclusion of running and gate-held lines is the
+ * derived state's own reading, projected as it stands.
+ *
+ * `firstWave` counts the subgraph's undelivered cells that may start this moment — the reading's
+ * own `ready`: not started, every prerequisite delivered, nobody holding — since a wave is what
+ * could actually go out together, not a wish about the rest. `totalNodes` is the subgraph's own
+ * size, verbatim; a line the record gave no coloring for states `0` cells rather than borrowing
+ * the ones it happens to have walked, and (owning no undelivered subgraph cell) is not offered as
+ * a line to launch at all. `checkpoints` counts the undelivered cells whose mode the record wrote
+ * as `checkpoint` — the stops a person will be asked at, as the plan laid them down.
+ */
+export interface ReadyCycleReading {
+  readonly id: string
+  readonly title?: string
+  /** Subgraph cells that may start this moment: undelivered, unowed, unheld. */
+  readonly firstWave: number
+  /** The subgraph's own size, as the record colors it in; `0` when it colored nothing in. */
+  readonly totalNodes: number
+  /** Undelivered subgraph cells running in `checkpoint` mode. */
+  readonly checkpoints: number
+}
+
+/**
+ * Every line waiting to be launched, in record order.
+ * @param project - The reading at one moment; its cycles and cells are the whole input.
+ */
+export function readReadyCycles(project: ProjectReading): readonly ReadyCycleReading[] {
+  const out: ReadyCycleReading[] = []
+  for (const cycle of project.cycles) {
+    if (cycle.state !== 'idle') continue
+    const cells = project.nodes.filter((node) => node.ownedBy.includes(cycle.id))
+    const pending = cells.filter((node) => node.state !== 'completed')
+    if (pending.length === 0) continue
+    out.push({
+      id: cycle.id,
+      firstWave: pending.filter((node) => node.ready).length,
+      totalNodes: cells.length,
+      checkpoints: pending.filter((node) => node.mode === 'checkpoint').length,
+      ...field('title', cycle.title),
+    })
+  }
+  return out
 }

@@ -223,6 +223,10 @@ function contribute(
         workspaces,
         windows: api.windows,
         pluginUpdate: api.pluginUpdate,
+        /* The optional session-status face: DSH's completion reminders when the composition has
+         * them, the empty reading until then. Absence on a host without the service is the
+         * fallback road's own door. */
+        sessionStatus: api.sessionStatus,
       }),
     }, api.Panel),
   ]

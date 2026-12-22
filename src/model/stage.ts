@@ -10,6 +10,15 @@
  */
 
 /**
+ * The stage's other face: the line the record says finished last, and what that one completion
+ * was made of. The delivered past is read latest-first wherever this repo reads it; this reading
+ * names only the head of that past, as the facts a fresh-completion card is made of — which line,
+ * which node it last walked, whose session that was, and what the line's own steps measured.
+ */
+import type { ProjectReading, StepReading } from './contract.ts'
+import { field } from './fields.ts'
+
+/**
  * Which of the overview's empty stages this is: the fact, not the sentence. The three are told
  * apart because they are three different things to know about a workspace — the record holds no
  * node at all, it holds nodes but names no session that ever ran here, or it names sessions and
@@ -64,4 +73,83 @@ export function readStage(input: StageInput): StageReading {
       : 0,
     runnable: input.nodes !== null && input.nodes.some((one) => one.state === 'todo'),
   }
+}
+
+/** The line the record says finished last, in the facts a fresh-completion card is made of. */
+export interface LastDoneReading {
+  /** The line's own id; what the record calls it. */
+  readonly cycleId: string
+  /** The line's own title, when the record wrote one. */
+  readonly cycleTitle?: string
+  /** The cell its latest completed step walked; `null` when that step named no cell. */
+  readonly lastNodeId: string | null
+  /** That cell's own title, when the record wrote one. */
+  readonly lastNodeTitle?: string
+  /** The session that cell was opened on, carried out when the record itself names one. */
+  readonly lastNodeSessionId?: string
+  /** How many of the line's walked steps came to rest completed. */
+  readonly completedCount: number
+  /**
+   * What the line's completed steps measured, summed off their own start and end moments; `null`
+   * when not one of them carries both — never a `0` that would read as "this took no time".
+   */
+  readonly elapsedSeconds: number | null
+  /**
+   * The moment the latest completed step came to rest: this completion's identity. `null` when
+   * the record wrote no such moment — and then the completion has no identity to celebrate by.
+   */
+  readonly endedAt: Date | null
+}
+
+/**
+ * The delivered line that finished last, or `null` when the record holds no delivered line with a
+ * completed step. Among candidates the one whose completion moment stands latest wins; a line the
+ * record gave no moment for cannot be placed and stands behind every placed one — the past is
+ * read latest-first wherever this repo reads it, and an unplaced line is chosen only when nothing
+ * placed exists. Ties keep the record's own order: the first line the record wrote down is the
+ * one the past puts first.
+ *
+ * The last cell is the one the latest placed completed step walked — a step with no end moment
+ * took part in the count but cannot be placed, so it is never named the last. Every field the
+ * record did not write stays absent: no moment is invented, no session guessed.
+ * @param project - The reading at one moment; its cycles, cells and their steps are the whole input.
+ */
+export function readLastDone(project: ProjectReading): LastDoneReading | null {
+  let chosen: LastDoneReading | null = null
+  let chosenAt: Date | null = null
+  for (const cycle of project.cycles) {
+    if (cycle.state !== 'archived') continue
+    const done = cycle.path.filter((step) => step.result === 'completed')
+    if (done.length === 0) continue
+    let endedAt: Date | null = null
+    let last: StepReading | null = null
+    let seconds: number | null = null
+    for (const step of done) {
+      if (step.seconds !== null) seconds = (seconds ?? 0) + step.seconds
+      const at = step.endedAt
+      if (at !== null && (endedAt === null || at.getTime() >= endedAt.getTime())) {
+        endedAt = at
+        last = step
+      }
+    }
+    const node = last?.node === undefined ? undefined : project.nodeById[last.node]
+    const reading: LastDoneReading = {
+      cycleId: cycle.id,
+      lastNodeId: last?.node ?? null,
+      completedCount: done.length,
+      elapsedSeconds: seconds,
+      endedAt,
+      ...field('title', cycle.title),
+      ...field('lastNodeTitle', node?.title),
+      ...field('lastNodeSessionId', node?.session),
+    }
+    if (
+      chosen === null ||
+      (endedAt !== null && (chosenAt === null || endedAt.getTime() > chosenAt.getTime()))
+    ) {
+      chosen = reading
+      chosenAt = endedAt
+    }
+  }
+  return chosen
 }

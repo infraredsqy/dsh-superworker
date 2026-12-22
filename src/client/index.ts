@@ -11,10 +11,17 @@ import { injectAt } from './seams/context.ts'
 import { createPanelPort, NAMESPACE, REMOTE_PARAM_ORDER, REMOTE_STREAMS, serviceAt, type PanelPort } from './seams/data.ts'
 import { createLocalePort, LocaleProvider, localeOf, type LocaleService, type LocaleSource } from './seams/locale.ts'
 import { mountRemoteNamespace } from './seams/remote-mount.ts'
+import {
+  createSessionStatus,
+  foldSessionStatus,
+  sessionStatusSnapshotOf,
+  type SessionStatusSource,
+} from './seams/session-status.ts'
 import { createSessionWindows, type SessionWindows } from './seams/session-events.ts'
 import { currentSessionOf, knownSessionsOf, sessionsSnapshotOf } from './shared/sessions-view.ts'
 import { registerSeats, SEAT_WORD } from './mount.ts'
 import { SuperworkerPanel } from './views/panel.tsx'
+import type { PanelProps } from './views/panel.tsx'
 import { createDshPluginUpdate, type PluginUpdateSource } from './seams/plugin-update.ts'
 import { createPrefsSource, type PrefsStore } from './seams/prefs.ts'
 import { bridgeSessions } from './seams/session-bridge.ts'
@@ -49,6 +56,30 @@ export { createWorkspaceNav, PANEL_ORDER, SEAT_WORD } from './mount.ts'
 
 /** Why and which session a card opens: the session-list projections, readable off the bundle. */
 export { currentSessionOf, knownSessionsOf, sessionsSnapshotOf } from './shared/sessions-view.ts'
+
+/**
+ * The optional session-status seam and the celebration judgment, readable off the bundle: the
+ * duck-typed roads onto DSH's session-status table, and the dedupe-gated verdict over one
+ * finished line. Types only besides the functions — nothing here imports the DSH package itself.
+ */
+export {
+  celebrationOf,
+  createCelebrationGate,
+  createSessionStatus,
+  factsOfLastDone,
+  foldSessionStatus,
+  sessionStatusAt,
+  sessionStatusSnapshotOf,
+} from './seams/session-status.ts'
+export type {
+  CelebrationFacts,
+  CelebrationGate,
+  CelebrationInput,
+  CelebrationVerdict,
+  SessionStatusRow,
+  SessionStatusSnapshot,
+  SessionStatusSource,
+} from './seams/session-status.ts'
 
 /**
  * The language machinery and the bundled tables, readable off the bundle.
@@ -86,6 +117,8 @@ export interface SuperworkerPanelApi {
   readonly windows: SessionWindows
   /** DSH-only update check and navigation seam. */
   readonly pluginUpdate: PluginUpdateSource
+  /** The optional session-status face: the empty reading until DSH's table lands, if it ever does. */
+  readonly sessionStatus: SessionStatusSource
   /** The panel itself, passed directly as the second argument of `slots.register`. */
   readonly Panel: (props: PanelArgs) => React.ReactElement
 }
@@ -106,6 +139,12 @@ export interface PanelArgs {
   readonly windows?: SessionWindows | undefined
   /** DSH-only update check and navigation seam; omitted on standalone hosts. */
   readonly pluginUpdate?: PluginUpdateSource | undefined
+  /**
+   * The session-status face, when this host has the seam: DSH's completion reminders behind one
+   * duck-typed face. Absent on hosts without it, and the celebration judgment falls back to what
+   * the panel knows on its own.
+   */
+  readonly sessionStatus?: SessionStatusSource | undefined
 }
 
 export function apply(ctx: unknown): void {
@@ -134,6 +173,7 @@ export function apply(ctx: unknown): void {
    * whenever the service arrives. */
   const windows = createSessionWindows(ctx)
   const pluginUpdate = createDshPluginUpdate(ctx)
+  const sessionStatus = createSessionStatus(ctx)
   const api: SuperworkerPanelApi = {
     id: PANEL_ID,
     /* A getter rather than a captured string: the panel's name is read by whoever asks, which may be
@@ -147,6 +187,7 @@ export function apply(ctx: unknown): void {
     locale,
     windows,
     pluginUpdate,
+    sessionStatus,
     Panel: Entry,
   }
   try {
@@ -172,7 +213,7 @@ export function apply(ctx: unknown): void {
  * the panel uses to check whether a record's session exists on this machine, and it is the
  * overview's window list, handed down raw — the pushed state the overview reads its windows from.
  */
-function Entry(props: PanelArgs & { readonly useSessions?: unknown }): React.ReactElement {
+function Entry(props: PanelArgs & { readonly useSessions?: unknown; readonly useSessionStatus?: unknown }): React.ReactElement {
   ensureStyle()
   /* `useSessions` is a real hook: the snapshot is fetched unconditionally; only picking the session falls to `??`. */
   const snapshot = sessionsSnapshotOf(props.useSessions)
@@ -183,26 +224,35 @@ function Entry(props: PanelArgs & { readonly useSessions?: unknown }): React.Rea
   bridgeSessions(snapshot)
   const sessionId = props.sessionId ?? currentSessionOf(snapshot)
   const knownSessions = React.useMemo(() => knownSessionsOf(snapshot), [snapshot])
+  /* The session-status roads, folded where the hooks legally run: the seat's own hook when the
+   * composition provides it, the context's service face beside or beneath it, `undefined` when
+   * this host has neither — the celebration judgment's fallback door. */
+  const sessionStatus = foldSessionStatus(sessionStatusSnapshotOf(props.useSessionStatus), props.sessionStatus)
+  /* The status source rides through to the panel as its own optional prop. The typed field lands
+   * on `PanelProps` with the integration wiring; until then this intersection is the one hand
+   * that carries it without widening the panel's own declared face. */
+  const panelProps: PanelProps & { readonly sessionStatus?: SessionStatusSource | undefined } = {
+    port: props.port,
+    sessionId,
+    /* The seat's own word, when it gave one: a cell that stands in a conversation hands it over,
+     * and the panel's main window reads it ahead of the line. The picked-up fallback above is a
+     * workspace key, not an identity, and is never handed over as this. */
+    ownSession: props.sessionId,
+    prefs: props.prefs,
+    openSession: props.openSession,
+    knownSessions,
+    workspaces: props.workspaces,
+    sessions: snapshot,
+    windows: props.windows,
+    pluginUpdate: props.pluginUpdate,
+    sessionStatus,
+  }
   /* The provider sits at this root rather than in `apply`: the language has to be readable while a
    * component draws, and this is the one point every pane passes through. The settings section is
    * not in this tree and wraps itself the same way. */
   return React.createElement(
     LocaleProvider,
     { source: props.locale },
-    React.createElement(SuperworkerPanel, {
-      port: props.port,
-      sessionId,
-      /* The seat's own word, when it gave one: a cell that stands in a conversation hands it over,
-       * and the panel's main window reads it ahead of the line. The picked-up fallback above is a
-       * workspace key, not an identity, and is never handed over as this. */
-      ownSession: props.sessionId,
-      prefs: props.prefs,
-      openSession: props.openSession,
-      knownSessions,
-      workspaces: props.workspaces,
-      sessions: snapshot,
-      windows: props.windows,
-      pluginUpdate: props.pluginUpdate,
-    }),
+    React.createElement(SuperworkerPanel, panelProps),
   )
 }
