@@ -630,6 +630,15 @@ test('The deployment carries a default model selection: the new session opens wi
   assert.deepEqual(rigging.agents.created[0].options.agentOptions, { provider: 'deepseek', model: 'chat' })
 })
 
+test('A default model selection that names a reasoning effort: the new session opens with the whole choice', async () => {
+  const selection = { provider: 'deepseek', model: 'chat', reasoningEffort: 'max' }
+  const rigging = rig({ defaultModel: { currentSelection: () => selection } })
+  const pending = openNodeSession(rigging.ctx, 's1', rigging.root, rigging.cycle, rigging.node)
+  await opened(rigging.agents.created)
+  await pending
+  assert.deepEqual(rigging.agents.created[0].options.agentOptions, selection)
+})
+
 test('No default model selection in the deployment: no agentOptions, the loop\'s own default takes over', async () => {
   const rigging = rig()
   const pending = openNodeSession(rigging.ctx, 's1', rigging.root, rigging.cycle, rigging.node)

@@ -226,8 +226,10 @@ export function workspaceRegistryOf(ctx: Context): WorkspaceRegistryPort | undef
 /**
  * The model selection a fresh session opens with: the route the dispatch named when it named one, else
  * the deployment's current choice (the same one a session opened through the host's own surface gets).
- * The service that knows the default is asked for by name on the spot, structurally — a host without
- * it (or one whose answer cannot be read) omits the selection and the loop's own defaults apply.
+ * The current choice is a whole selection — its reasoning effort is the one the host's own surface
+ * would use and rides on as it is. The service that knows the default is asked for by name on the
+ * spot, structurally — a host without it (or one whose answer cannot be read) omits the selection
+ * and the loop's own defaults apply.
  */
 export function modelSelectionOf(ctx: Context, named?: string): AgentOptions | undefined {
   const source = ctx.get('agentDefaultModel') as { currentSelection?: () => unknown } | undefined
@@ -241,13 +243,15 @@ export function modelSelectionOf(ctx: Context, named?: string): AgentOptions | u
   const asked = routeOf(named)
   if (asked !== undefined) return asked
   if (picked === null || typeof picked !== 'object') return undefined
-  const held = picked as { provider?: unknown; model?: unknown }
+  const held = picked as { provider?: unknown; model?: unknown; reasoningEffort?: unknown }
   const provider = nonEmpty(held.provider)
   const model = nonEmpty(held.model)
+  const reasoningEffort = nonEmpty(held.reasoningEffort) as AgentOptions['reasoningEffort'] | undefined
   if (provider === undefined && model === undefined) return undefined
   return {
     ...(provider === undefined ? {} : { provider }),
     ...(model === undefined ? {} : { model }),
+    ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
   }
 }
 
