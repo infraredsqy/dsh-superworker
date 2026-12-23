@@ -91,6 +91,12 @@ const PAIR_SLOP = 8
  */
 const OWN_LAYER = '.superworker-tools, .superworker-lens, .superworker-readout, .superworker-inspector'
 
+/**
+ * The inspector panel's one DOM id: the drawing stands one map at a time, so the 「节点配置」
+ * entry and the panel it opens can name each other without a registry.
+ */
+const INSPECTOR_PANEL_ID = 'superworker-node-inspector'
+
 function onOwnLayer(target: EventTarget | null): boolean {
   const element = target as Element | null
   return element !== null && typeof element.closest === 'function' && element.closest(OWN_LAYER) !== null
@@ -258,6 +264,17 @@ export function MapBody(props: {
     if (focusId !== null && drawn.some((node) => node.id === focusId)) return
     setFocusId(head)
   }, [scope, drawn, focusId, head, setDown])
+
+  /* The 「节点配置」 entry's hand-back: closing the panel hands the keyboard to the entry that
+   * opened it, so the way back in never needs a hunt. A closing that takes the selection with it
+   * (a press on the ground) unmounts the entry too, and the hand-back then lands nowhere. */
+  const inspectorOpener = React.useRef<HTMLButtonElement | null>(null)
+  const inspectorWasOpen = React.useRef(false)
+  React.useEffect(() => {
+    const was = inspectorWasOpen.current
+    inspectorWasOpen.current = inspectorOpen
+    if (was && !inspectorOpen) inspectorOpener.current?.focus({ preventScroll: true })
+  }, [inspectorOpen])
 
   /* The jump's cell ask: the same hand a press on a card is — the camera stands on that cell and
    * its ring is owed. Declared after the scope hand above, so when one press moves both (a cell
@@ -1058,6 +1075,27 @@ export function MapBody(props: {
         />
 
         <div className="superworker-tools">
+          {/* The focused cell's 「节点配置」 entry: the way back into the panel, standing while the
+            * panel is away and handing its seat over while it is open. The pill is the shared lens
+            * pill's face (`tokens.css`), the rail's own 28px height beside the two tools. */}
+          {canInspect && !inspectorShown ? (
+            <button
+              type="button"
+              ref={inspectorOpener}
+              className="superworker-lens-pill superworker-inspector-open"
+              aria-controls={INSPECTOR_PANEL_ID}
+              aria-label={t('config.node.inspector.open')}
+              title={t('config.node.inspector.open')}
+              onClick={() => setInspectorOpen(true)}
+            >
+              <svg viewBox="0 0 15 15" aria-hidden="true">
+                <path d="M2 4.7h11M2 10.3h11" />
+                <circle cx="5.9" cy="4.7" r="1.9" />
+                <circle cx="9.6" cy="10.3" r="1.9" />
+              </svg>
+              {t('config.node.inspector.title')}
+            </button>
+          ) : null}
           <button
             type="button"
             className="superworker-tool"
@@ -1087,14 +1125,13 @@ export function MapBody(props: {
           </button>
         </div>
 
-        {canInspect && focusNode !== null && inspector !== undefined ? (
+        {inspectorShown && focusNode !== null && inspector !== undefined ? (
           <NodeInspector
             {...inspector}
             node={focusNode}
-            hasOverride={props.nodeConfigs?.has(focusNode.id) ?? false}
-            open={inspectorOpen}
-            onToggle={() => setInspectorOpen((value) => !value)}
+            onToggle={() => setInspectorOpen(false)}
             onRefresh={props.onRefresh}
+            panelId={INSPECTOR_PANEL_ID}
           />
         ) : null}
 

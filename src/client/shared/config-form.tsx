@@ -477,6 +477,10 @@ function Row(props: {
       className={`superworker-cfgrow${disabled ? ' is-gated' : ''}${pending ? ' is-pending' : ''}`}
       data-key={row.key}
       data-override={overridden ? '' : undefined}
+      /* A row whose control is a field of its own (a route, a host name, a counted mode) — the
+       * map's narrow inspector stacks this row's name over a full-width control; the settings
+       * page reads the attribute not at all and keeps its two-column row. */
+      data-wide={row.kind === 'model' || row.kind === 'text' || row.modeCount === true ? '' : undefined}
       aria-busy={pending ? true : undefined}
     >
       <div className="superworker-cfgrowname">

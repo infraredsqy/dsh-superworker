@@ -1,23 +1,26 @@
 /**
- * Right-side collapsible node configuration inspector mounted over the map canvas.
- *
- * Reuses the exact configuration form primitives (`config-form.tsx`) used by `config.tsx` so
- * node overrides, inheritance, plugin routing controls, and reset/inherit actions behave identically.
- * Completed nodes render read-only. Collapsing folds the body back into its anchored header so the
- * surrounding map canvas never shifts or reflows.
+ * The map's floating node configuration panel, opened from the field's own 「节点配置」 entry and
+ * closed by its head's ×. Reuses the exact configuration form primitives (`config-form.tsx`) used
+ * by `config.tsx` so node overrides, inheritance, plugin routing controls, and reset/inherit
+ * actions behave identically. Completed nodes render read-only. The head is fixed — caption,
+ * state, whole title, close — and the form scrolls under it, so the map's camera never moves and
+ * the title and the way out stay reachable however long either grows.
  */
 import * as React from 'react'
+import { bucketOf } from '../../model/index.ts'
 import type { SuperworkerConfigReading } from '../../host/project-config.ts'
 import type { NodeReading } from '../../model/index.ts'
 import type { PanelPort } from '../seams/data.ts'
 import { useT } from '../seams/locale.ts'
 import { configPageOf, LOCAL_HOST } from '../shared/config-rows.ts'
-import { configLockKey, configLockPrefix, ModulesSection, Section, type RowWiring, type Write } from '../shared/config-form.tsx'
+import { configLockKey, configLockPrefix, ModulesSection, Rows, type RowWiring, type Write } from '../shared/config-form.tsx'
 import type { Outcome } from '../shared/failure.ts'
+import { BucketMark } from '../shared/marks.tsx'
 import { nodeHover, nodeName } from '../shared/nodes.ts'
 import type { Load as LoadOf, Note } from '../shared/outcome.ts'
-import { ChevronMark } from '../shared/widgets.tsx'
+import { inspectorStatusWord } from '../shared/words.ts'
 import { useConfigWriteLoop, useNoteLineNotes } from '../shared/config-write-loop.ts'
+import { ChevronMark } from '../shared/widgets.tsx'
 import type { PanelHost } from './notice.tsx'
 
 type Load = LoadOf<SuperworkerConfigReading>
@@ -42,17 +45,18 @@ export interface InspectorBundle {
 
 export interface NodeInspectorProps extends InspectorBundle {
   readonly node: NodeReading
-  readonly hasOverride: boolean
-  readonly open: boolean
   readonly onToggle: () => void
   readonly onRefresh: () => void
+  /** The panel's DOM id, so the map's 「节点配置」 entry can name it (`aria-controls`). */
+  readonly panelId: string
 }
 
 export function NodeInspector(props: NodeInspectorProps): React.ReactElement {
-  const { port, sessionId, workspaceRoot, node, open, onToggle, onRefresh, onNote } = props
+  const { port, sessionId, workspaceRoot, node, onToggle, onRefresh, onNote } = props
   const panelHost: PanelHost = props.host ?? LOCAL_HOST
   const t = useT()
   const readOnly = node.state === 'completed'
+  const bucket = bucketOf(node)
   const notes = useNoteLineNotes(onNote)
   /* The write → read-back → release protocol is the shared loop (`config-write-loop.ts`): this
    * surface's scope key is the node's own lock prefix. */
@@ -69,14 +73,27 @@ export function NodeInspector(props: NodeInspectorProps): React.ReactElement {
     return out
   }, [loop.pending, prefix])
 
+  /* The opener's hand-off: the panel answers the 「节点配置」 entry by putting the keyboard on the
+   * close control, so a reader who travelled here by key is already inside the panel the press
+   * promised. A pointer's press shows nothing for it — the mark is the engine's own focus-visible. */
+  const closeRef = React.useRef<HTMLButtonElement | null>(null)
   React.useEffect(() => {
-    if (!open || sessionId.length === 0) return undefined
+    closeRef.current?.focus({ preventScroll: true })
+  }, [])
+
+  /* The common block's own fold, the reference's one section affordance the module cards don't
+   * carry: a group head that folds its rows in place, apart from any module switch. Starts open —
+   * the panel opens onto the whole form, and the fold is a reader's move, not a default. */
+  const [commonOpen, setCommonOpen] = React.useState(true)
+
+  React.useEffect(() => {
+    if (sessionId.length === 0) return undefined
     return loop.read(
       () => port.readNodeConfig(sessionId, workspaceRoot, node.id),
       (next) => setNodeLoad({ nodeId: node.id, load: next }),
       prefix,
     )
-  }, [open, sessionId, workspaceRoot, node.id, port, revision, prefix, loop.read])
+  }, [sessionId, workspaceRoot, node.id, port, revision, prefix, loop.read])
 
   const send = React.useCallback((write: () => Promise<Outcome>, lockKeys: readonly string[]): void => {
     loop.send(write, lockKeys, {
@@ -119,48 +136,72 @@ export function NodeInspector(props: NodeInspectorProps): React.ReactElement {
 
   return (
     <aside
-      className={`superworker-inspector${open ? ' is-open' : ''}${readOnly ? ' is-readonly' : ''}`}
+      id={props.panelId}
+      className={`superworker-inspector${readOnly ? ' is-readonly' : ''}`}
       data-node-id={node.id}
+      data-state={bucket}
       aria-label={t('config.node.inspector.title')}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return
+        event.stopPropagation()
+        onToggle()
+      }}
     >
       <div className="superworker-inspector-head">
-        <button
-          type="button"
-          className="superworker-inspector-toggle"
-          aria-expanded={open}
-          aria-label={t(open ? 'config.node.inspector.collapse' : 'config.node.inspector.open')}
-          title={nodeHover(node)}
-          onClick={onToggle}
-        >
-          <ChevronMark className="superworker-inspector-chevron" />
-          <span className="superworker-inspector-name">{nodeName(node)}</span>
-          {props.hasOverride ? (
-            <span
-              className="superworker-mnode-override"
-              title={t('config.node.override.badge')}
-              aria-label={t('config.node.override.badge')}
-            />
-          ) : null}
+        <div className="superworker-inspector-top">
+          <span className="superworker-inspector-caption">{t('config.node.inspector.title')}</span>
+          <span className="superworker-inspector-status">
+            <BucketMark bucket={bucket} />
+            <span className="superworker-inspector-stateword">{inspectorStatusWord(t, node, bucket)}</span>
+          </span>
           {readOnly ? <span className="superworker-inspector-ro">{t('config.node.inspector.readonly')}</span> : null}
-        </button>
-      </div>
-      {open ? (
-        <div className="superworker-inspector-body" role="region" aria-label={t('config.node.inspector.title')}>
-          {page === null || wiring === null ? null : (
-            <React.Fragment>
-              {page.common.length > 0 ? (
-                <Section
-                  block="common"
-                  title={t('config.section.common')}
-                  rows={page.common}
-                  wiring={wiring}
-                />
-              ) : null}
-              <ModulesSection page={page} wiring={wiring} />
-            </React.Fragment>
-          )}
+          <button
+            type="button"
+            ref={closeRef}
+            className="superworker-inspector-close"
+            aria-label={t('config.node.inspector.collapse')}
+            title={t('config.node.inspector.collapse')}
+            onClick={onToggle}
+          >
+            <svg viewBox="0 0 15 15" aria-hidden="true">
+              <path d="M4 4l7 7M11 4l-7 7" />
+            </svg>
+          </button>
         </div>
-      ) : null}
+        {/* The card's own name, whole: the head is the one place the title reads without being cut,
+         * so it wraps rather than ellipsises, and the map's readout plate keeps the long title while
+         * the panel is closed. */}
+        <h1 className="superworker-inspector-title" title={nodeHover(node)}>{nodeName(node)}</h1>
+      </div>
+      <div className="superworker-inspector-body" role="region" aria-label={t('config.node.inspector.title')}>
+        {page === null || wiring === null ? null : (
+          <React.Fragment>
+            {page.common.length > 0 ? (
+              <section className="superworker-cfgsec" data-block="common">
+                <div className="superworker-inspector-fold">
+                  <button
+                    type="button"
+                    className="superworker-inspector-foldhead"
+                    aria-expanded={commonOpen}
+                    aria-controls={`${props.panelId}-common`}
+                    onClick={() => setCommonOpen((open) => !open)}
+                  >
+                    <ChevronMark className="superworker-inspector-foldchev" />
+                    <span className="superworker-cfgsecname">{t('config.section.common')}</span>
+                  </button>
+                  <span className="superworker-cfgserule" aria-hidden="true" />
+                </div>
+                {commonOpen ? (
+                  <div className="superworker-cfgrows" id={`${props.panelId}-common`}>
+                    <Rows rows={page.common} wiring={wiring} />
+                  </div>
+                ) : null}
+              </section>
+            ) : null}
+            <ModulesSection page={page} wiring={wiring} />
+          </React.Fragment>
+        )}
+      </div>
     </aside>
   )
 }

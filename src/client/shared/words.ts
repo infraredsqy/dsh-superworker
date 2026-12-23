@@ -26,6 +26,7 @@ import type {
   LastDoneReading,
   GateReading,
   IssueState,
+  NodeBucket,
   OverviewEnding,
   OverviewWindow,
   NodeReading,
@@ -585,6 +586,20 @@ export function cardStatusWord(
     return { kind: 'readiness', word: t(node.ready ? 'state.ready' : 'state.next') }
   }
   return null
+}
+
+/**
+ * The word the node inspector's head says beside the cell's mark: the state vocabulary's own word
+ * for the bucket the model already judged — the gate's kind when there is one, and for an unstarted
+ * cell the same readiness pair the card's foot says, so a cell never reads one way on the map and
+ * another in the panel that serves it.
+ */
+export function inspectorStatusWord(t: Translate, node: NodeReading, bucket: NodeBucket): string {
+  if (bucket === 'done') return t('state.done')
+  if (bucket === 'run') return t('state.running')
+  if (bucket === 'gate') return node.gate !== null ? gateWord(t, node.gate) : t('state.shelved')
+  if (bucket === 'shelved') return t('state.shelved')
+  return t(node.ready ? 'state.ready' : 'state.next')
 }
 
 /* ---- The config page's own vocabulary ------------------------------------- */
