@@ -732,12 +732,12 @@ const recordUnstarted = () => ({
 /** The folded drawer's pieces, read where the reader sees them: the handle is asked first, and the
  * pieces are the panel it opened. */
 async function launchDrawer(mounted) {
-  const handle = mounted.container.querySelector('#pane-overview .superworker-odrawer-handle')
+  const handle = mounted.container.querySelector('.superworker-odrawer-handle')
   if (handle === null) return null
   await mounted.act(async () => {
     handle.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
   })
-  const drawer = mounted.container.querySelector('#pane-overview .superworker-odrawer')
+  const drawer = mounted.container.querySelector('.superworker-odrawer')
   if (drawer === null) return null
   return {
     handle,

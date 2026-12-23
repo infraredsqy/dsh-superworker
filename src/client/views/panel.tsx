@@ -778,8 +778,8 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
               stands at a person's gate, the session's windows (`overview === null` guards the very
               first beat); while the record idles, the cockpit's frameless stage — the ready state,
               the turned-over one, or, for the corners neither claims, the older empty sentence.
-              The launch drawer's handle hangs on the pane's right edge beside all of them, and the
-              whole control stands down only while the celebration owns the stage. */}
+              The launch drawer hangs on the page itself (below), not in the pane: only the page's
+              edge is the edge the reader sees. */}
           <PaneFrame id="overview" active={effectiveTab === 'overview'} noNodes={false} fill className="superworker-ohost superworker-corner-host">
             {cockpitKind !== null ? (
               cockpitKind === 'ready' ? (
@@ -832,16 +832,6 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
                     retryLabel={t('overview.retry')}
                   />
                 : <OverviewEmptyStage said={emptySaid} />}
-            <OverviewLaunch
-              ready={ready}
-              featured={featuredId}
-              hidden={celebration !== null}
-              busy={consulting || launching !== null}
-              onFeature={setFeatured}
-              onLaunch={launchCycle}
-              onRoute={consultRoute}
-              switchBeat={switchBeat}
-            />
           </PaneFrame>
 
           <BoardPane
@@ -946,6 +936,26 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
           </div>
         )
       )}
+
+      {/* The launch drawer hangs on the page itself, not in the pane: the handle pins to the page's
+          own right edge (`overview.css`) — the edge the reader sees — where the pane would have
+          stopped it one padding-ring short, and the pane box would have clipped anything asked to
+          reach past it. The reaches it kept from standing inside the pane: the whole control was
+          hidden with the pane's tab, and it never stood over a notice (the stage's own gate), so
+          the gate here keeps both. The celebration stands over it and the whole control stands
+          down (`hidden`), as before. */}
+      {legacy === null && nothing === null && effectiveTab === 'overview' ? (
+        <OverviewLaunch
+          ready={ready}
+          featured={featuredId}
+          hidden={celebration !== null}
+          busy={consulting || launching !== null}
+          onFeature={setFeatured}
+          onLaunch={launchCycle}
+          onRoute={consultRoute}
+          switchBeat={switchBeat}
+        />
+      ) : null}
 
       {/* The celebration is the page's own takeover, not a card inside the pane: it lays over the
           whole footprint — the mask and the band reach the page's edges (`overview.css`), where the

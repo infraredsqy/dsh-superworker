@@ -1,10 +1,10 @@
 /**
- * The 当前页's folded launch drawer on its right edge — the launch corner's replacement on this
+ * The 当前页's folded launch drawer on the page's right edge — the launch corner's replacement on
  * page, and the one place every line waiting to be launched stays reachable: every ready line the
  * main stage is not fronting is a row in the panel, each with its explicit `启动` press (the
  * advance goes straight out), and the graph's own door (`/sw-route`) sits at the foot.
  *
- * The drawer is folded, not resident: a slim handle keeps the door on the pane's right edge, and
+ * The drawer is folded, not resident: a slim handle keeps the door on the page's right edge, and
  * one press of it toggles the panel, which stands beside the handle while it is open. The fold
  * closes itself the way the v10 prototype's did — a click on the pane that is none of the
  * drawer's folds it back, and Esc folds it and hands the reader back to the handle. The whole

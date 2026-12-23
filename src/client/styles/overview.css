@@ -1484,7 +1484,9 @@
 /* ---- The folded launch drawer ------------------------------------------------
  * The 当前页's own edge control: a slim handle keeps the door on the right edge, vertically
    centred, and the panel it opens hangs beside it — every ready line the stage is not fronting,
-   each with its explicit start press, and the graph door at the foot. Both wear the soft
+   each with its explicit start press, and the graph door at the foot. The drawer mounts at the
+   page's root (`panel.tsx`), so this right edge is the page's own — the plugin area's edge — not
+   the content box one padding-ring in. Both wear the soft
    elevation material, like every floating control here. The panel stands under the same height
    cap with the list scrolling inside itself, so a plan with many lines neither truncates them nor
    moves the page; its entrance is the one short slide out of the edge the v10 prototype drew

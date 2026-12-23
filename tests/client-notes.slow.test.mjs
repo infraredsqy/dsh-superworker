@@ -256,15 +256,15 @@ test('the shared corner stands on the two record-one views, and the 当前页 ke
     }
 
     /* The 当前页 replaced its corner with the folded drawer: the handle keeps the door on the
-     * pane's edge, the start presses are explicit once the fold opens, and the one skill door it
+     * page's edge, the start presses are explicit once the fold opens, and the one skill door it
      * keeps is the graph's — the line's own road is the stage's subject. */
     await mounted.openView('pane-overview')
     assert.equal(mounted.container.querySelector('#pane-overview .superworker-ofab'), null, 'the overview carries no corner disc')
-    const handle = mounted.container.querySelector('#pane-overview .superworker-odrawer-handle')
-    assert.notEqual(handle, null, 'the overview carries the drawer\u2019s handle on its edge')
-    assert.equal(mounted.container.querySelector('#pane-overview .superworker-odrawer'), null, 'the panel waits folded behind it')
+    const handle = mounted.container.querySelector('.superworker-odrawer-handle')
+    assert.notEqual(handle, null, 'the overview carries the drawer\u2019s handle on the page\u2019s edge')
+    assert.equal(mounted.container.querySelector('.superworker-odrawer'), null, 'the panel waits folded behind it')
     await press(mounted, handle)
-    const drawer = mounted.container.querySelector('#pane-overview .superworker-odrawer')
+    const drawer = mounted.container.querySelector('.superworker-odrawer')
     assert.notEqual(drawer, null, 'the handle\u2019s ask opened the panel')
     assert.equal(drawer.textContent.includes('/sw-route'), true, 'the drawer wears the graph invocation')
     assert.equal(drawer.textContent.includes('/sw-conduct'), false, 'the drawer carries no line door')
