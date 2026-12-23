@@ -1,10 +1,13 @@
 /* The map's press grammar, on the built panel: one press selects a card, a press on the card already
  * selected answers nothing, a press on the ground lets the card go, and the way into a session is a
- * double press or a held press.
+ * held press (or the keyboard's activation on the card in hand) — a second press is never a way in.
+ * The card's quick config entry shows for a resting desk pointer or the keyboard's travel, opens the
+ * panel straight onto its card, and never shows for a touch; the panel closes by × or Escape while
+ * the selection stays, and a press on the ground lets both go.
  *
  * What is pinned here is which card the page is reading and when a session is asked for — never the
- * paint of either. The pair and the hold are both read off real clocks, so this file carries the
- * `.slow` suffix: `npm test` holds it out of the fast lane and `SW_SLOW=1 npm test` runs it.
+ * paint of either. The hold is read off a real clock, so this file carries the `.slow` suffix:
+ * `npm test` holds it out of the fast lane and `SW_SLOW=1 npm test` runs it.
  *
  * Needs `lib/client.js`; `npm test` builds it first.
  *
@@ -15,7 +18,7 @@ import assert from 'node:assert/strict'
 import { bundleSkip, openBoardPane } from './helpers/client-shell.mjs'
 import { json } from './helpers/record-fixtures.mjs'
 import { press } from './helpers/client-interact.mjs'
-import { until } from './helpers/wait.mjs'
+import { drainFor, until } from './helpers/wait.mjs'
 
 /** Three cells on one chain, each born in a session this machine holds: three cards to move between. */
 const record = () => ({
@@ -48,6 +51,48 @@ const cardOf = (container, id) => container.querySelector(`#pane-nodes .superwor
 const selectedId = (container) => cards(container).find((card) => card.classList.contains('is-focused'))?.getAttribute('data-id') ?? null
 const readoutTitle = (container) => container.querySelector('#pane-nodes .superworker-readout .superworker-readout-title')?.textContent ?? null
 const fieldOf = (container) => container.querySelector('#pane-nodes .superworker-field')
+const canvasOf = (container) => container.querySelector('#pane-nodes .superworker-canvas')
+/** The quick config entry of one card: the card's sibling, never a control inside its press. */
+const quickOf = (container, id) => cardOf(container, id)?.nextElementSibling
+const panelOf = (container) => container.querySelector('#pane-nodes aside.superworker-inspector')
+const fixedEntryOf = (container) => container.querySelector('#pane-nodes .superworker-inspector-open')
+
+/** A desk pointer resting on a card, the way the engine sends it: `pointerType` is what the entry reads. */
+const hover = async (mounted, element, pointerType) => {
+  await mounted.act(async () => {
+    const event = new mounted.window.MouseEvent('pointerover', { bubbles: true })
+    Object.defineProperty(event, 'pointerType', { value: pointerType })
+    element.dispatchEvent(event)
+  })
+  await mounted.settle()
+}
+
+/** Reach an element by keyboard, the way the travel key does: the map hears the Tab first. */
+const keyboardTo = async (mounted, element) => {
+  await mounted.act(async () => {
+    fieldOf(mounted.container).dispatchEvent(new mounted.window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))
+    element.dispatchEvent(new mounted.window.FocusEvent('focusin', { bubbles: true }))
+  })
+  await mounted.settle()
+}
+
+/** Wait through a span with the act environment stood down, the way a real-clock mark runs. */
+const acrossSpan = async (ms) => {
+  const actEnvironment = globalThis.IS_REACT_ACT_ENVIRONMENT
+  globalThis.IS_REACT_ACT_ENVIRONMENT = false
+  try { await drainFor(ms) } finally { globalThis.IS_REACT_ACT_ENVIRONMENT = actEnvironment }
+}
+
+/** The hold's own span, read off the card the sheet dresses it on. */
+const holdSpanOf = (card) => Number(/--map-hold:\s*([\d.]+)ms/.exec(card.getAttribute('style') ?? '')?.[1] ?? 0)
+
+/** A touch's finger, and the touch event that carries it — the plain event with the lists added. */
+const touchEvent = (mounted, type, touches, changed) => {
+  const event = new mounted.window.Event(type, { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'touches', { value: touches })
+  Object.defineProperty(event, 'changedTouches', { value: changed })
+  return event
+}
 
 test('one press selects a card and names it in the readout; a press on the selected card answers nothing', { skip: bundleSkip }, async () => {
   const opened = []
@@ -62,19 +107,18 @@ test('one press selects a card and names it in the readout; a press on the selec
     const card = cardOf(mounted.container, first)
     assert.equal(readoutTitle(mounted.container), card.querySelector('.superworker-mtitle')?.textContent,
       'the readout carries the selected card\'s own title')
-    const canvas = mounted.container.querySelector('#pane-nodes .superworker-canvas')
-    const camera = canvas.getAttribute('style')
+    const camera = canvasOf(mounted.container).getAttribute('style')
 
-    /* The card already in hand, with no pair behind the press: it is already the answer, so neither
-     * the selection nor the camera moves, and no session is asked for. */
+    /* The card already in hand: it is already the answer, so neither the selection nor the camera
+     * moves, and no session is asked for — not even when the press is the second of a pair. */
+    await press(mounted, card, { x: 120, y: 90 })
     await press(mounted, card, { x: 120, y: 90 })
     assert.equal(selectedId(mounted.container), first, 'the selected card stays selected')
-    assert.equal(canvas.getAttribute('style'), camera, 'a press on the selected card moves no camera')
-    assert.deepEqual(opened, [], 'a press on the selected card opens no session')
+    assert.equal(canvasOf(mounted.container).getAttribute('style'), camera, 'a press on the selected card moves no camera')
+    assert.deepEqual(opened, [], 'no press on the selected card opens a session, however quick the two land')
 
-    /* A different card, at a different point on the page: the press is its own, so it takes the
-     * selection, the readout follows it, and no session is asked for. The two points are the pair's
-     * own tell — two presses on one point within the window would be a double press instead. */
+    /* A different card: the press takes the selection, the readout follows it, and no session is
+     * asked for. */
     const second = first === 'n1' ? 'n2' : 'n1'
     await press(mounted, cardOf(mounted.container, second), { x: 420, y: 90 })
     assert.equal(selectedId(mounted.container), second, 'the press takes the selection')
@@ -85,7 +129,31 @@ test('one press selects a card and names it in the readout; a press on the selec
   })
 })
 
-test('the keyboard has no pair and no hold, so one activation on the card in hand goes to its session', { skip: bundleSkip }, async () => {
+test('a double press is not a way in: a quick second press at the card\'s old place is the ground letting the card go', { skip: bundleSkip }, async () => {
+  const opened = []
+  await openBoardPane({
+    record: record(),
+    useSessions: sessionsOf(['s-one', 's-two', 's-three']),
+    openSession: (target) => { opened.push(target) },
+    mode: 'map',
+  }, async (mounted) => {
+    const first = selectedId(mounted.container)
+    const other = first === 'n1' ? 'n2' : 'n1'
+    const card = cardOf(mounted.container, other)
+    const at = { x: 300, y: 140 }
+    /* The first press selects the card and re-aims the camera: in the page, the card no longer
+     * stands where the pointer does. */
+    await press(mounted, card, at)
+    assert.equal(selectedId(mounted.container), other, 'the first press selected the card')
+    /* The second press lands on the ground where the card used to stand: with the double press gone,
+     * it is the ground's own press, and the card it finds there is let go. */
+    await press(mounted, fieldOf(mounted.container), at)
+    assert.equal(selectedId(mounted.container), null, 'the press that lands on the ground lets the card go')
+    assert.deepEqual(opened, [], 'no second press ever opens a session')
+  })
+})
+
+test('the keyboard has no hold, so one activation on the card in hand goes to its session', { skip: bundleSkip }, async () => {
   const opened = []
   await openBoardPane({
     record: record(),
@@ -109,7 +177,7 @@ test('the keyboard has no pair and no hold, so one activation on the card in han
     assert.equal(selectedId(mounted.container), other, 'the keyboard selects the card it reached')
     assert.deepEqual(opened, [], 'the first activation asks for no session')
 
-    /* The second goes to it: the keyboard has no pair to give, and asking twice is the whole way in. */
+    /* The second goes to it: asking twice is the keyboard's whole way in. */
     await activate(cardOf(mounted.container, other))
     assert.deepEqual(opened, [SESSION_OF[other]],
       'the card already in hand answers the keyboard with its session')
@@ -126,8 +194,7 @@ test('a press on the ground lets the card go: nothing stays selected, and the ca
   }, async (mounted) => {
     const before = selectedId(mounted.container)
     assert.notEqual(before, null, 'a card is in hand to let go of')
-    const canvas = mounted.container.querySelector('#pane-nodes .superworker-canvas')
-    const camera = canvas.getAttribute('style')
+    const camera = canvasOf(mounted.container).getAttribute('style')
     assert.equal(mounted.container.querySelector('#pane-nodes .superworker-readout').hasAttribute('hidden'), false,
       'the readout stands while a card is in hand')
 
@@ -135,12 +202,12 @@ test('a press on the ground lets the card go: nothing stays selected, and the ca
     assert.equal(selectedId(mounted.container), null, 'the ground holds no card, so nothing is selected')
     assert.equal(mounted.container.querySelector('#pane-nodes .superworker-readout').hasAttribute('hidden'), true,
       'no card in hand, no readout')
-    assert.equal(canvas.getAttribute('style'), camera, 'letting go of a card is not asking for the overview: the camera stood still')
+    assert.equal(canvasOf(mounted.container).getAttribute('style'), camera, 'letting go of a card is not asking for the overview: the camera stood still')
     assert.deepEqual(opened, [], 'a press on the ground opens no session')
   })
 })
 
-test('a double press on a card goes to its session, whether or not the page was already reading it', { skip: bundleSkip }, async () => {
+test('a drag that ends on the ground and a wheel that zooms both leave the card in hand', { skip: bundleSkip }, async () => {
   const opened = []
   await openBoardPane({
     record: record(),
@@ -148,37 +215,40 @@ test('a double press on a card goes to its session, whether or not the page was 
     openSession: (target) => { opened.push(target) },
     mode: 'map',
   }, async (mounted) => {
+    /* The gestures are judged on a card the reader chose, not on the one the pane opened with: a
+     * choice the drawing hands back on its own would be invisible against the opening card. */
     const first = selectedId(mounted.container)
-    const other = first === 'n1' ? 'n2' : 'n1'
-    const card = cardOf(mounted.container, other)
-    await press(mounted, card)
-    await press(mounted, card)
-    assert.equal(selectedId(mounted.container), other, 'the pair leaves the card it pressed in hand')
-    assert.deepEqual(opened, [SESSION_OF[other]],
-      'the pair goes to that card\'s session, and to nothing else')
-  })
-})
+    const inHand = first === 'n1' ? 'n2' : 'n1'
+    await press(mounted, cardOf(mounted.container, inHand), { x: 420, y: 90 })
+    assert.equal(selectedId(mounted.container), inHand, 'the reader\'s own press put the card in hand')
 
-test('the pair counts where the press landed, even after the camera moved the card away', { skip: bundleSkip }, async () => {
-  const opened = []
-  await openBoardPane({
-    record: record(),
-    useSessions: sessionsOf(['s-one', 's-two', 's-three']),
-    openSession: (target) => { opened.push(target) },
-    mode: 'map',
-  }, async (mounted) => {
-    const first = selectedId(mounted.container)
-    const other = first === 'n1' ? 'n2' : 'n1'
-    const card = cardOf(mounted.container, other)
-    const at = { x: 300, y: 140 }
-    /* The first half selects the card and re-aims the camera: in the page, the card no longer stands
-     * where the pointer does. The second half is where a double press really lands. */
-    await press(mounted, card, at)
-    assert.equal(selectedId(mounted.container), other, 'the first half selected the card')
-    await press(mounted, fieldOf(mounted.container), at)
-    assert.equal(selectedId(mounted.container), other, 'the second half leaves the card in hand')
-    assert.deepEqual(opened, [SESSION_OF[other]],
-      'the press that lands where the card used to stand is still the pair')
+    /* The press that pans: it comes down on the ground, wanders past the pan's own tolerance, and
+     * its click lands back on the ground it ended over. That click is the drag's own trail, not a
+     * press on the ground — the card stays in hand. */
+    const field = fieldOf(mounted.container)
+    const cameraBefore = canvasOf(mounted.container).getAttribute('style')
+    await mounted.act(async () => {
+      field.dispatchEvent(new mounted.window.MouseEvent('pointerdown', { bubbles: true, clientX: 300, clientY: 140 }))
+      field.dispatchEvent(new mounted.window.MouseEvent('pointermove', { bubbles: true, clientX: 380, clientY: 220 }))
+      field.dispatchEvent(new mounted.window.MouseEvent('pointerup', { bubbles: true, clientX: 380, clientY: 220 }))
+      field.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true, clientX: 380, clientY: 220, detail: 1 }))
+    })
+    await mounted.settle()
+    assert.notEqual(canvasOf(mounted.container).getAttribute('style'), cameraBefore, 'the press really panned: the camera moved')
+    assert.equal(selectedId(mounted.container), inHand, 'a drag that ends on the ground does not let the card go')
+
+    /* The wheel zooms around the pointer: the camera turns, and the card it was reading is still
+     * the card in hand — a zoom is not the ground's press. */
+    const cameraZoomed = canvasOf(mounted.container).getAttribute('style')
+    await mounted.act(async () => {
+      field.dispatchEvent(new mounted.window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -120 }))
+    })
+    await mounted.settle()
+    assert.notEqual(canvasOf(mounted.container).getAttribute('style'), cameraZoomed, 'the wheel really zoomed: the camera moved')
+    assert.equal(selectedId(mounted.container), inHand, 'a zoom leaves the card in hand')
+    assert.equal(readoutTitle(mounted.container), cardOf(mounted.container, inHand).querySelector('.superworker-mtitle')?.textContent,
+      'the readout still names the card both gestures spared')
+    assert.deepEqual(opened, [], 'neither gesture asks for a session')
   })
 })
 
@@ -211,10 +281,10 @@ test('a press held on a card closes its ring and takes that card\'s session; let
     assert.equal(selectedId(mounted.container), other, 'the press is still a press: the card is selected')
     assert.deepEqual(opened, [], 'a press let go of early opens nothing')
 
-    /* A hold run to its end: the session answers the ring closing. The span is the one the sheet is
-     * handed, so the case reads it off the card rather than guessing a number — and it waits on the
-     * answer itself, not on a sleep beside it. */
-    const span = Number(/--map-hold:\s*([\d.]+)ms/.exec(card.getAttribute('style') ?? '')?.[1] ?? 0)
+    /* A hold run to its end: the session answers the ring closing, once. The span is the one the
+     * sheet is handed, so the case reads it off the card rather than guessing a number — and it
+     * waits on the answer itself, not on a sleep beside it. */
+    const span = holdSpanOf(card)
     assert.ok(span > 0, `the card carries the hold's own span: ${card.getAttribute('style') ?? '(none)'}`)
     /* The timer is real clock time and the drawing it schedules is production work, so the wait runs
      * inside one act: the session landing and the ring coming off are the same commit. */
@@ -225,5 +295,199 @@ test('a press held on a card closes its ring and takes that card\'s session; let
     assert.equal(card.classList.contains('is-held'), false, 'the ring has run its turn')
     assert.deepEqual(opened, [SESSION_OF[other]],
       'the hold ran out and took that card\'s session')
+    /* The release that follows the answered hold is its trail, not a second press: no other session,
+     * and the click the engine synthesizes for it lands nowhere. */
+    await mounted.act(async () => {
+      card.dispatchEvent(new mounted.window.MouseEvent('pointerup', { bubbles: true }))
+      card.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true, detail: 1 }))
+    })
+    await mounted.settle()
+    assert.deepEqual(opened, [SESSION_OF[other]], 'a hold triggers once: the trail opens nothing further')
+  })
+})
+
+test('a hold that drags off its card, is cancelled, or meets a second finger never opens the session', { skip: bundleSkip }, async () => {
+  const opened = []
+  await openBoardPane({
+    record: record(),
+    useSessions: sessionsOf(['s-one', 's-two', 's-three']),
+    openSession: (target) => { opened.push(target) },
+    mode: 'map',
+  }, async (mounted) => {
+    const first = selectedId(mounted.container)
+    const span = holdSpanOf(cardOf(mounted.container, first))
+    assert.ok(span > 0, 'the card carries the hold\'s own span')
+    /* Three cards, one per gesture: a leak names the session of exactly the card whose hold fired. */
+    const [dragCard, cancelCard, pinchCard] = ['n1', 'n2', 'n3'].map((id) => cardOf(mounted.container, id))
+    assert.ok(dragCard !== null && cancelCard !== null && pinchCard !== null, 'three cards to gesture on')
+
+    /* The press wanders past the hold's own tolerance with the page: the ring is put down and the
+     * span runs out to nothing. */
+    await mounted.act(async () => {
+      dragCard.dispatchEvent(new mounted.window.MouseEvent('pointerdown', { bubbles: true }))
+      dragCard.dispatchEvent(new mounted.window.MouseEvent('pointermove', { bubbles: true, clientX: 260, clientY: 80 }))
+    })
+    assert.equal(dragCard.classList.contains('is-held'), false, 'the wandering press is a drag: the ring is off')
+
+    /* The engine cancels the pointer out from under the press: the same quiet end. */
+    await mounted.act(async () => {
+      cancelCard.dispatchEvent(new mounted.window.MouseEvent('pointerdown', { bubbles: true }))
+    })
+    assert.equal(cancelCard.classList.contains('is-held'), true, 'a fresh press counts again')
+    await mounted.act(async () => {
+      cancelCard.dispatchEvent(new mounted.window.MouseEvent('pointercancel', { bubbles: true }))
+    })
+    assert.equal(cancelCard.classList.contains('is-held'), false, 'a cancelled press puts the ring down')
+
+    /* A second finger joins a hold on the touch road: the two fingers are a pinch, never a session. */
+    const fingerAt = (id, x, y) => ({ identifier: id, clientX: x, clientY: y })
+    await mounted.act(async () => {
+      pinchCard.dispatchEvent(touchEvent(mounted, 'touchstart', [fingerAt(7, 40, 40)], [fingerAt(7, 40, 40)]))
+    })
+    assert.equal(pinchCard.classList.contains('is-held'), true, 'a touch resting on the card counts its hold too')
+    await mounted.act(async () => {
+      pinchCard.dispatchEvent(touchEvent(mounted, 'touchstart', [fingerAt(7, 40, 40), fingerAt(8, 120, 60)], [fingerAt(8, 120, 60)]))
+    })
+    assert.equal(pinchCard.classList.contains('is-held'), false, 'the joining finger is a pinch: the ring is off')
+    /* One span, run out over all three gestures: a leak would name the card whose hold fired. */
+    await acrossSpan(span + 150)
+    assert.deepEqual(opened, [], 'a drag, a cancel and a second finger never open a session')
+  })
+})
+
+test('a card this machine cannot reach grows no ring at all: the hold never promises a session', { skip: bundleSkip }, async () => {
+  const opened = []
+  await openBoardPane({
+    record: record(),
+    useSessions: sessionsOf(['s-one']),
+    openSession: (target) => { opened.push(target) },
+    mode: 'map',
+  }, async (mounted) => {
+    const first = selectedId(mounted.container)
+    const unreachable = first === 'n2' ? 'n3' : 'n2'
+    const card = cardOf(mounted.container, unreachable)
+    await mounted.act(async () => {
+      card.dispatchEvent(new mounted.window.MouseEvent('pointerdown', { bubbles: true }))
+    })
+    await acrossSpan(holdSpanOf(card) + 150)
+    assert.equal(card.classList.contains('is-held'), false, 'no session to take, no ring')
+    assert.deepEqual(opened, [], 'and no session asked for either')
+  })
+})
+
+test('the quick entry shows for a resting desk pointer or the keyboard, and one press selects and opens the panel', { skip: bundleSkip }, async () => {
+  const opened = []
+  await openBoardPane({
+    record: record(),
+    useSessions: sessionsOf(['s-one', 's-two', 's-three']),
+    openSession: (target) => { opened.push(target) },
+    mode: 'map',
+  }, async (mounted) => {
+    const first = selectedId(mounted.container)
+    const other = first === 'n1' ? 'n2' : 'n1'
+    const card = cardOf(mounted.container, other)
+    const quick = quickOf(mounted.container, other)
+    assert.notEqual(quick, null, 'the card carries its quick entry beside it')
+    assert.equal(card.contains(quick), false, 'the entry is the card\'s sibling, never a control inside its press')
+    assert.equal(quick.classList.contains('is-shown'), false, 'at rest the entry stands down')
+
+    await hover(mounted, card, 'touch')
+    assert.equal(quick.classList.contains('is-shown'), false, 'a touch never shows the entry')
+    await hover(mounted, card, 'mouse')
+
+    /* One press on the entry: the card is selected and its configuration panel is open — no session
+     * asked, and the entry is named for the card it serves. */
+    await press(mounted, quick)
+    assert.equal(selectedId(mounted.container), other, 'the entry selects its card')
+    assert.equal(panelOf(mounted.container)?.getAttribute('data-node-id'), other, 'the panel is open on that card')
+    assert.deepEqual(opened, [], 'the entry is a way into the configuration, not into a session')
+    assert.ok((quick.getAttribute('aria-label') ?? '').includes(card.querySelector('.superworker-mtitle')?.textContent ?? ''),
+      'the entry is announced by the node it opens')
+
+    /* The keyboard reaches the entry by way of the card: the travel stands it up the same way. */
+    await keyboardTo(mounted, card)
+    assert.equal(quick.classList.contains('is-shown'), true, 'the keyboard standing on the card stands the entry up too')
+  })
+})
+
+test('the panel closes by × and by Escape and keeps the selection; a press on the ground lets both go', { skip: bundleSkip }, async () => {
+  const opened = []
+  await openBoardPane({
+    record: record(),
+    useSessions: sessionsOf(['s-one', 's-two', 's-three']),
+    openSession: (target) => { opened.push(target) },
+    mode: 'map',
+  }, async (mounted) => {
+    const first = selectedId(mounted.container)
+    const other = first === 'n1' ? 'n3' : 'n1'
+    const card = cardOf(mounted.container, other)
+
+    /* Opened from the fixed entry, the panel closes by ×: the selection, the full title and the
+     * camera all stay exactly where they were, and the fixed entry is back. */
+    await press(mounted, card)
+    assert.equal(selectedId(mounted.container), other, 'the card in hand first')
+    await press(mounted, fixedEntryOf(mounted.container))
+    assert.equal(panelOf(mounted.container)?.getAttribute('data-node-id'), other, 'the fixed entry opens the card in hand')
+    assert.equal(fixedEntryOf(mounted.container), null, 'panel open, no fixed entry beside it')
+    const camera = canvasOf(mounted.container).getAttribute('style')
+    await press(mounted, panelOf(mounted.container).querySelector('.superworker-inspector-close'))
+    assert.equal(panelOf(mounted.container), null, '× closes the panel')
+    assert.equal(selectedId(mounted.container), other, 'the selection stays with the panel away')
+    assert.equal(readoutTitle(mounted.container), card.querySelector('.superworker-mtitle')?.textContent,
+      'the readout carries the whole title again')
+    assert.equal(canvasOf(mounted.container).getAttribute('style'), camera, 'closing the panel moves no camera')
+    assert.notEqual(fixedEntryOf(mounted.container), null, 'and the fixed entry is back with the panel away')
+
+    /* Escape inside the panel closes it the same way. */
+    await press(mounted, fixedEntryOf(mounted.container))
+    await mounted.act(async () => {
+      panelOf(mounted.container).dispatchEvent(new mounted.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    await mounted.settle()
+    assert.equal(panelOf(mounted.container), null, 'Escape closes the panel too')
+    assert.equal(selectedId(mounted.container), other, 'and the selection stays')
+
+    /* Escape while an IME holds the composition goes to the IME: the panel stays. */
+    await press(mounted, fixedEntryOf(mounted.container))
+    await mounted.act(async () => {
+      panelOf(mounted.container).dispatchEvent(new mounted.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, isComposing: true }))
+    })
+    await mounted.settle()
+    assert.notEqual(panelOf(mounted.container), null, 'a composing Escape never closes the panel')
+
+    /* A press on the ground lets the panel, the entries and the selection all go at once. */
+    await press(mounted, fieldOf(mounted.container))
+    assert.equal(panelOf(mounted.container), null, 'the ground takes the panel with the card')
+    assert.equal(fixedEntryOf(mounted.container), null, 'and the fixed entry goes too')
+    assert.equal(selectedId(mounted.container), null, 'nothing stays selected')
+    assert.equal(mounted.container.querySelector('#pane-nodes .superworker-readout').hasAttribute('hidden'), true,
+      'no card in hand, no readout')
+  })
+})
+
+test('the panel is the switch it says: re-pressing the card in hand answers nothing, another card moves it over', { skip: bundleSkip }, async () => {
+  const opened = []
+  await openBoardPane({
+    record: record(),
+    useSessions: sessionsOf(['s-one', 's-two', 's-three']),
+    openSession: (target) => { opened.push(target) },
+    mode: 'map',
+  }, async (mounted) => {
+    const first = selectedId(mounted.container)
+    const a = first === 'n1' ? 'n2' : 'n1'
+    const b = a === 'n1' ? 'n3' : 'n1'
+    await press(mounted, cardOf(mounted.container, a))
+    await press(mounted, fixedEntryOf(mounted.container))
+    assert.equal(panelOf(mounted.container)?.getAttribute('data-node-id'), a, 'the panel is open on the first card')
+
+    /* The card the panel is already on answers nothing: no toggle, no close, no reopen. */
+    await press(mounted, cardOf(mounted.container, a))
+    assert.equal(panelOf(mounted.container)?.getAttribute('data-node-id'), a, 'a press on the same card switches nothing')
+    assert.deepEqual(opened, [], 'and asks for no session')
+
+    /* Another card takes the panel over: the open panel stays open and moves to the card pressed. */
+    await press(mounted, cardOf(mounted.container, b))
+    assert.equal(panelOf(mounted.container)?.getAttribute('data-node-id'), b, 'a press on another card moves the open panel over')
+    assert.equal(selectedId(mounted.container), b, 'and the selection goes with it')
   })
 })

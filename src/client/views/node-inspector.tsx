@@ -272,6 +272,9 @@ export function NodeInspector(props: NodeInspectorProps): React.ReactElement {
       aria-label={t('config.node.inspector.title')}
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return
+        /* An IME mid-composition holds Escape first: composing the title's search words, say, the
+         * key belongs to the editor until the composition ends. */
+        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
         event.stopPropagation()
         onToggle()
       }}
@@ -307,6 +310,7 @@ export function NodeInspector(props: NodeInspectorProps): React.ReactElement {
             className="superworker-inspector-close"
             aria-label={t('config.node.inspector.collapse')}
             title={t('config.node.inspector.collapse')}
+            aria-keyshortcuts="Escape"
             onClick={onToggle}
           >
             <svg viewBox="0 0 15 15" aria-hidden="true">

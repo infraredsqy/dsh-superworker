@@ -842,6 +842,83 @@
   pointer-events: none;
 }
 
+/* ---- The card's quick config entry ----------------------------------------
+ *
+ * The 「节点配置」 way in that meets the pointer where it already is: a light adjust control below
+ * the state column, standing while a desk pointer (mouse or pen) rests on the card or the keyboard
+ * does, and answering with the selection and the panel in one press. It is the card's sibling —
+ * never a control nested inside the card's own press — and its own press is taken whole, so the
+ * field never reads it as a pan, a hold or a ground press. A touch never shows it: a finger lands
+ * to press, not to hover, and the touch reader's way in stays the fixed entry at the field's
+ * corner. Out of the reading scale it is gone with the words; a press being counted for its hold
+ * and a drag in flight put it down while they run. */
+.superworker-page .superworker-mquick {
+  position: absolute;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 30px;
+  /* The card's own bottom-left corner, from the centre both card and entry are anchored by:
+   * eleven pixels in from the frame's left edge and eight up from its foot. */
+  transform: translate(calc(-50% - 153px), calc(-50% + 29px));
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 0.1s var(--ds-ease-in-out),
+    visibility 0.1s step-end,
+    background-color 0.12s var(--ds-ease-in-out),
+    color 0.12s var(--ds-ease-in-out);
+}
+
+.superworker-page .superworker-mquick.is-shown,
+.superworker-page .superworker-mquick:focus-visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    opacity 0.1s var(--ds-ease-in-out),
+    visibility 0.1s step-start,
+    background-color 0.12s var(--ds-ease-in-out),
+    color 0.12s var(--ds-ease-in-out);
+}
+
+.superworker-page .superworker-mquick:hover {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.superworker-page .superworker-mquick svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+}
+
+/* The gesture the card is in answers over the entry: a hold being counted and a drag in flight put
+ * the quick entry down for their span. */
+.superworker-page .superworker-field.is-panning .superworker-mquick,
+.superworker-page .superworker-mnode.is-held + .superworker-mquick {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* The dot tier is the drawing with every word gone: no entry there either, and none in the tab
+ * order a hidden one would hold. */
+.superworker-page .superworker-field:not(.is-lod-full) .superworker-mquick {
+  display: none;
+}
+
 /* ---- The node inspector, anchored below the map's tools -------------------
  *
  * The focused cell's settings desk: the head names the surface (the inspector's caption, the

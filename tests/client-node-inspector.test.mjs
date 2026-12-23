@@ -227,6 +227,8 @@ test('the panel carries the node id, the bucket state and the close control, and
     assert.equal(toggles, 1, 'pressing × hands the closing back')
     aside.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     assert.equal(toggles, 2, 'Escape inside the panel closes it too')
+    aside.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, isComposing: true }))
+    assert.equal(toggles, 2, 'a composing Escape goes to the IME first, the panel stays')
     aside.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))
     assert.equal(toggles, 2, 'another key is left alone')
   } finally {

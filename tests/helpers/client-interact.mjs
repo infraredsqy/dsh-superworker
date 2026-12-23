@@ -31,8 +31,8 @@ export const type = async (mounted, field, words) => {
  * The down and the up are part of the press, not decoration: a control that reads a press as a
  * gesture (the map's cards count a held press) has to see the whole thing, and the click alone is
  * what a keyboard's activation looks like — a different hand answering a different question. `at`
- * is the point on the page the pointer stood at; a control that tells two presses apart by where
- * they landed (the map's cards read their double press from the pointer's point) needs it.
+ * is the point on the page the pointer stood at, for the controls a press on the ground must find
+ * again after the page moved under it.
  */
 export const press = async (mounted, control, at = null) => {
   const init = at === null ? { bubbles: true } : { bubbles: true, clientX: at.x, clientY: at.y }

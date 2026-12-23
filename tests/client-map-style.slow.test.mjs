@@ -18,6 +18,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bundleSkip, mountSettingsSection, openBoardPane } from './helpers/client-shell.mjs'
+import { press } from './helpers/client-interact.mjs'
 import { fakeGlobalConfigPort, fakeSettingsForm } from './helpers/dsh-standins.mjs'
 import { json } from './helpers/record-fixtures.mjs'
 import { createPrefsSource } from '../src/client/seams/prefs.ts'
@@ -134,7 +135,17 @@ test('the map drawing holds no style control of its own', { skip: bundleSkip }, 
   await openBoardPane({ record: record(), mode: 'map' }, async (mounted) => {
     const container = mounted.container
     assert.equal(container.querySelectorAll('#pane-nodes select').length, 0, 'the map holds no pick')
-    assert.equal(container.querySelectorAll('#pane-nodes .superworker-tools button').length, 2, 'the map\'s own tools are the two it had')
+    assert.equal(container.querySelectorAll('#pane-nodes input').length, 0, 'the map holds no checkbox')
+    /* The pane opens on a card in hand, so the rail also carries the delivered 「节点配置」 entry;
+     * it is the only thing there besides the two tools, and it names the panel it opens. */
+    const tools = () => [...container.querySelectorAll('#pane-nodes .superworker-tools button')]
+    assert.equal(tools().length, 3, 'the rail carries the two tools and the fixed inspector entry')
+    assert.notEqual(tools().find((one) => one.getAttribute('aria-controls') === 'superworker-node-inspector'), undefined,
+      'the third button is the fixed entry, and it opens the node panel')
+    /* Nothing on the rail is a style switch: putting the page down takes the entry back off, and
+     * the two tools that remain are the camera's and the refresh's. */
+    await press(mounted, container.querySelector('#pane-nodes .superworker-field'))
+    assert.equal(tools().length, 2, 'no card in hand, no entry: the two tools are all that stand')
     assert.equal(container.querySelectorAll('#pane-nodes input').length, 0, 'the map holds no checkbox')
   })
 })

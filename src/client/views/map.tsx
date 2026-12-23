@@ -6,8 +6,8 @@
  * is decided once by the lens (the model layer's lens readings), the same answer the lens control
  * prints, and the placement and camera arithmetic live in `map-layout.ts`. What stands here is the
  * interaction: a wheel — or two fingers pinched — zooms, a drag pans, a press on a card selects it, a
- * press on the ground lets it go, and a double press or a press held until the card's ring closes
- * goes to that card's session.
+ * press on the ground lets it go, and a press held until the card's ring closes goes to that card's
+ * session.
  */
 import * as React from 'react'
 import type { NodeReading, ProjectReading, RelayFaultReading } from '../../model/index.ts'
@@ -56,31 +56,14 @@ const PAN_SLOP = 4
 /**
  * How long a press is held on a card before its session is taken.
  *
- * The hold is the second way in beside the pair: a finger that stays put has a road of its own, and
- * the desk gets the same act for a reader who would rather hold than press twice. The ring a held
- * card draws is this same span, handed to the sheet as `--map-hold`, so the session answers the ring
- * closing exactly rather than a second clock that could drift away from it.
+ * The hold is the pointer's way in: a finger or a button that stays put has a road of its own. The
+ * ring a held card draws is this same span, handed to the sheet as `--map-hold`, so the session
+ * answers the ring closing exactly rather than a second clock that could drift away from it.
  */
 const HOLD_MS = 780
 
 /** How far a held finger may wander and still be the same hold: past this it is a drag. */
 const HOLD_SLOP = 8
-
-/**
- * How close together two presses on one card land to read as one double press.
- *
- * The pair is timed here rather than left to the engine's `dblclick`: selecting a card re-aims the
- * camera, so the second press of a pair may land on the ground where the card used to stand, and a
- * `dblclick` needs both halves on the same element. Timing the pair also gives the touch side the
- * same gesture — a double tap — without a rule of its own.
- */
-const PRESS_MS = 400
-
-/**
- * How far the second press of a double press may stand from the first: the camera has re-aimed
- * between the two halves, so the point the pointer stands on is what still finds the same gesture.
- */
-const PAIR_SLOP = 8
 
 /**
  * The layers the drawing hosts for the reader's own use: the tool rail, the lens control, an open
@@ -210,16 +193,9 @@ export function MapBody(props: {
   /* The card whose hold just completed: wears a brief launch pulse as its session opens. */
   const [launchId, setLaunchId] = React.useState<string | null>(null)
   const launchTimer = React.useRef<number | null>(null)
-  /* Whether the gesture in flight already answered for its click: a hold that landed, or the pair's
-   * second half. The up still sends one click, and it belongs to that answer rather than to a press
-   * of its own. */
+  /* Whether the gesture in flight already answered for its click: a hold that landed. The up still
+   * sends one click, and it belongs to that answer rather than to a press of its own. */
   const answered = React.useRef(false)
-  /* The last press on a card: which card, when, and where the pointer stood. The pair is read off
-   * this, and the point is what finds the same gesture after the camera has moved the card. */
-  const lastPress = React.useRef<{ id: string; at: number; x: number; y: number } | null>(null)
-  /* The card a double press's second half is for, when the press that starts it landed inside the
-   * pair's window. Armed at the down, answered at the click, given up when the down turns into a pan. */
-  const pairing = React.useRef<string | null>(null)
   const scope = props.scope
   /* The drawn cells: the lens answers once, in the model's lens readings — a picked line's own
    * cells, the record whole, or the recent work — so the drawing and the lens control's rows are
@@ -444,7 +420,6 @@ export function MapBody(props: {
      * before the page takes the gesture: a little jitter on a card is not a pan, and a pan that
      * does start has already put the hold down. */
     if (!held.moved && Math.abs(dx) + Math.abs(dy) < (holding.current === null ? PAN_SLOP : HOLD_SLOP)) return
-    if (!held.moved) pairing.current = null
     held.moved = true
     dragged.current = true
     setGrabbing(true)
@@ -499,31 +474,11 @@ export function MapBody(props: {
   }, [props.project])
 
   /**
-   * A press has come down: does it stand inside the pair window of the last card press?
-   *
-   * A press that lands on the card the last one closed on is the same gesture wherever it fell,
-   * because the camera moved the card between the two halves. Anywhere else the point is what says
-   * "the same press again" — the card's old place may now be the ground, another card, or one of the
-   * field's own layers. A press on a different card at a different point is its own press, and that
-   * card takes the selection.
-   */
-  const armPair = React.useCallback((target: EventTarget | null, x: number, y: number): void => {
-    pairing.current = null
-    const before = lastPress.current
-    if (before === null) return
-    if (performance.now() - before.at > PRESS_MS) return
-    const onCard = cardUnder(target)
-    const samePoint = Math.abs(x - before.x) + Math.abs(y - before.y) <= PAIR_SLOP
-    if (onCard?.id !== before.id && !samePoint) return
-    pairing.current = before.id
-  }, [cardUnder])
-
-  /**
    * A press has come down on a card: the hold it may grow into begins here.
    *
-   * The hold is the second way into a session beside the double press, and the one a finger that
-   * stays put has. A press that wanders past {@link HOLD_SLOP} with its page, or that is let go of
-   * early, is only a press: the ring leaves and nothing else happens. A card the record has no
+   * The hold is the way into a session that a finger which stays put has. A press that wanders past
+   * {@link HOLD_SLOP} with its page, that is let go of early, or that a second finger or a cancel
+   * takes away, is only a press: the ring leaves and nothing else happens. A card the record has no
    * session for grows no ring at all, so the drawing never promises a way that is not there.
    */
   const beginHold = React.useCallback((node: NodeReading, x: number, y: number): void => {
@@ -591,8 +546,11 @@ export function MapBody(props: {
       return null
     }
     /* The beat a pinch starts from: the two fingers and the camera, read at the same moment, the
-     * fingers in the field's coordinates the camera is held in. */
+     * fingers in the field's coordinates the camera is held in. A pinch is the camera's own
+     * two-handed gesture, so a hold one of the fingers was counting is put down here — two fingers
+     * on the page are a zoom, never a session. */
     const pinchFrom = (a: Touch, b: Touch): void => {
+      endHold()
       stopSettle()
       pinch.current = {
         a: a.identifier,
@@ -605,7 +563,6 @@ export function MapBody(props: {
         moved: false,
       }
       panning.current = null
-      pairing.current = null
     }
     const pinchEnd = (): void => {
       pinch.current = null
@@ -628,7 +585,6 @@ export function MapBody(props: {
         return
       }
       answered.current = false
-      armPair(event.target, first.clientX, first.clientY)
       if (onOwnLayer(event.target)) return
       touchId.current = first.identifier
       /* A finger that stays put is the touch side's hold: it begins here and the timer decides. */
@@ -641,7 +597,6 @@ export function MapBody(props: {
         if (touch.identifier !== first.identifier) { second = touch; break }
       }
       if (second !== null) {
-        endHold()
         pinchFrom(first, second)
       }
     }
@@ -667,7 +622,6 @@ export function MapBody(props: {
         if (!origin.moved) {
           origin.moved = true
           dragged.current = true
-          pairing.current = null
           setMode('free')
         }
         return
@@ -710,14 +664,13 @@ export function MapBody(props: {
       held.removeEventListener('touchcancel', onTouchEnd)
       held.removeEventListener('gesturestart', onPagePinch)
     }
-  }, [beginPan, dragPan, endPan, commit, size, placement, stopSettle, cardUnder, armPair, beginHold, moveHold, endHold])
+  }, [beginPan, dragPan, endPan, commit, size, placement, stopSettle, cardUnder, beginHold, moveHold, endHold])
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>): void => {
     /* A touch presses by the touch listeners' road as well: its pointer twin must not re-anchor the
      * pan (a second finger landing would move the anchor out from under the first). */
     if (event.pointerType === 'touch') return
     answered.current = false
-    armPair(event.target, event.clientX, event.clientY)
     if (onOwnLayer(event.target)) return
     const card = cardUnder(event.target)
     if (card !== null) beginHold(card, event.clientX, event.clientY)
@@ -781,45 +734,24 @@ export function MapBody(props: {
       return
     }
     if (cardUnder(target) !== null || onOwnLayer(target)) return
-    lastPress.current = null
     setSetDown(true)
     setFocusId(null)
   }
 
   /**
-   * The click that closes a gesture already answered for: a hold that landed, or the pair's second
-   * half. It is taken before any card or the ground sees it, because the camera re-aimed between the
-   * two halves of the pair — the click may land on the ground, another card or one of the field's own
-   * layers, and it is still the same press.
+   * The click that closes a gesture already answered for: the hold that landed. It is taken before
+   * any card or the ground sees it, because the pointer's release after a completed hold is the
+   * trail of the session ask, not a press of its own — on the ground, another card or one of the
+   * field's own layers, it answers nothing.
    *
-   * A keyboard's activation carries no presses (`detail` is zero) and is never part of a pair.
+   * A keyboard's activation carries no presses (`detail` is zero) and never arrives here.
    */
   const captureClick = (event: React.MouseEvent<HTMLDivElement>): void => {
     if (event.detail === 0) return
     if (answered.current) {
       answered.current = false
-      pairing.current = null
       event.stopPropagation()
-      return
     }
-    const pair = pairing.current
-    pairing.current = null
-    if (pair === null) {
-      /* A press on one of the field's own layers is not a press on the drawing: it ends the pair
-       * rather than leaving a card's press waiting for a second half that will never come. */
-      if (onOwnLayer(event.target)) lastPress.current = null
-      return
-    }
-    const before = lastPress.current
-    lastPress.current = null
-    if (before === null || before.id !== pair) return
-    /* The press may have been held long enough to leave the window before its click arrived: a
-     * press that did not count still does not count. */
-    if (performance.now() - before.at > PRESS_MS) return
-    const node = props.project?.nodeById[pair]
-    if (node === undefined) return
-    event.stopPropagation()
-    enter(node)
   }
 
   /**
@@ -827,16 +759,14 @@ export function MapBody(props: {
    *
    * The selection is the card the reader is reading: it takes the frame's ink and the readout's
    * title, and pressing it again is the question it already answers. A different card takes the
-   * selection and the camera with it. Two presses inside {@link PRESS_MS} are the pair, read at
-   * {@link armPair}, and a press held for {@link HOLD_MS} is the ring; both are the way into the
-   * session.
+   * selection and the camera with it; a press held for {@link HOLD_MS} is the ring, the one way
+   * into the session a pointer has.
    */
-  const press = (node: NodeReading, x: number, y: number): void => {
+  const press = (node: NodeReading): void => {
     if (dragged.current) {
       dragged.current = false
       return
     }
-    lastPress.current = { id: node.id, at: performance.now(), x, y }
     if (focusId === node.id) return
     setSetDown(false)
     setFocusId(node.id)
@@ -845,9 +775,9 @@ export function MapBody(props: {
 
   /**
    * A card asked for by the keyboard: the travel key has already taken the reader to the card, so the
-   * press is the second half of a question the keyboard cannot split in two — there is no pair and no
-   * hold to give it. One answer, then: a card the page is already reading goes to its session, and
-   * any other closes on the card first, exactly as a lone press does.
+   * press is the second half of a question the keyboard cannot split in two — no hold is given it.
+   * One answer, then: a card the page is already reading goes to its session, and any other closes
+   * on the card first, exactly as a lone press does.
    */
   const pressByKey = (node: NodeReading): void => {
     if (focusId === node.id) {
@@ -933,7 +863,17 @@ export function MapBody(props: {
           if (!onOwnLayer(event.target)) pointerDown.current = true
           onPointerDown(event)
         }}
-        onKeyDown={(event) => { if (event.key === 'Tab') pointerDown.current = false }}
+        onKeyDown={(event) => {
+          if (event.key === 'Tab') pointerDown.current = false
+          else if (event.key === 'Escape' && inspectorShown && !lensOpen) {
+            /* An IME mid-composition holds Escape first: the ask closes the panel only when the
+             * key arrived as plain Escape. The panel closed from outside its own walls keeps the
+             * selection — letting go of the panel is not letting go of the card. */
+            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+            event.stopPropagation()
+            setInspectorOpen(false)
+          }
+        }}
         onClickCapture={captureClick}
         onClick={(event) => { pressGround(event.target) }}
         onPointerMove={onPointerMove}
@@ -1025,8 +965,15 @@ export function MapBody(props: {
                     pointerDown={pointerDown}
                     dead={props.stranded[node.id] ?? null}
                     fault={props.relayFaults?.[node.id]}
-                    onPress={(x, y) => press(node, x, y)}
+                    onPress={() => press(node)}
                     onPressByKey={() => pressByKey(node)}
+                    canInspect={canInspect}
+                    onInspect={() => {
+                      setSetDown(false)
+                      setFocusId(node.id)
+                      setMode('focus')
+                      setInspectorOpen(true)
+                    }}
                   />
                 )
               })}
@@ -1125,6 +1072,14 @@ export function MapBody(props: {
           </button>
         </div>
 
+        {canInspect && !inspectorShown ? (
+          /* The closed panel keeps its seat on the page: the fixed entry above and the cards'
+           * quick entries name it (`aria-controls`), and a name must land on a thing that is
+           * really there — the same standing, hidden seat every pane keeps for its tab. The
+           * class stays off (the panel surface itself is away) and open, the panel takes the
+           * id back. */
+          <aside id={INSPECTOR_PANEL_ID} hidden />
+        ) : null}
         {inspectorShown && focusNode !== null && inspector !== undefined ? (
           <NodeInspector
             {...inspector}
@@ -1211,12 +1166,15 @@ function Card(props: {
   /** The line this card's stranded claim belongs to, when the round is out with nothing moving it. */
   readonly dead: string | null
   readonly fault?: RelayFaultReading | undefined
-  /** The pointer's press: where the pointer stood, so the pair can be found again if the camera
-   * moves the card between the two halves. */
-  readonly onPress: (x: number, y: number) => void
-  /** The keyboard's press: no pair and no hold is given it, so the card already in hand answers with
-   * its session. */
+  /** The pointer's press: the lone press that selects. */
+  readonly onPress: () => void
+  /** The keyboard's press: no hold is given it, so the card already in hand answers with its
+   * session. */
   readonly onPressByKey: () => void
+  /** Whether this seat can open a node's configuration at all: no inspector slot, no quick entry. */
+  readonly canInspect: boolean
+  /** The quick entry's press: select this card and open its configuration. */
+  readonly onInspect: () => void
 }): React.ReactElement {
   const { node, t } = props
   const target = props.go === null ? null : props.go.targetOf(node)
@@ -1242,137 +1200,185 @@ function Card(props: {
    * reached yet, and only then what an unstarted cell is to the lines around it. The mark's column
    * carries the shapes beside it, so the word the foot says never has to say everything. */
   const status = cardStatusWord(t, node, props.fault, props.dead)
+  /* The quick entry's showing: a pointer of the desk's own kind resting on the card, or the
+   * keyboard standing on it. A touch lands to press, not to hover, and never shows it — the touch
+   * reader's way in stays the fixed entry at the field's corner. */
+  const [tuneShown, setTuneShown] = React.useState(false)
   return (
-    <button
-      type="button"
-      className={`superworker-mnode ${edgeOf(node)}${dead ? ' is-dead' : ''}${props.lit ? ' is-lit' : ''}${!props.lit && props.ahead ? ' is-ahead' : ''}${behind ? ' is-behind' : ''}${unassigned ? ' is-unassigned' : ''}${props.latest ? ' is-latest' : ''}${props.join ? ' is-join' : ''}${props.focused ? ' is-focused' : ''}${props.held ? ' is-held' : ''}${props.launched ? ' is-launched' : ''}`}
-      data-id={node.id}
-      style={{
-        left: `${String(props.point.x)}px`,
-        top: `${String(props.point.y)}px`,
-        ['--map-phase' as string]: props.phase,
-        ['--map-hold' as string]: `${String(HOLD_MS)}ms`,
-      }}
-      title={canGo ? `${hover} · ${t('map.card.go')}` : hover}
-      aria-label={t('map.card.aria', { node: name })}
-      onClick={(event) => {
-        /* A press answers with the focus reading, never with a pointing hand left out: the
-         * pointer's press takes the spotlight off. The keyboard's own press keeps it — the card's
-         * line is the ink the reader is traveling by. */
-        if (!keyboardFocused(event.currentTarget) && props.pointerDown.current) {
-          props.onSpotCycle(null)
-          props.pointerDown.current = false
-        }
-        /* A click with no pointer behind it is the keyboard's activation: `detail` counts the
-         * presses a pointer made, and an Enter or a space on a button is the engine's own click with
-         * none. The two hands answer different questions — the pointer's pair and hold are gestures
-         * the keyboard has nothing like — so they are told apart here rather than at the field. */
-        if (event.detail === 0) props.onPressByKey()
-        else props.onPress(event.clientX, event.clientY)
-      }}
-      onMouseDown={() => { props.pointerDown.current = true }}
-      onFocus={hand ? (event) => {
-        /* The engine's own mark decides where it can speak; where it cannot (`:focus-visible`
-         * unknown, or an engine that never says yes), the field's last-gesture mark answers. */
-        if (keyboardFocused(event.currentTarget) || !props.pointerDown.current) props.onSpotCycle(owners[0] ?? null)
-      } : undefined}
-      onBlur={hand ? () => props.onSpotCycle(null) : undefined}
-    >
-      {/* The state's own column: the real drawing for whatever this cell is — the ring in hand,
-          the stranded claim's failed ring, the pause at a gate, the dashed circle not started, the
-          delivered check — the same shared mark every view wears. */}
-      <span className="superworker-mmark">
-        <StateMark node={node} at={props.at} dead={props.dead} />
-      </span>
-      <span className="superworker-mtitle">{nodeName(node)}</span>
-      {props.hasOverride ? (
-        <span
-          className="superworker-mnode-override"
-          title={t('config.node.override.badge')}
-          aria-label={t('config.node.override.badge')}
-        />
-      ) : null}
-      <span className="superworker-mmeta">
-        {/* The owners tag carries the pointer's hand here: resting on it holds the spotlight on the
-            line it names, a press on it picks that line — the same answer the lens list's row gives.
-            The keyboard's hand is the card itself (a button may hold no focusable descendant), but
-            only its travel holds the spotlight: a pointer's press lands a focus on the card just the
-            same, and reading that as the keyboard's would lock the drawing into a line's spotlight
-            on every click. The travel is told by `:focus-visible` where the engine can say it, else
-            by the field's own mark; a press still hands the pointing back. Under one scope the tag
-            would be the same word on every card, and is left off. */}
-        {hand ? (
-          <OwnerTag
-            owners={owners}
-            onSpot={(cycle) => props.onSpotCycle(cycle)}
-            onPick={(cycle) => props.onPickCycle(cycle)}
+    <>
+      <button
+        type="button"
+        className={`superworker-mnode ${edgeOf(node)}${dead ? ' is-dead' : ''}${props.lit ? ' is-lit' : ''}${!props.lit && props.ahead ? ' is-ahead' : ''}${behind ? ' is-behind' : ''}${unassigned ? ' is-unassigned' : ''}${props.latest ? ' is-latest' : ''}${props.join ? ' is-join' : ''}${props.focused ? ' is-focused' : ''}${props.held ? ' is-held' : ''}${props.launched ? ' is-launched' : ''}`}
+        data-id={node.id}
+        style={{
+          left: `${String(props.point.x)}px`,
+          top: `${String(props.point.y)}px`,
+          ['--map-phase' as string]: props.phase,
+          ['--map-hold' as string]: `${String(HOLD_MS)}ms`,
+        }}
+        title={canGo ? `${hover} · ${t('map.card.go')}` : hover}
+        aria-label={t('map.card.aria', { node: name })}
+        onPointerEnter={(event) => {
+          if (event.pointerType !== 'touch') setTuneShown(true)
+        }}
+        onPointerLeave={() => setTuneShown(false)}
+        onClick={(event) => {
+          /* A press answers with the focus reading, never with a pointing hand left out: the
+           * pointer's press takes the spotlight off. The keyboard's own press keeps it — the card's
+           * line is the ink the reader is traveling by. */
+          if (!keyboardFocused(event.currentTarget) && props.pointerDown.current) {
+            props.onSpotCycle(null)
+            props.pointerDown.current = false
+          }
+          /* A click with no pointer behind it is the keyboard's activation: `detail` counts the
+           * presses a pointer made, and an Enter or a space on a button is the engine's own click with
+           * none. The two hands answer different questions — the pointer's hold is a gesture the
+           * keyboard has nothing like — so they are told apart here rather than at the field. */
+          if (event.detail === 0) props.onPressByKey()
+          else props.onPress()
+        }}
+        onMouseDown={() => { props.pointerDown.current = true }}
+        onFocus={(event) => {
+          /* The engine's own mark decides where it can speak; where it cannot (`:focus-visible`
+           * unknown, or an engine that never says yes), the field's last-gesture mark answers. The
+           * same reading stands the quick entry up: the keyboard resting on the card is the reader
+           * asking what the card can do. */
+          const byKey = keyboardFocused(event.currentTarget) || !props.pointerDown.current
+          if (byKey) setTuneShown(true)
+          if (hand && byKey) props.onSpotCycle(owners[0] ?? null)
+        }}
+        onBlur={() => {
+          setTuneShown(false)
+          if (hand) props.onSpotCycle(null)
+        }}
+      >
+        {/* The state's own column: the real drawing for whatever this cell is — the ring in hand,
+            the stranded claim's failed ring, the pause at a gate, the dashed circle not started, the
+            delivered check — the same shared mark every view wears. */}
+        <span className="superworker-mmark">
+          <StateMark node={node} at={props.at} dead={props.dead} />
+        </span>
+        <span className="superworker-mtitle">{nodeName(node)}</span>
+        {props.hasOverride ? (
+          <span
+            className="superworker-mnode-override"
+            title={t('config.node.override.badge')}
+            aria-label={t('config.node.override.badge')}
           />
         ) : null}
-        {/* The cell's source, then the one status word, then the moment against the right edge:
+        <span className="superworker-mmeta">
+          {/* The owners tag carries the pointer's hand here: resting on it holds the spotlight on the
+            * line it names, a press on it picks that line — the same answer the lens list's row gives.
+            * The keyboard's hand is the card itself (a button may hold no focusable descendant), but
+            * only its travel holds the spotlight: a pointer's press lands a focus on the card just the
+            * same, and reading that as the keyboard's would lock the drawing into a line's spotlight
+            * on every click. The travel is told by `:focus-visible` where the engine can say it, else
+            * by the field's own mark; a press still hands the pointing back. Under one scope the tag
+            * would be the same word on every card, and is left off. */}
+          {hand ? (
+            <OwnerTag
+              owners={owners}
+              onSpot={(cycle) => props.onSpotCycle(cycle)}
+              onPick={(cycle) => props.onPickCycle(cycle)}
+            />
+          ) : null}
+          {/* The cell's source, then the one status word, then the moment against the right edge:
             the shared chips (`marks.tsx`) — the same quiet word the list's row wears — and the
             status slot's own kinds beside them. The time reading is how long ago the moment this
             card speaks of happened, and which transition it was: the model's own pair, said by
             `stampOf` — the same answer the list's rows print, verbatim. */}
-        <SourceChip node={node} />
-        {status === null ? null
-          : status.kind === 'gate' ? <GateChip word={status.word} />
-            : status.kind === 'checkpoint' ? <GateChip word={status.word} quiet />
-              : status.kind === 'stranded' ? <span className="superworker-mtag is-fault">{status.word}</span>
-                : status.kind === 'readiness' ? <span className="superworker-mstateword">{status.word}</span>
-                  : props.fault !== undefined ? <FaultChip fault={props.fault} at={props.at} /> : null}
-        <span className="superworker-mtime superworker-num">{moment === null ? '' : stampOf(t, node, props.at)}</span>
-      </span>
-      {props.held ? (
-        <svg
-          className="superworker-mhold"
-          viewBox={HOLD_RING.viewBox}
+          <SourceChip node={node} />
+          {status === null ? null
+            : status.kind === 'gate' ? <GateChip word={status.word} />
+              : status.kind === 'checkpoint' ? <GateChip word={status.word} quiet />
+                : status.kind === 'stranded' ? <span className="superworker-mtag is-fault">{status.word}</span>
+                  : status.kind === 'readiness' ? <span className="superworker-mstateword">{status.word}</span>
+                    : props.fault !== undefined ? <FaultChip fault={props.fault} at={props.at} /> : null}
+          <span className="superworker-mtime superworker-num">{moment === null ? '' : stampOf(t, node, props.at)}</span>
+        </span>
+        {props.held ? (
+          <svg
+            className="superworker-mhold"
+            viewBox={HOLD_RING.viewBox}
+            style={{
+              left: HOLD_RING.left,
+              top: HOLD_RING.top,
+              width: HOLD_RING.width,
+              height: HOLD_RING.height,
+            }}
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id="superworker-map-hold-wash-ink" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" className="superworker-mhold-wash-top" />
+                <stop offset="1" stopColor="transparent" />
+              </linearGradient>
+              <radialGradient id="superworker-map-hold-head-ink">
+                <stop offset="0" className="superworker-mhold-head-core" />
+                <stop offset="0.45" className="superworker-mhold-head-mid" />
+                <stop offset="1" stopColor="transparent" />
+              </radialGradient>
+            </defs>
+            <rect
+              className="superworker-mhold-wash"
+              x="0.5"
+              y="0.5"
+              width={CARD_W - 1}
+              height={CARD_H - 1}
+              rx={CARD_RADIUS - 0.5}
+              fill="url(#superworker-map-hold-wash-ink)"
+            />
+            <path className="superworker-mhold-track" d={HOLD_RING.track} />
+            <path className="superworker-mhold-glow" d={HOLD_RING.track} pathLength={200} />
+            <path className="superworker-mhold-beam" d={HOLD_RING.track} pathLength={200} />
+            <circle
+              className="superworker-mhold-head"
+              r={6.5}
+              fill="url(#superworker-map-hold-head-ink)"
+              style={{ offsetPath: `path('${HOLD_RING.right}')` }}
+            />
+            <circle
+              className="superworker-mhold-head"
+              r={6.5}
+              fill="url(#superworker-map-hold-head-ink)"
+              style={{ offsetPath: `path('${HOLD_RING.leftPath}')` }}
+            />
+          </svg>
+        ) : null}
+        {props.launched ? <span className="superworker-mlaunch" aria-hidden="true" /> : null}
+      </button>
+      {props.canInspect ? (
+        /* The quick config entry: a light adjust control below the state column, standing while the
+         * desk's pointer rests on the card or the keyboard does, and answering with the selection and
+         * the panel in one press. It is the card's sibling, never a control nested inside the card's
+         * own press, and its press is its own — the field never reads it as a pan, a hold or a
+         * ground press. */
+        <button
+          type="button"
+          className={`superworker-mquick${tuneShown ? ' is-shown' : ''}`}
           style={{
-            left: HOLD_RING.left,
-            top: HOLD_RING.top,
-            width: HOLD_RING.width,
-            height: HOLD_RING.height,
+            left: `${String(props.point.x)}px`,
+            top: `${String(props.point.y)}px`,
           }}
-          aria-hidden="true"
+          aria-label={`${t('config.node.inspector.open')} · ${name}`}
+          title={t('config.node.inspector.open')}
+          aria-controls={INSPECTOR_PANEL_ID}
+          onPointerDown={(event) => event.stopPropagation()}
+          onPointerEnter={(event) => { if (event.pointerType !== 'touch') setTuneShown(true) }}
+          onPointerLeave={() => setTuneShown(false)}
+          onClick={(event) => {
+            event.stopPropagation()
+            props.onInspect()
+          }}
         >
-          <defs>
-            <linearGradient id="superworker-map-hold-wash-ink" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" className="superworker-mhold-wash-top" />
-              <stop offset="1" stopColor="transparent" />
-            </linearGradient>
-            <radialGradient id="superworker-map-hold-head-ink">
-              <stop offset="0" className="superworker-mhold-head-core" />
-              <stop offset="0.45" className="superworker-mhold-head-mid" />
-              <stop offset="1" stopColor="transparent" />
-            </radialGradient>
-          </defs>
-          <rect
-            className="superworker-mhold-wash"
-            x="0.5"
-            y="0.5"
-            width={CARD_W - 1}
-            height={CARD_H - 1}
-            rx={CARD_RADIUS - 0.5}
-            fill="url(#superworker-map-hold-wash-ink)"
-          />
-          <path className="superworker-mhold-track" d={HOLD_RING.track} />
-          <path className="superworker-mhold-glow" d={HOLD_RING.track} pathLength={200} />
-          <path className="superworker-mhold-beam" d={HOLD_RING.track} pathLength={200} />
-          <circle
-            className="superworker-mhold-head"
-            r={6.5}
-            fill="url(#superworker-map-hold-head-ink)"
-            style={{ offsetPath: `path('${HOLD_RING.right}')` }}
-          />
-          <circle
-            className="superworker-mhold-head"
-            r={6.5}
-            fill="url(#superworker-map-hold-head-ink)"
-            style={{ offsetPath: `path('${HOLD_RING.leftPath}')` }}
-          />
-        </svg>
+          <svg viewBox="0 0 15 15" aria-hidden="true">
+            <path d="M2 4.7h11M2 10.3h11" />
+            <circle cx="5.9" cy="4.7" r="1.9" />
+            <circle cx="9.6" cy="10.3" r="1.9" />
+          </svg>
+        </button>
       ) : null}
-      {props.launched ? <span className="superworker-mlaunch" aria-hidden="true" /> : null}
-    </button>
+    </>
   )
 }
 

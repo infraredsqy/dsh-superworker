@@ -188,14 +188,20 @@ test('an association the record can seat is the way over: the board opens on tha
       .map((card) => card.getAttribute('data-id')).sort()
     assert.deepEqual(drawn, ['n1', 'n2'], 'the line that owns the cell takes the scope')
 
-    /* The cell is in focus: pressing it again would be the press that has nothing left to answer, so
-     * the way in is a double press — two presses inside the map's own pair window. */
+    /* The cell is in focus: a pointer's press there is the press that has nothing left to answer —
+     * the selection stays and no session is asked. The keyboard's activation on the card in hand is
+     * the way in that a pointer press never was: a second press is not a way in anymore. */
     const card = mounted.container.querySelector('#pane-nodes .superworker-mnode[data-id="n2"]')
     assert.notEqual(card, null, 'the cell the association names is drawn')
     await press(mounted, card)
     assert.deepEqual(opened, [], 'a lone press on the card already in hand selects nothing new and opens nothing')
     await press(mounted, card)
-    assert.deepEqual(opened, ['session-run'], 'the second press of the pair goes to the jumped cell\'s session')
+    assert.deepEqual(opened, [], 'a second pointer press is not a way in')
+    await mounted.act(async () => {
+      card.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true, detail: 0 }))
+    })
+    await mounted.settle()
+    assert.deepEqual(opened, ['session-run'], 'the keyboard\'s activation on the card in hand goes to its session')
   })
 })
 
