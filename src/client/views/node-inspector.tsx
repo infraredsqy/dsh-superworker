@@ -2,9 +2,12 @@
  * The map's floating node configuration panel, opened from the field's own 「节点配置」 entry and
  * closed by its head's ×. Reuses the exact configuration form primitives (`config-form.tsx`) used
  * by `config.tsx` so node overrides, inheritance, plugin routing controls, and reset/inherit
- * actions behave identically. Completed nodes render read-only. The head is fixed — caption,
- * state, whole title, close — and the form scrolls under it, so the map's camera never moves and
- * the title and the way out stay reachable however long either grows.
+ * actions behave identically. The head carries the panel's 「只看自定义」 press: it folds the
+ * inherited rows away, keeps every group title and the parent controls a group needs, and any
+ * group peeks open to reach the inherited fields again — the view it borrowed goes back when the
+ * filter exits. Completed nodes render read-only. The head is fixed — caption, state, whole
+ * title, filter, close — and the form scrolls under it, so the map's camera never moves and the
+ * title and the way out stay reachable however long either grows.
  */
 import * as React from 'react'
 import { bucketOf } from '../../model/index.ts'
@@ -12,8 +15,17 @@ import type { SuperworkerConfigReading } from '../../host/project-config.ts'
 import type { NodeReading } from '../../model/index.ts'
 import type { PanelPort } from '../seams/data.ts'
 import { useT } from '../seams/locale.ts'
-import { configPageOf, LOCAL_HOST } from '../shared/config-rows.ts'
-import { configLockKey, configLockPrefix, ModulesSection, Rows, type RowWiring, type Write } from '../shared/config-form.tsx'
+import type { ConfigRow } from '../shared/config-rows.ts'
+import { configPageOf, LOCAL_HOST, rowStatedOn } from '../shared/config-rows.ts'
+import {
+  configLockKey,
+  configLockPrefix,
+  ModulesSection,
+  Rows,
+  type ModulesFocus,
+  type RowWiring,
+  type Write,
+} from '../shared/config-form.tsx'
 import type { Outcome } from '../shared/failure.ts'
 import { BucketMark } from '../shared/marks.tsx'
 import { nodeHover, nodeName } from '../shared/nodes.ts'
@@ -28,6 +40,18 @@ type Load = LoadOf<SuperworkerConfigReading>
 const EMPTY_DISMISS = (): void => undefined
 const EMPTY_EVENTS = [] as const
 const EMPTY_DISMISSING: ReadonlySet<string> = new Set<string>()
+
+/**
+ * The filter state the reader left the panel with, one panel back: the same node reopened keeps
+ * its 「只看自定义」 hold and its peeks; another node or another workspace starts clear. One entry
+ * only — switching away resets, so no per-node bookkeeping grows here.
+ */
+interface FocusKeeps {
+  readonly key: string
+  readonly focus: boolean
+  readonly peeks: readonly string[]
+}
+let lastFocusKeeps: FocusKeeps | null = null
 
 /**
  * What the map's inspector slot carries, in the one shape the inspector needs to read and write a
@@ -86,6 +110,27 @@ export function NodeInspector(props: NodeInspectorProps): React.ReactElement {
    * the panel opens onto the whole form, and the fold is a reader's move, not a default. */
   const [commonOpen, setCommonOpen] = React.useState(true)
 
+  /* The 「只看自定义」 hold: whether the filter stands, and which group the reader peeked open.
+   * A close/open cycle of the same node keeps it; another node or workspace starts clear. */
+  const focusKey = `${workspaceRoot}\0${node.id}`
+  const [focusHold, setFocusHold] = React.useState<{ key: string; focus: boolean; peeks: ReadonlySet<string> }>(() => {
+    if (lastFocusKeeps !== null && lastFocusKeeps.key === focusKey) {
+      return { key: lastFocusKeeps.key, focus: lastFocusKeeps.focus, peeks: new Set(lastFocusKeeps.peeks) }
+    }
+    return { key: focusKey, focus: false, peeks: new Set<string>() }
+  })
+  /* The reset happens while rendering, the moment the other key is seen: an effect reset let the
+   * new node's first frame ride the previous node's filter — a one-frame flash before the full
+   * form drew. Adjusting state during render is React's own escape for exactly this. */
+  if (focusHold.key !== focusKey) {
+    setFocusHold({ key: focusKey, focus: false, peeks: new Set<string>() })
+  }
+  const holdsRef = React.useRef(focusHold)
+  React.useEffect(() => { holdsRef.current = focusHold }, [focusHold])
+  React.useEffect(() => () => {
+    lastFocusKeeps = { key: holdsRef.current.key, focus: holdsRef.current.focus, peeks: [...holdsRef.current.peeks] }
+  }, [])
+
   React.useEffect(() => {
     if (sessionId.length === 0) return undefined
     return loop.read(
@@ -118,6 +163,87 @@ export function NodeInspector(props: NodeInspectorProps): React.ReactElement {
     ? nodeLoad.load.reading
     : null
   const page = reading === null ? null : configPageOf('node', reading.entries)
+
+  /* The filter's whole diet: the rows this panel draws that hold a value on the node's own layer.
+   * A row a closed gate holds out (the kit's knobs while the kit reads off) draws nowhere, so it
+   * counts nowhere — and with nothing counted the filter entry itself stands down. */
+  const customKeys = React.useMemo((): ReadonlySet<string> => {
+    const out = new Set<string>()
+    if (page === null || reading === null) return out
+    const drawn: readonly ConfigRow[] = [
+      ...page.common,
+      ...(page.modules.kitSwitch !== null ? [page.modules.kitSwitch] : []),
+      ...page.modules.kitKnobs,
+      ...page.modules.kitPlugins.flatMap((pair) => [
+        pair.switchRow,
+        ...(pair.limitRow ? [pair.limitRow] : []),
+        ...(pair.extraRows ?? []),
+      ]),
+      ...page.modules.reviewRows,
+      ...(page.modules.acceptance
+        ? [
+          page.modules.acceptance.switchRow,
+          ...(page.modules.acceptance.limitRow ? [page.modules.acceptance.limitRow] : []),
+          ...(page.modules.acceptance.extraRows ?? []),
+        ]
+        : []),
+      ...page.modules.generalRows,
+    ]
+    for (const row of drawn) {
+      if (row.gate !== undefined) continue
+      if (rowStatedOn(row, reading.entries, 'node', panelHost)) out.add(row.key)
+    }
+    return out
+  }, [page, reading, panelHost])
+  const canFilter = customKeys.size > 0
+  const focusActive = focusHold.focus && canFilter
+
+  /* The filter borrows the body's scroll and hands it back on the way out — by the reader's own
+   * exit, or on its own when the last custom value returns to its parent. The hand-back waits for
+   * the layout effect, after the exit's render has put the whole form back: assigning inside the
+   * press would write into the filtered view's short scroll and be clamped by the browser's real
+   * range (a layout fact jsdom cannot stage — what stays testable is the order: restore lands
+   * after commit, exactly the saved value, and only onto the node the filter belongs to). */
+  const bodyRef = React.useRef<HTMLDivElement | null>(null)
+  const focusReturn = React.useRef<{ key: string; top: number } | null>(null)
+  const exitFocus = React.useCallback((): void => {
+    setFocusHold((held) => (held.focus ? { ...held, focus: false, peeks: new Set<string>() } : held))
+  }, [])
+  React.useEffect(() => {
+    if (!focusHold.focus || page === null || canFilter) return
+    exitFocus()
+  }, [focusHold.focus, page, canFilter, exitFocus])
+  React.useLayoutEffect(() => {
+    if (focusHold.focus) return
+    const saved = focusReturn.current
+    if (saved === null) return
+    focusReturn.current = null
+    if (saved.key !== focusKey) return
+    const body = bodyRef.current
+    if (body !== null) body.scrollTop = saved.top
+  }, [focusHold, focusKey])
+  const enterFocus = React.useCallback((): void => {
+    const body = bodyRef.current
+    focusReturn.current = body !== null ? { key: focusKey, top: body.scrollTop } : null
+    setFocusHold((held) => ({ ...held, focus: true, peeks: new Set<string>() }))
+    if (body !== null) body.scrollTop = 0
+  }, [focusKey])
+  const flipPeek = React.useCallback((block: string): void => {
+    setFocusHold((held) => {
+      const peeks = new Set(held.peeks)
+      if (peeks.has(block)) peeks.delete(block)
+      else peeks.add(block)
+      return { ...held, peeks }
+    })
+  }, [])
+
+  /* While the filter stands, the common block's fold head flips the peek instead — the group
+   * opens on its own while it holds a custom row, and the fold the reader left underneath comes
+   * back with the filter's exit. Out of the filter, a folded group that holds custom values wears
+   * the field's own dot, so the fold hides nothing the reader set here. */
+  const commonCustom = page !== null && page.common.some((row) => customKeys.has(row.key))
+  const commonOpenNow = focusActive ? focusHold.peeks.has('common') || commonCustom : commonOpen
+
   const wiring: RowWiring | null = reading === null ? null : {
     entries: reading.entries,
     routes: reading.routes ?? [],
@@ -133,6 +259,9 @@ export function NodeInspector(props: NodeInspectorProps): React.ReactElement {
     idPrefix: `node-cfg-${node.id}`,
     readOnly,
   }
+  const focus: ModulesFocus | undefined = focusActive
+    ? { peeks: focusHold.peeks, onPeek: flipPeek }
+    : undefined
 
   return (
     <aside
@@ -155,6 +284,23 @@ export function NodeInspector(props: NodeInspectorProps): React.ReactElement {
             <span className="superworker-inspector-stateword">{inspectorStatusWord(t, node, bucket)}</span>
           </span>
           {readOnly ? <span className="superworker-inspector-ro">{t('config.node.inspector.readonly')}</span> : null}
+          {canFilter ? (
+            <button
+              type="button"
+              className="superworker-inspector-focus"
+              aria-pressed={focusActive}
+              aria-controls={`${props.panelId}-body`}
+              title={t(focusActive ? 'config.node.focus.off' : 'config.node.focus.hint')}
+              onClick={() => (focusActive ? exitFocus() : enterFocus())}
+            >
+              <svg viewBox="0 0 15 15" aria-hidden="true">
+                {focusActive
+                  ? <path d="M2.5 3.5h10M2.5 7.5h6.5M2.5 11.5h4M10.1 9.1l3.4 3.4M13.5 9.1l-3.4 3.4" />
+                  : <path d="M2 3.5h11L9.2 8.2v3.8L7 10.7V8.2Z" />}
+              </svg>
+              {t(focusActive ? 'config.node.focus.off' : 'config.node.focus.on')}
+            </button>
+          ) : null}
           <button
             type="button"
             ref={closeRef}
@@ -173,7 +319,7 @@ export function NodeInspector(props: NodeInspectorProps): React.ReactElement {
          * the panel is closed. */}
         <h1 className="superworker-inspector-title" title={nodeHover(node)}>{nodeName(node)}</h1>
       </div>
-      <div className="superworker-inspector-body" role="region" aria-label={t('config.node.inspector.title')}>
+      <div ref={bodyRef} id={`${props.panelId}-body`} className="superworker-inspector-body" role="region" aria-label={t('config.node.inspector.title')}>
         {page === null || wiring === null ? null : (
           <React.Fragment>
             {page.common.length > 0 ? (
@@ -182,23 +328,36 @@ export function NodeInspector(props: NodeInspectorProps): React.ReactElement {
                   <button
                     type="button"
                     className="superworker-inspector-foldhead"
-                    aria-expanded={commonOpen}
+                    aria-expanded={commonOpenNow}
                     aria-controls={`${props.panelId}-common`}
-                    onClick={() => setCommonOpen((open) => !open)}
+                    /* While the filter stands the press carries two meanings `aria-expanded`
+                     * cannot tell apart — an open group showing only its custom rows expands to
+                     * the whole group, a peeked one folds the inherited rows back. */
+                    aria-description={focusActive && commonCustom
+                      ? t(focusHold.peeks.has('common') ? 'config.node.focus.group.close' : 'config.node.focus.group.open')
+                      : undefined}
+                    onClick={() => (focusActive ? flipPeek('common') : setCommonOpen((open) => !open))}
                   >
                     <ChevronMark className="superworker-inspector-foldchev" />
                     <span className="superworker-cfgsecname">{t('config.section.common')}</span>
+                    {!commonOpenNow && commonCustom && !focusActive ? (
+                      <span className="superworker-cfgpip" aria-hidden="true" title={t('config.node.custom.mark')} />
+                    ) : null}
                   </button>
                   <span className="superworker-cfgserule" aria-hidden="true" />
                 </div>
-                {commonOpen ? (
+                {commonOpenNow ? (
                   <div className="superworker-cfgrows" id={`${props.panelId}-common`}>
-                    <Rows rows={page.common} wiring={wiring} />
+                    <Rows
+                      rows={page.common}
+                      wiring={wiring}
+                      hiddenOf={focusActive && !focusHold.peeks.has('common') ? (row) => !customKeys.has(row.key) : undefined}
+                    />
                   </div>
                 ) : null}
               </section>
             ) : null}
-            <ModulesSection page={page} wiring={wiring} />
+            <ModulesSection page={page} wiring={wiring} focus={focus} />
           </React.Fragment>
         )}
       </div>

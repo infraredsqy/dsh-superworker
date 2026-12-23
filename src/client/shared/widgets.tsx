@@ -305,6 +305,12 @@ export function CollapseCard(props: {
   readonly chevronFace: (canExpand: boolean) => React.ReactNode
   /** The chevron button's accessible name: the card's title. */
   readonly chevronLabel: string
+  /**
+   * A press whose meaning the `aria-expanded` alone cannot tell apart (the node filter's peek:
+   * an open card may expand further, a peeked one folds back) says here what the press does;
+   * absent, the plain fold speaks for itself.
+   */
+  readonly chevronDescription?: string | undefined
   /** Whether the card can fold at all: a locked card takes no press and wears no aria. */
   readonly canExpand: boolean
   /** Whether the card has anything to show when open: the open state adds nothing without it. */
@@ -317,6 +323,12 @@ export function CollapseCard(props: {
   readonly cardData?: Readonly<Record<string, string>>
   /** The body's id, when a page spells its own; the shell makes one otherwise. */
   readonly bodyId?: string | undefined
+  /**
+   * A page that owns the card's open state for a while (the node filter's peek) hands it in here:
+   * while present, the head's press flips through the caller and the card shows exactly the open
+   * state given, leaving its own fold untouched underneath for when the caller lets go.
+   */
+  readonly openControl?: { readonly open: boolean; readonly onToggle: () => void } | undefined
   /** The head's contents between the chevron and the right end. */
   readonly title: React.ReactNode
   /** The head's right end: the card's own controls, never the fold; the caller wraps its own class. */
@@ -326,16 +338,23 @@ export function CollapseCard(props: {
   const [expanded, setExpanded] = React.useState(false)
   const madeId = React.useId()
   const bodyId = props.bodyId ?? madeId
-  const isOpen = props.canExpand && props.hasBody && expanded
+  const guided = props.openControl !== undefined
+  const isOpen = guided
+    ? props.openControl?.open === true
+    : props.canExpand && props.hasBody && expanded
 
   const flip = (): void => {
+    if (guided) {
+      props.openControl?.onToggle()
+      return
+    }
     if (props.canExpand) setExpanded((open) => !open)
   }
   const onHeadClick = (event: React.MouseEvent<HTMLDivElement>): void => {
     if (!props.canExpand) return
     const target = event.target as HTMLElement | null
     if (target !== null && target.closest('button, input, select, a, label') !== null) return
-    setExpanded((open) => !open)
+    flip()
   }
 
   return (
@@ -350,6 +369,7 @@ export function CollapseCard(props: {
           aria-expanded={props.canExpand ? isOpen : undefined}
           aria-controls={props.canExpand ? bodyId : undefined}
           aria-label={props.chevronLabel}
+          aria-description={props.chevronDescription}
           disabled={!props.canExpand}
           onClick={flip}
         >

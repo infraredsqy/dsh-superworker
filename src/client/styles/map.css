@@ -1007,6 +1007,43 @@
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
+/* The head's 「只看自定义」 press: the one control that folds the inherited rows away and hands
+ * the borrowed view back. It stands only while the panel holds a custom row, and wears the same
+ * override ink the field marks carry, pressed or under the pointer. */
+.superworker-page .superworker-inspector-focus {
+  appearance: none;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.superworker-page .superworker-inspector-focus svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.superworker-page .superworker-inspector-focus:hover,
+.superworker-page .superworker-inspector-focus[aria-pressed='true'] {
+  color: var(--superworker-state-run);
+  background: color-mix(in srgb, var(--superworker-state-run) 10%, transparent);
+}
+
 .superworker-page .superworker-inspector-body {
   flex: 1 1 auto;
   min-height: 0;

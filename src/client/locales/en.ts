@@ -377,6 +377,14 @@ export const en: Readonly<Record<WordKey, string>> = {
   'config.node.inspector.open': 'Open node settings',
   'config.node.inspector.collapse': 'Collapse node settings',
   'config.node.override.badge': 'Node override',
+  'config.node.focus.on': 'Custom only',
+  'config.node.focus.off': 'Show all',
+  'config.node.focus.hint': 'Show only what this node states on its own; expand a group to reach the rest',
+  /* Under the filter a group head's press means two different things; these name the press, not
+   * the group, and stand only while the filter does. */
+  'config.node.focus.group.open': 'Expand every field in this group',
+  'config.node.focus.group.close': 'Fold the inherited fields back',
+  'config.node.custom.mark': 'Set on this node',
   'config.node.model.inherit': 'Inherit parent setting',
   'config.action.reset': 'Reset',
   'config.action.inherit': 'Inherit from the project',

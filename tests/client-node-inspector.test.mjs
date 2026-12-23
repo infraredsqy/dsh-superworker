@@ -2,6 +2,13 @@
  * vocabulary's own word, the close control and the Escape key both hand the closing back, a
  * reopened panel re-reads the node's config instead of carrying a stale copy, and a delivered
  * node renders read-only while a live node's switch writes straight through to the node scope.
+ * The head's 「只看自定义」 press folds the inherited rows away while keeping the group titles and
+ * the parent controls, any group peeks open to reach the inherited fields, a value set inside a
+ * peeked group survives the collapse, restoring the last custom value hands the whole form back,
+ * an explicit node value equal to its parent's still counts as the node's own, under the filter
+ * the group presses say which way they fold, and the hold itself survives one close/open of the
+ * same node and resets for another node or workspace, handing the borrowed fold and scroll back
+ * on the way out.
  *
  * The view is a `.tsx`, so the file compiles it once with the repo's own bundler into the
  * workspace `.tmp/` and imports that — react stays external, and the jsdom page is in place
@@ -30,6 +37,7 @@ const React = await import('react')
 const { createRoot } = await import('react-dom/client')
 const { bucketOf } = await import('../src/model/index.ts')
 const { inspectorStatusWord } = await import('../src/client/shared/words.ts')
+const { overriddenOn, rowStatedOn } = await import('../src/client/shared/config-rows.ts')
 const { createLocalePort } = await import('../src/client/seams/locale.ts')
 const t = createLocalePort().getSnapshot().t
 
@@ -100,6 +108,56 @@ function fakePort(entries) {
       return { ok: true, text: '' }
     },
   }
+}
+
+/** The same chain with every value inherited — nothing on the node layer — plus the two runtime
+ * knobs the filter folds. The base fixtures the 「只看自定义」 cases read. */
+function inheritedEntries(over = {}) {
+  return nodeEntries({
+    model: { value: { dsh: 'zai/glm-5.4' }, layer: 'project', layers: ['node', 'cycle', 'project'], sources: { dsh: 'project' } },
+    host: { value: 'dsh', layer: 'project', layers: ['node', 'cycle', 'project'] },
+    parallel: { value: 2, layer: 'project', layers: ['node', 'cycle', 'project'] },
+    when_shelved: { value: 'stop', layer: 'project', layers: ['node', 'cycle', 'project'], options: ['stop', 'continue'] },
+    ...over,
+  })
+}
+
+/** A port over one mutable chain: a write lands the key on the node layer, an unset hands the
+ * key back to the inherited table it started from, and every read answers with what now holds —
+ * the loop's read-back sees its own write, the way the real host answers. */
+function livePort(inherited, nodeOverrides = {}) {
+  const base = inherited
+  const entries = { ...inherited, ...nodeOverrides }
+  const calls = { read: 0, readNodes: [], set: [], unset: [] }
+  return {
+    entries,
+    calls,
+    async readNodeConfig(_sessionId, _workspaceRoot, nodeId) {
+      calls.read += 1
+      calls.readNodes.push(nodeId)
+      return { workspaceRoot: 'W', ok: true, text: '', refusal: null, entries: { ...entries }, routes: [] }
+    },
+    async setNodeConfig(_sessionId, _workspaceRoot, nodeId, key, value) {
+      calls.set.push({ nodeId, key, value })
+      entries[key] = { ...base[key], value, layer: 'node', sources: { ...base[key]?.sources, dsh: 'node' } }
+      return { ok: true, text: '' }
+    },
+    async unsetNodeConfig(_sessionId, _workspaceRoot, nodeId, key, host) {
+      calls.unset.push({ nodeId, key, host })
+      entries[key] = { ...base[key] }
+      return { ok: true, text: '' }
+    },
+  }
+}
+
+/** Lets the loop's promise chain run out: the read lands, the re-render commits. */
+async function settle() {
+  await React.act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+}
+
+/** The rows the panel body holds right now, by key. */
+function rowKeys(aside) {
+  return [...aside.querySelectorAll('.superworker-cfgrow[data-key]')].map((row) => row.dataset.key)
 }
 
 /** Mount the panel the way the map stands it up: open, with a session to read through. */
@@ -249,6 +307,336 @@ test('a live node\'s kit switch writes to the node scope, apart from the card\'s
       { nodeId: 'n1', key: 'code', value: 'off' },
       'the press writes the kit key on the node layer',
     )
+  } finally {
+    await view.unmount()
+  }
+})
+
+/* ---- 「只看自定义」: the filter, the field marks, the peek, and the hand-back ---------------- */
+
+test('the 「只看自定义」 entry stands only while the panel holds a value on the node layer', async () => {
+  const view = await mountInspector({ ...baseProps(fakePort(inheritedEntries())), node: nodeReading({ running: true }) })
+  try {
+    await settle()
+    const aside = view.container.querySelector('aside.superworker-inspector')
+    assert.equal(aside.querySelector('.superworker-inspector-focus'), null, 'nothing custom: no filter entry')
+  } finally {
+    await view.unmount()
+  }
+  const customHost = { value: 'antigravity', layer: 'node', layers: ['node', 'cycle', 'project'] }
+  const view2 = await mountInspector({ ...baseProps(fakePort(inheritedEntries({ host: customHost }))), node: nodeReading({ id: 'f2', running: true }) })
+  try {
+    await settle()
+    const focus = view2.container.querySelector('.superworker-inspector-focus')
+    assert.ok(focus, 'a value on the node layer stands the filter entry up')
+    assert.equal(focus.getAttribute('aria-pressed'), 'false', 'the entry starts unpressed — the full form first')
+  } finally {
+    await view2.unmount()
+  }
+})
+
+test('the filter folds the inherited rows away and keeps the custom one, the group titles and the kit switch', async () => {
+  const customHost = { value: 'antigravity', layer: 'node', layers: ['node', 'cycle', 'project'] }
+  const view = await mountInspector({ ...baseProps(fakePort(inheritedEntries({ host: customHost }))), node: nodeReading({ id: 'f3', running: true }) })
+  try {
+    await settle()
+    const aside = view.container.querySelector('aside.superworker-inspector')
+    assert.ok(rowKeys(aside).includes('parallel'), 'the full form draws the inherited rows first')
+    await React.act(async () => { aside.querySelector('.superworker-inspector-focus').click() })
+    const kept = rowKeys(aside)
+    assert.ok(kept.includes('host'), 'the custom row stays')
+    assert.ok(!kept.includes('parallel') && !kept.includes('when_shelved'), 'the inherited runtime rows fold away')
+    assert.ok(!kept.includes('model'), 'an inherited route folds away too')
+    assert.ok(aside.querySelector('[data-block="common"] .superworker-cfgsecname') !== null, 'the group title stays')
+    assert.ok(aside.querySelector('.superworker-cfgmod-kitctrl .superworker-cfgswitch') !== null, 'the kit switch stays within the group it leads')
+    assert.equal(
+      aside.querySelector('.superworker-inspector-foldhead').getAttribute('aria-expanded'),
+      'true',
+      'a group holding the custom row stands open under the filter',
+    )
+    assert.ok(aside.querySelector('[data-key="host"] .superworker-cfgreset') !== null, 'the custom row carries its own way back to the parent')
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('an explicit node value equal to its parent\'s is still this node\'s own', async () => {
+  /* The judgement itself, pinned at the seam: the node scope reads the layer tag, whatever the
+   * parent holds — the project scope's look-through rule (equal to the machine layer reads as the
+   * machine's word) is that scope's own and must not leak into this one. */
+  const equalParallel = { value: 2, layer: 'node', layers: ['node', 'cycle', 'project'] }
+  assert.equal(rowStatedOn({ key: 'parallel', kind: 'text' }, { parallel: equalParallel }, 'node', 'dsh'), true, 'stated on the node layer is the node\'s own, even equal to the parent')
+  assert.equal(overriddenOn(equalParallel, 'node'), true, 'the node scope reads the layer, not the value')
+  assert.equal(overriddenOn({ value: 'x', layer: 'project' }, 'project', { value: 'x' }), false, 'the project scope keeps its own equal-to-machine look-through')
+  const port = livePort(inheritedEntries(), { parallel: equalParallel })
+  const view = await mountInspector({ ...baseProps(port), node: nodeReading({ id: 'fe', running: true }) })
+  try {
+    await settle()
+    const aside = view.container.querySelector('aside.superworker-inspector')
+    const row = () => aside.querySelector('.superworker-cfgrow[data-key="parallel"]')
+    assert.ok(aside.querySelector('.superworker-inspector-focus') !== null, 'the entry stands for an equal value too')
+    assert.equal(row().getAttribute('data-override'), '', 'the full view marks the equal-value row as the node\'s own')
+    assert.ok(row().querySelector('.superworker-setlabel.is-override') !== null, 'the label ink names it too')
+    assert.equal(row().querySelector('.superworker-cfgpip'), null, 'no dot rides the row — the ink is the one signal there')
+    await React.act(async () => { aside.querySelector('.superworker-inspector-focus').click() })
+    assert.ok(row() !== null, 'the equal-value row survives the filter')
+    assert.equal(row().querySelector('.superworker-cfgpip'), null, 'the dot never rides the row, not even under the filter')
+    assert.ok(row().querySelector('.superworker-setlabel.is-override') !== null, 'under the filter the ink stays the one custom signal')
+    await React.act(async () => { row().querySelector('.superworker-cfgreset').click() })
+    await settle()
+    assert.equal(aside.querySelector('.superworker-inspector-focus'), null, 'restoring the equal value stands the entry down')
+    assert.ok(row() !== null, 'the whole form is back')
+    assert.equal(row().getAttribute('data-override'), null, 'the restored row reads inherited again')
+    assert.deepEqual(port.calls.unset.at(-1), { nodeId: 'fe', key: 'parallel', host: '' }, 'the restore rode the node scope\'s own unset')
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('under the filter the group press says which way it folds, and the filter names its body', async () => {
+  const customHost = { value: 'antigravity', layer: 'node', layers: ['node', 'cycle', 'project'] }
+  const view = await mountInspector({ ...baseProps(fakePort(inheritedEntries({ host: customHost }))), node: nodeReading({ id: 'fb', running: true }) })
+  try {
+    await settle()
+    const aside = view.container.querySelector('aside.superworker-inspector')
+    const foldhead = aside.querySelector('.superworker-inspector-foldhead')
+    const focus = aside.querySelector('.superworker-inspector-focus')
+    assert.equal(focus.getAttribute('aria-controls'), aside.querySelector('.superworker-inspector-body').id, 'the filter press names the body it folds')
+    assert.equal(foldhead.getAttribute('aria-description'), null, 'out of the filter the fold speaks its plain fold')
+    await React.act(async () => { focus.click() })
+    assert.equal(foldhead.getAttribute('aria-description'), t('config.node.focus.group.open'), 'an open group showing only its custom rows names the expand-all press')
+    await React.act(async () => { foldhead.click() })
+    assert.equal(foldhead.getAttribute('aria-description'), t('config.node.focus.group.close'), 'a peeked group names the fold-the-inherited press')
+    await React.act(async () => { focus.click() })
+    assert.equal(foldhead.getAttribute('aria-description'), null, 'the naming leaves with the filter')
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('a custom row a closed gate holds out stands no filter entry', async () => {
+  const entries = inheritedEntries({
+    code: { value: 'off', layer: 'project', layers: ['node', 'cycle', 'project', 'global'] },
+    test_tier: { value: 'minimal', layer: 'node', layers: ['node', 'project', 'global'], options: ['full', 'minimal'] },
+  })
+  const view = await mountInspector({ ...baseProps(fakePort(entries)), node: nodeReading({ id: 'f4', running: true }) })
+  try {
+    await settle()
+    const aside = view.container.querySelector('aside.superworker-inspector')
+    assert.equal(aside.querySelector('.superworker-inspector-focus'), null, 'the gated knob draws nowhere, so it counts nowhere')
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('the filter keeps a plugin switch above its custom child, and the kit card opens on it', async () => {
+  const entries = inheritedEntries({
+    issue_pool: { value: 'on', layer: 'project', layers: ['node', 'cycle', 'project', 'global'] },
+    issue_pool_weight_limit: { value: 30, layer: 'node', layers: ['node', 'cycle', 'project', 'global'] },
+  })
+  const view = await mountInspector({ ...baseProps(fakePort(entries)), node: nodeReading({ id: 'f5', running: true }) })
+  try {
+    await settle()
+    const aside = view.container.querySelector('aside.superworker-inspector')
+    await React.act(async () => { aside.querySelector('.superworker-inspector-focus').click() })
+    const kept = rowKeys(aside)
+    assert.ok(kept.includes('issue_pool'), 'the switch stays above the custom child that needs it')
+    assert.ok(kept.includes('issue_pool_weight_limit'), 'the custom limit stays')
+    assert.ok(!kept.includes('test_tier') && !kept.includes('doc_sync'), 'the kit card\'s inherited knobs fold away')
+    assert.ok(aside.querySelector('[data-block="kit"] .superworker-cfgmod-body') !== null, 'the kit card opens on its custom row')
+    const kitChev = aside.querySelector('[data-block="kit"] .superworker-cfgmod-chevbtn')
+    assert.equal(kitChev.getAttribute('aria-description'), t('config.node.focus.group.open'), 'a card open on its custom rows names the expand-all press')
+    assert.equal(
+      aside.querySelector('[data-block="review"] .superworker-cfgmod-chevbtn').getAttribute('aria-description'),
+      null,
+      'a card without custom rows keeps its plain fold',
+    )
+    await React.act(async () => { kitChev.click() })
+    assert.equal(kitChev.getAttribute('aria-description'), t('config.node.focus.group.close'), 'a peeked card names the fold-the-inherited press')
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('a module card peeks open under the filter and folds back to its custom rows alone', async () => {
+  const customHost = { value: 'antigravity', layer: 'node', layers: ['node', 'cycle', 'project'] }
+  const view = await mountInspector({ ...baseProps(fakePort(inheritedEntries({ host: customHost }))), node: nodeReading({ id: 'f5b', running: true }) })
+  try {
+    await settle()
+    const aside = view.container.querySelector('aside.superworker-inspector')
+    await React.act(async () => { aside.querySelector('.superworker-inspector-focus').click() })
+    assert.equal(aside.querySelector('[data-block="kit"] .superworker-cfgmod-body'), null, 'a card without custom rows stays closed')
+    await React.act(async () => { aside.querySelector('[data-block="kit"] .superworker-cfgmod-chevbtn').click() })
+    const peeked = rowKeys(aside)
+    assert.ok(peeked.includes('test_tier') && peeked.includes('doc_sync'), 'the peeked card shows the inherited fields for editing')
+    await React.act(async () => { aside.querySelector('[data-block="kit"] .superworker-cfgmod-chevbtn').click() })
+    assert.equal(aside.querySelector('[data-block="kit"] .superworker-cfgmod-body'), null, 'the peek folds back')
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('a peeked group reaches the inherited fields, and a value set inside survives the collapse', async () => {
+  const customHost = { value: 'antigravity', layer: 'node', layers: ['node', 'cycle', 'project'] }
+  const port = livePort(inheritedEntries(), { host: customHost })
+  const view = await mountInspector({ ...baseProps(port), node: nodeReading({ id: 'f6', running: true }) })
+  try {
+    await settle()
+    const aside = view.container.querySelector('aside.superworker-inspector')
+    const foldhead = aside.querySelector('.superworker-inspector-foldhead')
+    await React.act(async () => { aside.querySelector('.superworker-inspector-focus').click() })
+    assert.ok(!rowKeys(aside).includes('parallel'), 'the filter hides the inherited row while the group is closed')
+    await React.act(async () => { foldhead.click() })
+    assert.ok(rowKeys(aside).includes('parallel'), 'the peeked group shows the inherited row')
+    assert.ok(rowKeys(aside).includes('when_shelved'), 'the peeked group shows the inherited pick')
+    const pick = aside.querySelector('.superworker-cfgrow[data-key="when_shelved"] select')
+    await React.act(async () => {
+      pick.value = 'continue'
+      pick.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
+      await Promise.resolve()
+    })
+    await settle()
+    await React.act(async () => { foldhead.click() })
+    const kept = rowKeys(aside)
+    assert.equal(port.entries['when_shelved'].value, 'continue', 'the write landed on the chain the port holds')
+    assert.ok(kept.includes('when_shelved'), 'the value set inside the peeked group stays visible after the collapse')
+    assert.ok(!kept.includes('parallel'), 'the still-inherited rows fold again')
+    assert.equal(foldhead.getAttribute('aria-expanded'), 'true', 'the group stays open while it holds the new value')
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('restoring the last custom value hands the whole form back', async () => {
+  const customHost = { value: 'antigravity', layer: 'node', layers: ['node', 'cycle', 'project'] }
+  const port = livePort(inheritedEntries(), { host: customHost })
+  const view = await mountInspector({ ...baseProps(port), node: nodeReading({ id: 'f7', running: true }) })
+  try {
+    await settle()
+    const aside = view.container.querySelector('aside.superworker-inspector')
+    await React.act(async () => { aside.querySelector('.superworker-inspector-focus').click() })
+    assert.ok(!rowKeys(aside).includes('parallel'), 'the filter stands')
+    await React.act(async () => { aside.querySelector('[data-key="host"] .superworker-cfgreset').click() })
+    await settle()
+    assert.ok(rowKeys(aside).includes('parallel'), 'the full form is back')
+    assert.equal(aside.querySelector('.superworker-inspector-focus'), null, 'nothing custom left: the filter entry stands down')
+    assert.deepEqual(port.calls.unset.at(-1), { nodeId: 'f7', key: 'host', host: '' }, 'the restore rode the node scope\'s own unset')
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('a refused write leaves the filtered view and the hold untouched', async () => {
+  const customHost = { value: 'antigravity', layer: 'node', layers: ['node', 'cycle', 'project'] }
+  const port = livePort(inheritedEntries(), { host: customHost })
+  const refusals = []
+  const notes = []
+  const refusing = {
+    ...port,
+    async setNodeConfig(_sessionId, _workspaceRoot, nodeId, key, value) {
+      refusals.push({ nodeId, key, value })
+      return { ok: false, code: 'settings-refused' }
+    },
+  }
+  const view = await mountInspector({
+    ...baseProps(refusing),
+    node: nodeReading({ id: 'fa', running: true }),
+    onNote: (update) => { notes.push(typeof update === 'function' ? 'updater' : update.kind) },
+  })
+  try {
+    await settle()
+    const aside = view.container.querySelector('aside.superworker-inspector')
+    const foldhead = aside.querySelector('.superworker-inspector-foldhead')
+    await React.act(async () => { aside.querySelector('.superworker-inspector-focus').click() })
+    await React.act(async () => { foldhead.click() })
+    const pick = aside.querySelector('.superworker-cfgrow[data-key="when_shelved"] select')
+    await React.act(async () => {
+      pick.value = 'continue'
+      pick.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
+      await Promise.resolve()
+    })
+    await settle()
+    assert.deepEqual(refusals, [{ nodeId: 'fa', key: 'when_shelved', value: 'continue' }], 'the write went out on the node scope and was refused')
+    assert.ok(notes.includes('failure'), 'the refusal speaks on the note hand')
+    assert.equal(port.entries['when_shelved'].value, 'stop', 'the chain keeps its inherited value')
+    assert.ok(rowKeys(aside).includes('when_shelved'), 'the peeked group keeps showing the field')
+    assert.equal(foldhead.getAttribute('aria-expanded'), 'true', 'the hold and the peek survive the refusal')
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('the filter survives one close/open of the same node and resets for another node or workspace', async () => {
+  const customHost = { value: 'antigravity', layer: 'node', layers: ['node', 'cycle', 'project'] }
+  const props = { ...baseProps(fakePort(inheritedEntries({ host: customHost }))), node: nodeReading() }
+  const first = await mountInspector(props)
+  let firstMounted = true
+  let second = null
+  try {
+    await settle()
+    await React.act(async () => { first.container.querySelector('.superworker-inspector-focus').click() })
+    assert.ok(!rowKeys(first.container.querySelector('aside.superworker-inspector')).includes('parallel'), 'the filter stands')
+    await first.unmount()
+    firstMounted = false
+    second = await mountInspector(props)
+    try {
+      await settle()
+      const aside = second.container.querySelector('aside.superworker-inspector')
+      assert.ok(!rowKeys(aside).includes('parallel'), 'the reopened panel keeps the same node\'s filter')
+      await second.render({ node: nodeReading({ id: 'n2' }) })
+      await settle()
+      assert.ok(rowKeys(aside).includes('parallel'), 'another node starts at the full form')
+      await React.act(async () => { aside.querySelector('.superworker-inspector-focus').click() })
+      assert.ok(!rowKeys(aside).includes('parallel'), 'the new node\'s own filter stands')
+      await second.render({ workspaceRoot: 'W2' })
+      await settle()
+      assert.ok(rowKeys(aside).includes('parallel'), 'another workspace resets the filter too')
+      await React.act(async () => { aside.querySelector('.superworker-inspector-focus').click() })
+      await React.act(async () => { aside.querySelector('.superworker-inspector-focus').click() })
+      await settle()
+    } finally {
+      if (second !== null) await second.unmount()
+    }
+  } finally {
+    if (firstMounted) await first.unmount()
+  }
+})
+
+test('a delivered node keeps the filter a reading move, with no write road anywhere', async () => {
+  const customHost = { value: 'antigravity', layer: 'node', layers: ['node', 'cycle', 'project'] }
+  const port = fakePort(inheritedEntries({ host: customHost }))
+  const view = await mountInspector({ ...baseProps(port), node: nodeReading({ id: 'f8', state: 'completed' }) })
+  try {
+    await settle()
+    const aside = view.container.querySelector('aside.superworker-inspector')
+    await React.act(async () => { aside.querySelector('.superworker-inspector-focus').click() })
+    assert.ok(!rowKeys(aside).includes('parallel'), 'the filter folds the inherited rows on a delivered node too')
+    assert.equal(aside.querySelectorAll('.superworker-cfgreset').length, 0, 'no restore press on a delivered node')
+    assert.equal(port.calls.set.length + port.calls.unset.length, 0, 'filtering wrote nothing')
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('exiting the filter hands the fold and the scroll it borrowed back', async () => {
+  const customHost = { value: 'antigravity', layer: 'node', layers: ['node', 'cycle', 'project'] }
+  const view = await mountInspector({ ...baseProps(fakePort(inheritedEntries({ host: customHost }))), node: nodeReading({ id: 'f9', running: true }) })
+  try {
+    await settle()
+    const aside = view.container.querySelector('aside.superworker-inspector')
+    const foldhead = aside.querySelector('.superworker-inspector-foldhead')
+    const body = aside.querySelector('.superworker-inspector-body')
+    await React.act(async () => { foldhead.click() })
+    assert.equal(foldhead.getAttribute('aria-expanded'), 'false', 'the reader folded the common group')
+    body.scrollTop = 64
+    await React.act(async () => { aside.querySelector('.superworker-inspector-focus').click() })
+    assert.equal(foldhead.getAttribute('aria-expanded'), 'true', 'the group holding the custom row stands open under the filter')
+    assert.equal(body.scrollTop, 0, 'the filter starts the borrowed view at its top')
+    await React.act(async () => { aside.querySelector('.superworker-inspector-focus').click() })
+    assert.equal(foldhead.getAttribute('aria-expanded'), 'false', 'the fold the reader left comes back')
+    assert.equal(body.scrollTop, 64, 'the borrowed scroll comes back')
+    await React.act(async () => { foldhead.click() })
+    assert.ok(rowKeys(aside).includes('parallel'), 'the whole form is back behind the returned fold')
   } finally {
     await view.unmount()
   }

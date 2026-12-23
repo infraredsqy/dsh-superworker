@@ -1431,6 +1431,23 @@ export function routeStatedOn(
 }
 
 /**
+ * Whether one drawn row's value lives on the layer the page edits: the plain
+ * {@link overriddenOn} question for most rows, the per-host {@link routeStatedOn} question for the
+ * `model` kind. One answer per row, so the row's own drawing and the surfaces that count custom
+ * rows (the node filter's verdicts) can never grow apart.
+ */
+export function rowStatedOn(
+  row: ConfigRow,
+  entries: Readonly<Record<string, ConfigEntry>>,
+  scope: ConfigScope,
+  host: PanelHost = LOCAL_HOST,
+  globalEntry?: ConfigEntry | undefined,
+): boolean {
+  if (row.kind !== 'model') return overriddenOn(entries[row.key], scope, globalEntry)
+  return routeStatedOn(entries[row.key], scope, modelHostOf(entries, scope, host, row.key), globalEntry, host)
+}
+
+/**
  * The route a row's reading names, and whether it stands outside the catalogue: the picker needs both
  * — the value to select, and whether it must add that value as an option of its own.
  *

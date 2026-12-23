@@ -19,7 +19,7 @@ import {
   pluginEventsFor,
   routeGroupsOf,
   routeOfHost,
-  routeStatedOn,
+  rowStatedOn,
   routeState,
   routesOfferableFor,
   rowCapabilityNote,
@@ -75,11 +75,12 @@ export function Rows(props: {
   readonly rows: readonly ConfigRow[]
   readonly wiring: RowWiring
   readonly dimmedOf?: (row: ConfigRow) => boolean
+  readonly hiddenOf?: ((row: ConfigRow) => boolean) | undefined
 }): React.ReactElement {
   const idPrefix = props.wiring.idPrefix ?? 'cfg-note'
   return (
     <React.Fragment>
-      {props.rows.map((row) => (
+      {props.rows.map((row) => props.hiddenOf?.(row) === true ? null : (
         <Row
           key={row.key}
           row={row}
@@ -139,7 +140,10 @@ export function ModuleCard(props: {
   readonly desc: string
   readonly canExpand: boolean
   readonly overrideCount?: number | undefined
+  /** What the fold press does when its meaning the `aria-expanded` cannot tell apart. */
+  readonly chevronDescription?: string | undefined
   readonly rightControl?: React.ReactNode
+  readonly openControl?: { readonly open: boolean; readonly onToggle: () => void } | undefined
   readonly children?: React.ReactNode
 }): React.ReactElement {
   const t = useT()
@@ -151,8 +155,10 @@ export function ModuleCard(props: {
       bodyClass="superworker-cfgmod-body"
       chevronFace={() => <ChevronMark className="superworker-cfgmod-chevron" />}
       chevronLabel={props.title}
+      chevronDescription={props.chevronDescription}
       canExpand={props.canExpand}
       hasBody={props.children !== undefined}
+      openControl={props.openControl}
       lockedClass=" is-collapsed-locked"
       cardData={{ 'data-block': props.block }}
       title={(
@@ -216,7 +222,15 @@ function PluginEventChip(props: {
 function PluginPairRows(props: {
   readonly pair: ConfigPluginPair
   readonly wiring: RowWiring
-}): React.ReactElement {
+  /**
+   * The 「只看自定义」 verdict for one pair: `peeked` shows the pair whole, the filter shows the
+   * custom rows plus the switch whenever a custom child would otherwise hang without its parent.
+   */
+  readonly focusPair?: {
+    readonly peeked: boolean
+    readonly isCustom: (row: ConfigRow) => boolean
+  } | undefined
+}): React.ReactElement | null {
   const { pluginId, switchRow, limitRow, extraRows } = props.pair
   const switchEntry = props.wiring.entries[switchRow.key]
   const subRows: ConfigRow[] = switchEntry?.value === 'on'
@@ -228,9 +242,14 @@ function PluginPairRows(props: {
   const events = pluginId === undefined || props.wiring.scope === 'node'
     ? []
     : pluginEventsFor(props.wiring.pluginEvents, pluginId, props.wiring.scope, props.wiring.line)
+  const focusPair = props.focusPair
+  const filtering = focusPair !== undefined && !focusPair.peeked
+  const visibleSub = filtering ? subRows.filter((row) => focusPair.isCustom(row)) : subRows
+  const switchVisible = !filtering || focusPair.isCustom(switchRow) || visibleSub.length > 0
+  if (!switchVisible && visibleSub.length === 0) return null
   return (
     <div className="superworker-cfgmod-pair">
-      <Rows rows={[switchRow]} wiring={props.wiring} />
+      {switchVisible ? <Rows rows={[switchRow]} wiring={props.wiring} /> : null}
       {events.length > 0 ? (
         <div className="superworker-cfgmod-events">
           {events.map((event) => (
@@ -244,23 +263,75 @@ function PluginPairRows(props: {
           ))}
         </div>
       ) : null}
-      {subRows.length > 0 ? (
+      {visibleSub.length > 0 ? (
         <div className="superworker-cfgmod-inline-sub">
-          <Rows rows={subRows} wiring={props.wiring} />
+          <Rows rows={visibleSub} wiring={props.wiring} />
         </div>
       ) : null}
     </div>
   )
 }
 
+/**
+ * The node filter's hold on the module cards: which cards the reader peeked open while
+ * 「只看自定义」 stands, and the flip that opens or re-closes one. Only the node inspector hands
+ * this in; the settings page leaves it absent and keeps the cards' own folds.
+ */
+export interface ModulesFocus {
+  readonly peeks: ReadonlySet<string>
+  readonly onPeek: (block: string) => void
+}
+
 export function ModulesSection(props: {
   readonly page: ConfigPage
   readonly wiring: RowWiring
+  readonly focus?: ModulesFocus | undefined
 }): React.ReactElement | null {
   const t = useT()
   const { modules } = props.page
-  const { entries, scope, globalEntries, pendingKeys, write } = props.wiring
+  const { entries, scope, globalEntries, pendingKeys, write, host } = props.wiring
   const readOnly = props.wiring.readOnly === true
+  const focus = props.focus
+  const filtering = focus !== undefined
+  /* The filter's one verdict per drawn row: a value on the page's own layer. A row a closed gate
+   * holds out (the kit's knobs while the kit reads off) draws nowhere, so it counts nowhere. */
+  const isCustom = (row: ConfigRow): boolean => row.gate === undefined && rowStatedOn(row, entries, scope, host)
+  const kitBodyRows = [
+    ...modules.kitKnobs,
+    ...modules.kitPlugins.flatMap((pair) => [
+      pair.switchRow,
+      ...(pair.limitRow ? [pair.limitRow] : []),
+      ...(pair.extraRows ?? []),
+    ]),
+  ]
+  const reviewBodyRows = [
+    ...modules.reviewRows,
+    ...(modules.acceptance
+      ? [
+        modules.acceptance.switchRow,
+        ...(modules.acceptance.limitRow ? [modules.acceptance.limitRow] : []),
+        ...(modules.acceptance.extraRows ?? []),
+      ]
+      : []),
+  ]
+  /* A card the filter opens on its own (it holds a custom row) shows the custom rows; a peeked
+   * card shows every row, so the inherited fields stay reachable. The card's own head control
+   * flips the peek; the fold the reader left underneath is untouched until the filter exits. */
+  const cardControl = (block: string, bodyRows: readonly ConfigRow[]): { open: boolean; onToggle: () => void } | undefined =>
+    filtering && focus !== undefined
+      ? { open: focus.peeks.has(block) || bodyRows.some(isCustom), onToggle: () => focus.onPeek(block) }
+      : undefined
+  /* Under the filter a card holding custom rows is open while showing only those rows — its press
+   * expands to the whole card; once peeked, the same press folds the inherited rows back. The
+   * words ride the peek, the one fact `aria-expanded` cannot tell apart. */
+  const cardDescription = (block: string, bodyRows: readonly ConfigRow[]): string | undefined =>
+    filtering && focus !== undefined && bodyRows.some(isCustom)
+      ? t(focus.peeks.has(block) ? 'config.node.focus.group.close' : 'config.node.focus.group.open')
+      : undefined
+  const hiddenInCard = (block: string) =>
+    filtering && focus !== undefined && !focus.peeks.has(block) ? (row: ConfigRow): boolean => !isCustom(row) : undefined
+  const pairFocus = (block: string) =>
+    filtering && focus !== undefined ? { peeked: focus.peeks.has(block), isCustom } : undefined
   const hasKit = modules.kitSwitch !== null || modules.kitKnobs.length > 0 || modules.kitPlugins.length > 0
   const hasReview = modules.reviewRows.length > 0 || modules.acceptance !== null
   const hasGeneral = modules.generalRows.length > 0
@@ -313,6 +384,8 @@ export function ModulesSection(props: {
             desc={t('config.section.kit.desc')}
             canExpand={kitOn && kitBodyCount > 0}
             overrideCount={kitOverrideCount}
+            openControl={cardControl('kit', kitBodyRows)}
+            chevronDescription={cardDescription('kit', kitBodyRows)}
             rightControl={kitSwitch === null ? undefined : (
               <div className="superworker-cfgmod-kitctrl">
                 {kitOverridden && !readOnly ? (
@@ -347,7 +420,7 @@ export function ModulesSection(props: {
           >
             {modules.kitKnobs.length > 0 ? (
               <div className="superworker-cfgrows">
-                <Rows rows={modules.kitKnobs} wiring={props.wiring} />
+                <Rows rows={modules.kitKnobs} wiring={props.wiring} hiddenOf={hiddenInCard('kit')} />
               </div>
             ) : null}
             {modules.kitPlugins.map((pair) => (
@@ -355,6 +428,7 @@ export function ModulesSection(props: {
                 key={pair.switchRow.key}
                 pair={pair}
                 wiring={props.wiring}
+                focusPair={pairFocus('kit')}
               />
             ))}
           </ModuleCard>
@@ -367,18 +441,21 @@ export function ModulesSection(props: {
             desc={t('config.section.node-review.desc')}
             canExpand
             overrideCount={reviewOverrideCount}
+            openControl={cardControl('review', reviewBodyRows)}
+            chevronDescription={cardDescription('review', reviewBodyRows)}
           >
             {modules.reviewRows.length > 0 ? (
               <div className="superworker-cfgrows">
                 <Rows
                   rows={modules.reviewRows}
                   wiring={props.wiring}
+                  hiddenOf={hiddenInCard('review')}
                   dimmedOf={(row) => row.key === 'on_review_limit' && roundsZero}
                 />
               </div>
             ) : null}
             {modules.acceptance === null ? null : (
-              <PluginPairRows pair={modules.acceptance} wiring={props.wiring} />
+              <PluginPairRows pair={modules.acceptance} wiring={props.wiring} focusPair={pairFocus('review')} />
             )}
           </ModuleCard>
         ) : null}
@@ -389,9 +466,11 @@ export function ModulesSection(props: {
             title={t('config.section.general')}
             desc={t('config.section.general.desc')}
             canExpand
+            openControl={cardControl('general', modules.generalRows)}
+            chevronDescription={cardDescription('general', modules.generalRows)}
           >
             <div className="superworker-cfgrows">
-              <Rows rows={modules.generalRows} wiring={props.wiring} />
+              <Rows rows={modules.generalRows} wiring={props.wiring} hiddenOf={hiddenInCard('general')} />
             </div>
           </ModuleCard>
         ) : null}
@@ -448,9 +527,7 @@ function Row(props: {
   const words = rowWords(t, row, localHost)
   const capabilityNote = rowCapabilityNote(row.key, localHost)
   const modelHost = row.kind === 'model' ? modelHostOf(props.entries, scope, localHost, row.key) : localHost
-  const overridden = row.kind === 'model'
-    ? routeStatedOn(entry, scope, modelHost, props.globalEntry, localHost)
-    : overriddenOn(entry, scope, props.globalEntry)
+  const overridden = rowStatedOn(row, props.entries, scope, localHost, props.globalEntry)
   const gate = row.gate
   const disabled = readOnly || gate !== undefined || props.dimmed === true
   const nameClass = overridden ? ' is-override' : ''
