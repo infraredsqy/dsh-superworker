@@ -1,0 +1,298 @@
+/* dsh-superworker · overview — the session's windows over one stage: the main conversation with its
+ * nameplate probing out of the frame, the running children in a column to its right, and the node
+ * rail in its lane on the left.
+ *
+ * These sheets hold no layout number of their own: where a window stands and how big it is are
+ * `overview-geom.ts`'s answer, written onto each box inline; the row height and the windows' head,
+ * foot and feed insets arrive as `--superworker-*` variables on the field, straight from the
+ * geometry's constants, and the nameplate's probe as `--superworker-plate-out`. What lives here is
+ * tier, ink and motion, all on the tokens.
+ *
+ * One geometry, two looks. The stage wears `is-glow` or `is-plain` on its root, and neither look
+ * states a window's box: the boxes are inline and skin-blind, so a switch re-dresses the stage in
+ * place and nothing moves. Glow is the v10 flow skin — the tinted wash and halo, the conic sweep
+ * riding a running frame, the state disc with its running waveform, the light that walks the tie —
+ * and plain draws none of them: solid state borders, a grid nameplate, the rows said sharp, the
+ * verdict carried by the frame and the badge. Both keep the spatial motions — the flights, the
+ * hand-over, the fold, the openings — which live in the classes below, not in either look.
+ *
+ * The self-looping motions are each bound to one fact and each states its still form here: the
+ * walking tie and its travelling light (a running child), the waiting border's breath (a person's
+ * gate), the small ring (work in hand), and — glow only — the running sweep and the badge's
+ * waveform. Under reduced motion the loops stand still: the sweep and the travelling light are not
+ * drawn at all, rather than frozen mid-flight, and the rest settle on the global reduced-motion
+ * rule in `tokens.css`.
+ */
+
+/* ---- The stage ------------------------------------------------------------ */
+.superworker-page .superworker-overview {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  /* The interior's container: the @container readings in `overview/windows.css` answer the stage's
+   * own width, the way the design's stage did — the windows' boxes stay the geometry's, and only
+   * the nameplate's and the feed's interior rhythm narrows with the stage. */
+  container-type: inline-size;
+}
+
+/* The stage's frame: it covers the stage whole, so a window's box — already stated in stage
+ * coordinates by `overview-geom.ts` — lands where the reading says without the offset being added a
+ * second time. Its own box is never inline; the panes inside it are.
+ *
+ * The field is the painting layer and may not be touched: the rail drawn behind it is the line's
+ * switch, and the windows inside it are the press targets. The field stands later in the drawing,
+ * so it covers the rail's whole lane — a frame that answered the pointer would swallow every press
+ * on a bar and the rail would be a picture of a switch. Each piece that really answers a press says
+ * so on its own rule. */
+.superworker-page .superworker-ofield {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* ---- A stage with no window to draw --------------------------------------- */
+/* The record is in hand and no window can stand on it: not one node, no session it ever named, or
+ * none of the named ones this machine holds now. Nothing is drawn in a window's place — a stand-in
+ * window would be the one thing this panel must never invent — so the stage says which situation
+ * it is, and says nothing more: the move that changes any of the three is the standing corner
+ * below, which is on the pane in every state. */
+.superworker-page .superworker-oempty {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  text-align: center;
+}
+.superworker-page .superworker-oempty p {
+  margin: 0;
+  font: var(--dsw-font-s-14);
+  color: var(--dsw-alias-label-caption);
+}
+
+/* ---- The standing corner --------------------------------------------------- */
+/* Two doors, unfolded out of the shared launch corner: the disc and the fold are the panel's one
+ * object (`tokens.css` states it once, and the `指令` / `灵感` pages hang their own forms on the
+ * same disc) — what lives here is only the doors themselves. Each door opens one session whose
+ * first word is the bare skill invocation — the graph's, the line's — so the corner reads no state
+ * to decide whether opening is allowed; the one fact it reads greys the line's door when the
+ * record holds nothing that could ever be worked again. Collapsed the corner is one quiet disc,
+ * so an empty stage keeps its emptiness; the doors stand up over it while it is open, and the
+ * whole corner stands down while a door's call is out. The stage is the corner's positioned
+ * ancestor by the shared `superworker-corner-host` class it wears — one rule, and the stage's own
+ * field is untouched. */
+/* A door is the command it opens the session with: glyph first, then the invocation in the code
+ * face every command on this panel wears — what the press will send, shown before the press. The
+ * pill's right edge sits on the fold disc's, so the stack reads as one object standing up. */
+.superworker-page .superworker-ofab-door {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  gap: 7px;
+  padding: 0 12px 0 10px;
+  background: var(--dsw-alias-bg-layer-2);
+  border: 0;
+  border-radius: 999px;
+  corner-shape: round;
+  color: var(--superworker-ink-2);
+  cursor: pointer;
+  /* The corner floats over the stage's windows, so it is the soft elevation material and nothing
+   * else: the material carries its own hairline, and a border beside it would say it twice. */
+  box-shadow: var(--dsw-elevation-soft);
+  touch-action: manipulation;
+}
+.superworker-page .superworker-ofab-door svg {
+  flex: none;
+}
+.superworker-page .superworker-ofab-word {
+  font: var(--dsw-font-xxxs-11);
+  font-family: var(--ds-font-family-code);
+  white-space: nowrap;
+}
+.superworker-page .superworker-ofab-door:hover:not(:disabled) {
+  background: var(--dsw-alias-bg-layer-3);
+  color: var(--superworker-ink-1);
+}
+/* The doors fold by standing up: the shared unfold (`tokens.css`'s `superworker-unfold`), so a door
+ * and a pane's compact form arrive on the same motion and a change to it moves both corners at
+ * once. The global reduced-motion rule spends the travel away and keeps the fold instant. */
+/* Nothing to work: the line's door keeps its seat and loses its light — the dimmest ink that
+ * still clears the mark floor, so a grey door is still a door, only not this round's. */
+.superworker-page .superworker-ofab-door:disabled {
+  color: var(--superworker-ink-3);
+  cursor: default;
+}
+
+/* ---- The drawing's own switch --------------------------------------------- */
+/* 完整 / 简洁, on the pane's top-right corner: the symmetric sibling of the standing corner below, in
+ * the segmented control the node page's band and the issue page's levels already wear. It answers one
+ * question — how much of a step the feed draws — and nothing about the reading, so it hangs on the
+ * pane and over the field, never inside it: the field is the windows' painting layer and takes no
+ * pointer at all, and a control inside it would be a picture of a switch. It stands later in the
+ * drawing than the field, so it is read over the windows without needing a layer of its own. */
+.superworker-page .superworker-omode {
+  position: absolute;
+  right: var(--superworker-corner);
+  top: var(--superworker-corner);
+}
+
+/* ---- The lines between windows -------------------------------------------- */
+/* One child, one line: out of the main window's right edge on the dispatch row that opened it,
+ * across the ground between the two windows, and into the child's left edge. The layer covers the
+ * stage without standing in the pointer's way, and the windows are drawn over it.
+ *
+ * `is-live` says the child is running this round, and the dash walks toward it — the picture the
+ * reader asked for. The walking keyframes are the panel's shared ones (`tokens.css`); this sheet
+ * states only the clock. This panel's self-looping motions are exactly three: this walk, the person
+ * gate's border, and the running ring. A fourth one is a change to the design, and the sheet's own
+ * guard says so. */
+.superworker-page .superworker-olinks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.superworker-page .superworker-olink {
+  fill: none;
+  stroke: color-mix(in srgb, var(--dsw-alias-link) 62%, transparent);
+  stroke-width: 1;
+}
+.superworker-page .superworker-olink.is-live {
+  stroke-dasharray: var(--superworker-dash-flow);
+  animation: superworker-flow 1.2s linear infinite;
+}
+/* The walking light: one bright dot per live tie, riding the tie's own path (`offset-path`, the
+ * geometry's `d` written inline) from the main window's edge to the child's. The flow skin's own
+ * drawing — plain does not render it at all, and reduced motion does not freeze it mid-path, it
+ * does not draw it. */
+.superworker-page .superworker-olink-spark {
+  fill: var(--superworker-opane-shine);
+  animation: superworker-olink-travel 3s ease-in-out infinite;
+}
+@keyframes superworker-olink-travel {
+  0% {
+    offset-distance: 0%;
+    opacity: 0;
+  }
+  20%, 80% {
+    opacity: 1;
+  }
+  100% {
+    offset-distance: 100%;
+    opacity: 0;
+  }
+}
+/* The flow: the dashes walk toward the child the line reached. The dash stays the shared tooth and
+ * gap (`--superworker-dash-flow`, `tokens.css`), so the line reads as moving without changing its
+ * density. */
+/* Reduced motion keeps the dash and drops only the walking: the line still says "alive", it just
+ * holds still. The travelling light's still form is "not drawn", and it is stated with the other
+ * flow-skin forms at the foot of this sheet. */
+@media (prefers-reduced-motion: reduce) {
+  .superworker-page .superworker-olink.is-live {
+    animation: none;
+  }
+}
+.superworker-page .superworker-olink-dot {
+  fill: var(--superworker-ink-3);
+}
+
+/* ---- The windows the cap folded away -------------------------------------- */
+/* Three dots and a count, on the children column's own top edge: five windows stand, and everything
+ * the cap left out is said here as a number. The box is the geometry's; the count takes the same
+ * tabular figures every reading on this panel does. */
+.superworker-page .superworker-ospill {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  font: var(--dsw-font-xxxs-11);
+  line-height: 12px;
+  color: var(--superworker-ink-3);
+  /* The count is a reading, never a control (`aria-hidden`): it answers no press, so the press that
+   * falls on its box belongs to whatever stands behind it. */
+  pointer-events: none;
+}
+.superworker-page .superworker-ospill i {
+  display: block;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--superworker-ink-4);
+}
+.superworker-page .superworker-ospill .superworker-num {
+  margin-left: 2px;
+}
+
+/* ---- The node rail -------------------------------------------------------- */
+/* One bar per step of the line still on the table, in the reading's order; the one the stage is
+ * drawing is the lit one. The rail is a switch, never an index: a press on a bar moves the stage to
+ * that step, so each bar is its own button. A bar carries no word — the nameplate on the stage names
+ * the step being read — and the button is the bar's own hit area, which the 2px rule could never be
+ * on its own: the padding is what a finger lands on, and the ground between two bars stays the 9px
+ * the design keeps (2px rule + 8px padding + 1px gap). The warn ink is the person gate's, the break's
+ * ink is work owed with nobody on it, and the ink of the lit bar is simply ink: one fact per ink. The
+ * lane the bars keep is the geometry's (`RAIL_LANE`); the bars only fill it. */
+.superworker-page .superworker-orail {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  align-items: flex-start;
+  padding: 10px 0;
+}
+.superworker-page .superworker-orail button {
+  display: block;
+  border: 0;
+  margin: 0;
+  padding: 4px 0;
+  background: none;
+  cursor: pointer;
+}
+.superworker-page .superworker-orail button:disabled {
+  cursor: default;
+}
+/* The page's own focus ring, the one every bare control on this panel wears: the theme draws the
+ * outline, this only keeps it inside the button's box. */
+.superworker-page .superworker-orail button:focus-visible {
+  outline-offset: -2px;
+  border-radius: var(--dsw-radius-sm);
+}
+.superworker-page .superworker-orail b {
+  display: block;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--superworker-ink-rail);
+}
+/* A step this machine's list does not hold: the bar stands — the record says the step is on the
+ * table — and it is a mark, not a switch. A dashed rule in the unlit bar's own ink, so the colour
+ * says "not the step being read" and the broken line says "no press lands here": one more fact, no
+ * new hue. Declared before the three verdict inks on purpose — a gate and a debt are the record's
+ * word and the reader has to act on them wherever they run, so they outrank this one. */
+.superworker-page .superworker-orail button.is-elsewhere b {
+  background: repeating-linear-gradient(
+    to right,
+    var(--superworker-ink-rail) 0 2px,
+    transparent 2px 5px
+  );
+}
+.superworker-page .superworker-orail button.is-on b {
+  background: var(--superworker-ink-1);
+}
+.superworker-page .superworker-orail button.is-need b {
+  background: color-mix(in srgb, var(--superworker-state-gate) 70%, transparent);
+}
+.superworker-page .superworker-orail button.is-broken b {
+  background: var(--superworker-state-fail);
+}

@@ -1,0 +1,272 @@
+/* ---- The completion celebration ---------------------------------------------
+ * The "just finished and unseen" overlay: a full-width band in the flow skin — emblem, circuit
+   wings, the one finite burst — or a small dialog in plain. It lays over the whole page — the
+   panel mounts it at the page's root (`panel.tsx`), so the mask and the band reach the padding
+   box's edges instead of stopping at the pane's — on the theme's own mask ink, the ground behind
+   it softly blurred; its entrance is the stage's own appearance (a scale about the band's centre),
+   and its burst is planned once with a deadline, so a celebration can never hang a loop over the
+   page. */
+/* The band's entrance is the window's own appearance keyframes (`superworker-opane-appear`,
+ * defined in `overview/windows.css`): the celebration arrives the way a window does. */
+.superworker-page .superworker-ofinish {
+  --superworker-ofin-mint: var(--superworker-state-done);
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  align-items: center;
+  background: var(--dsw-alias-bg-mask-1);
+  isolation: isolate;
+  color: var(--dsw-alias-label-primary);
+}
+/* The ground behind the band softens — the theme's own backdrop material, the one blur this panel
+   is allowed to spend. Plain skips it: its dialog already carries the page's own ground. */
+.superworker-page .superworker-ofinish:not(.is-plain) {
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 66%, var(--dsw-alias-bg-mask-1));
+  backdrop-filter: var(--dsw-menu-backdrop-filter);
+}
+.superworker-page .superworker-ofin-band {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  padding: 30px 18px 34px;
+  text-align: center;
+  background:
+    radial-gradient(ellipse 38% 130% at 50% 0, color-mix(in srgb, var(--superworker-ofin-mint) 16%, transparent), transparent),
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--superworker-ofin-mint) 14%, var(--dsw-alias-bg-layer-1)),
+      var(--dsw-alias-bg-layer-1) 30%,
+      var(--dsw-alias-bg-layer-2) 50%,
+      var(--dsw-alias-bg-layer-1) 70%,
+      color-mix(in srgb, var(--superworker-ofin-mint) 14%, var(--dsw-alias-bg-layer-1))
+    );
+  box-shadow: var(--dsw-elevation-prominent);
+  animation: superworker-opane-appear 0.24s cubic-bezier(0.22, 0.61, 0.36, 1) backwards;
+  transform-origin: center center;
+}
+/* The two edge hairlines: the band's own light, brightest at the middle. */
+.superworker-page .superworker-ofin-band::before,
+.superworker-page .superworker-ofin-band::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--superworker-ofin-mint) 30%, transparent),
+    var(--superworker-ofin-mint) 28%,
+    color-mix(in srgb, var(--superworker-ofin-mint) 40%, var(--dsw-alias-label-primary)) 50%,
+    var(--superworker-ofin-mint) 72%,
+    color-mix(in srgb, var(--superworker-ofin-mint) 30%, transparent)
+  );
+}
+.superworker-page .superworker-ofin-band::after {
+  top: auto;
+  bottom: 0;
+}
+.superworker-page .superworker-ofin-grid {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--superworker-ofin-mint) 26%, transparent) 0.8px, transparent 1px);
+  background-size: 9px 9px;
+  mask-image: linear-gradient(90deg, black, transparent 38% 62%, black);
+}
+.superworker-page .superworker-ofin-circuit {
+  position: absolute;
+  top: calc(50% - 100px);
+  left: 0;
+  width: calc(50% - 200px);
+  height: 200px;
+  pointer-events: none;
+}
+.superworker-page .superworker-ofin-circuit.is-right {
+  left: auto;
+  right: 0;
+  transform: scaleX(-1);
+}
+.superworker-page .superworker-ofin-trace-base {
+  stroke: color-mix(in srgb, var(--superworker-ofin-mint) 55%, transparent);
+  stroke-width: 1;
+}
+.superworker-page .superworker-ofin-trace {
+  stroke: color-mix(in srgb, var(--superworker-ofin-mint) 40%, var(--dsw-alias-label-primary));
+  stroke-width: 1;
+  stroke-dasharray: 0.14 1.2;
+  stroke-dashoffset: 1;
+  animation: superworker-ofin-pulse 1.16s 0.34s ease-out both;
+}
+.superworker-page .superworker-ofin-spark {
+  fill: color-mix(in srgb, var(--superworker-ofin-mint) 60%, transparent);
+}
+@keyframes superworker-ofin-pulse {
+  from {
+    stroke-dashoffset: -1;
+    opacity: 0;
+  }
+  20%,
+  69% {
+    opacity: 0.95;
+  }
+  to {
+    stroke-dashoffset: 0.14;
+    opacity: 0;
+  }
+}
+.superworker-page .superworker-ofin-emblem {
+  width: 108px;
+  height: 58px;
+  display: block;
+  color: var(--superworker-ofin-mint);
+  filter: drop-shadow(0 0 11px color-mix(in srgb, var(--superworker-ofin-mint) 30%, transparent));
+}
+.superworker-page .superworker-ofin-emblem-edge {
+  stroke: currentColor;
+  stroke-opacity: 0.55;
+}
+.superworker-page .superworker-ofin-emblem-face {
+  fill: currentColor;
+}
+.superworker-page .superworker-ofin-emblem-tick {
+  stroke: var(--dsw-alias-bg-layer-2);
+  fill: none;
+  stroke-dasharray: 1;
+}
+.superworker-page .superworker-ofin-emblem-spark {
+  fill: color-mix(in srgb, var(--superworker-ofin-mint) 70%, var(--dsw-alias-label-primary));
+}
+/* The burst's tint probe: a real property's used value, so the canvas reads one colour the theme
+   has already resolved instead of a var() chain it cannot substitute itself. */
+.superworker-page .superworker-ofin-tint {
+  position: absolute;
+  width: 0;
+  height: 0;
+  color: var(--superworker-ofin-mint);
+}
+.superworker-page .superworker-ofin-copy {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  max-width: 100%;
+  min-width: 0;
+}
+.superworker-page .superworker-ofin-title {
+  margin: 13px 0 0;
+  font: var(--dsw-font-l-20);
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+}
+/* The band's own voice: the headline and the way into the result wear the celebration's hue — the
+   delivered ink, mixed toward the reading ink for the words, and as the one filled plate for the
+   move — the same reading the design's band gives them. */
+.superworker-page .superworker-ofinish:not(.is-plain) .superworker-ofin-title {
+  color: color-mix(in srgb, var(--superworker-ofin-mint) 42%, var(--dsw-alias-label-primary));
+}
+.superworker-page .superworker-ofinish:not(.is-plain) .superworker-btn.is-primary.superworker-ofin-view {
+  background: color-mix(in srgb, var(--superworker-ofin-mint) 70%, var(--dsw-alias-label-primary));
+  border: 1px solid color-mix(in srgb, var(--superworker-ofin-mint) 45%, var(--dsw-alias-bg-layer-1));
+  color: var(--dsw-alias-bg-layer-2);
+}
+.superworker-page .superworker-ofinish:not(.is-plain) .superworker-btn.is-primary.superworker-ofin-view:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--superworker-ofin-mint) 58%, var(--dsw-alias-label-primary));
+  color: var(--dsw-alias-bg-layer-2);
+}
+.superworker-page .superworker-ofinish:not(.is-plain) .superworker-btn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--superworker-ofin-mint) 78%, var(--dsw-alias-label-primary));
+  outline-offset: 2px;
+}
+.superworker-page .superworker-ofin-desc {
+  margin: 11px 0 0;
+  max-width: 520px;
+  font: var(--dsw-font-s-14);
+  line-height: 1.65;
+  color: var(--dsw-alias-label-secondary);
+}
+.superworker-page .superworker-ofin-acts {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 22px;
+}
+.superworker-page .superworker-ofin-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+/* Plain keeps its own bargain again: a small dialog, left-read, no decoration anywhere — the mark,
+   the words, and the two moves. */
+.superworker-page .superworker-ofinish.is-plain {
+  justify-items: center;
+  padding: 16px;
+  /* The plain dialog owns the page outright: the stage's ground behind it, nothing dimmed through
+     — the design's plain overlay reads as a small sheet on the page, not as a veil over it. */
+  background: var(--dsw-alias-bg-base);
+}
+.superworker-page .superworker-ofinish.is-plain .superworker-ofin-band {
+  width: min(100%, 420px);
+  justify-items: stretch;
+  padding: 24px;
+  text-align: left;
+  background: var(--dsw-alias-bg-layer-2);
+  border-radius: var(--dsw-radius-lg);
+  box-shadow: var(--dsw-elevation-prominent);
+}
+.superworker-page .superworker-ofinish.is-plain .superworker-ofin-band::before,
+.superworker-page .superworker-ofinish.is-plain .superworker-ofin-band::after,
+.superworker-page .superworker-ofinish.is-plain .superworker-ofin-grid,
+.superworker-page .superworker-ofinish.is-plain .superworker-ofin-circuit,
+.superworker-page .superworker-ofinish.is-plain .superworker-ofin-canvas {
+  display: none;
+}
+.superworker-page .superworker-ofinish.is-plain .superworker-ofin-copy {
+  grid-template-columns: 26px minmax(0, 1fr);
+  gap: 10px;
+  justify-items: start;
+}
+.superworker-page .superworker-ofinish.is-plain .superworker-ofin-mark {
+  color: var(--superworker-ofin-mint);
+}
+.superworker-page .superworker-ofinish.is-plain .superworker-ofin-title {
+  grid-column: 2;
+  align-self: center;
+  margin: 0;
+  font: var(--dsw-font-base-16);
+  color: var(--dsw-alias-label-primary);
+}
+.superworker-page .superworker-ofinish.is-plain .superworker-ofin-view {
+  background: var(--dsw-alias-label-primary);
+  border: 0;
+  color: var(--dsw-alias-bg-layer-2);
+}
+.superworker-page .superworker-ofinish.is-plain .superworker-ofin-view:hover:not(:disabled) {
+  background: var(--dsw-alias-label-primary);
+  color: var(--dsw-alias-bg-layer-2);
+}
+.superworker-page .superworker-ofinish.is-plain .superworker-ofin-desc {
+  grid-column: 2;
+  margin: 0;
+}
+.superworker-page .superworker-ofinish.is-plain .superworker-ofin-acts {
+  grid-column: 1 / -1;
+  justify-self: end;
+  gap: 9px;
+  margin-top: 14px;
+}
+/* Reduced motion: the still band is the whole celebration — the trace pulse ends on its first
+   frame's absence (the global rule spends the time, and a decoration whose end state is invisible
+   is not drawn at all), and the canvas is never started under it. */
+@media (prefers-reduced-motion: reduce) {
+  .superworker-page .superworker-ofin-trace,
+  .superworker-page .superworker-ofin-band {
+    animation: none;
+  }
+  .superworker-page .superworker-ofin-trace {
+    stroke-dashoffset: 0.14;
+    opacity: 0;
+  }
+}

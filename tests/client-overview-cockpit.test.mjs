@@ -23,7 +23,10 @@ const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const drawerText = readFileSync(join(repoRoot, 'src', 'client', 'views', 'overview-launch.tsx'), 'utf8')
 const finishText = readFileSync(join(repoRoot, 'src', 'client', 'views', 'overview-finish.tsx'), 'utf8')
 const panelText = readFileSync(join(repoRoot, 'src', 'client', 'views', 'panel.tsx'), 'utf8')
-const sheetText = readFileSync(join(repoRoot, 'src', 'client', 'styles', 'overview.css'), 'utf8')
+/* The overview's styles are a family of sheets under `styles/overview/`; the viewport-units ban
+ * ranges over the family whole, in the manifest's cascade order. */
+const overviewSheets = ['overview/stage.css', 'overview/windows.css', 'overview/cockpit.css', 'overview/drawer.css', 'overview/celebration.css']
+const sheetText = overviewSheets.map((one) => readFileSync(join(repoRoot, 'src', 'client', 'styles', one), 'utf8')).join('\n')
 
 /** The translator the words tests read through: the bundled table, with placeholders filled. */
 const t = (key, params) => String(zh[key]).replace(/\{(\w+)\}/gu, (_, name) => String(params?.[name] ?? `{${name}}`))

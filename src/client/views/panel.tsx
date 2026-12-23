@@ -703,7 +703,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * three cockpit stages owns the page — the welcome (which stands in every tab: with no record the
    * whole content area is the welcome), the ready stage or the turned-over stage on the 当前页's own
    * tab — or while the celebration stands over it, the page carries its own surface out to the
-   * padding box's edges (`overview.css`), so the view's ground is the page's, not a card floating
+   * padding box's edges (`overview/cockpit.css`), so the view's ground is the page's, not a card floating
    * inside it with the app's base showing round the padding ring. The other views keep the padded
    * footprint and whatever ground sits behind the page. */
   const cockpitSurface = (noRecord && !configAlone) || (effectiveTab === 'overview' && (cockpitKind !== null || celebration !== null))
@@ -939,7 +939,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
       )}
 
       {/* The launch drawer hangs on the page itself, not in the pane: the handle pins to the page's
-          own right edge (`overview.css`) — the edge the reader sees — where the pane would have
+          own right edge (`overview/drawer.css`) — the edge the reader sees — where the pane would have
           stopped it one padding-ring short, and the pane box would have clipped anything asked to
           reach past it. The reaches it kept from standing inside the pane: the whole control was
           hidden with the pane's tab, and it never stood over a notice (the stage's own gate), so
@@ -959,7 +959,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
       ) : null}
 
       {/* The celebration is the page's own takeover, not a card inside the pane: it lays over the
-          whole footprint — the mask and the band reach the page's edges (`overview.css`), where the
+          whole footprint — the mask and the band reach the page's edges (`overview/celebration.css`), where the
           pane used to stop them at the padding ring. The reach stays what it was: the pane this
           stood in was hidden with its tab, so the gate keeps it to the 当前页's own tab. */}
       {celebration === null || lastDone === null || effectiveTab !== 'overview' ? null : (

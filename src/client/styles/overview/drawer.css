@@ -1,0 +1,168 @@
+/* ---- The folded launch drawer ------------------------------------------------
+ * The 当前页's own edge control: a slim handle keeps the door on the right edge, vertically
+   centred, and the panel it opens hangs beside it — every ready line the stage is not fronting,
+   each with its explicit start press, and the graph door at the foot. The drawer mounts at the
+   page's root (`panel.tsx`), so this right edge is the page's own — the plugin area's edge — not
+   the content box one padding-ring in. Both wear the soft
+   elevation material, like every floating control here. The panel stands under the same height
+   cap with the list scrolling inside itself, so a plan with many lines neither truncates them nor
+   moves the page; its entrance is the one short slide out of the edge the v10 prototype drew
+   (0.16s), and reduced motion takes the slide and keeps the panel. */
+.superworker-page .superworker-odrawer-handle {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 5px;
+  background: var(--dsw-alias-bg-layer-2);
+  border: 0;
+  border-radius: var(--dsw-radius-md) 0 0 var(--dsw-radius-md);
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xs-13);
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: var(--dsw-elevation-soft);
+}
+.superworker-page .superworker-odrawer-handle:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+/* The waiting bead, not a number: one dot in the business ink says "there is something here"
+   without counting it, and the arrow says which way the panel will come out. */
+.superworker-page .superworker-odrawer-handle-arrow {
+  line-height: 1;
+}
+.superworker-page .superworker-odrawer-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--superworker-state-business);
+}
+/* The entrance: out of the edge, not down from it — the panel arrives from where the handle
+   stands, on the slide and easing the v10 prototype drew. */
+@keyframes superworker-odrawer-in {
+  from {
+    opacity: 0;
+    transform: translate(8px, -50%);
+  }
+  to {
+    opacity: 1;
+    transform: translate(0, -50%);
+  }
+}
+.superworker-page .superworker-odrawer {
+  position: absolute;
+  right: calc(var(--superworker-corner) + 14px);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 232px;
+  max-width: calc(100% - 44px);
+  max-height: 80%;
+  padding: 6px;
+  background: var(--dsw-alias-bg-layer-2);
+  border-radius: var(--dsw-radius-md);
+  box-shadow: var(--dsw-elevation-soft);
+  animation: superworker-odrawer-in 0.16s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .superworker-page .superworker-odrawer {
+    animation: none;
+  }
+}
+.superworker-page .superworker-odrawer-list {
+  flex: 0 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+}
+.superworker-page .superworker-odrawer-list[data-empty] {
+  display: none;
+}
+.superworker-page .superworker-odrawer-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px;
+  border-radius: var(--dsw-radius-sm);
+}
+.superworker-page .superworker-odrawer-row:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.superworker-page .superworker-odrawer-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 0;
+  background: none;
+  border: 0;
+  text-align: left;
+  font: var(--dsw-font-xs-13);
+  color: var(--dsw-alias-label-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.superworker-page .superworker-odrawer-name.is-pick {
+  cursor: pointer;
+}
+.superworker-page .superworker-odrawer-name.is-pick:hover {
+  color: var(--superworker-state-business);
+}
+/* The start press is the panel's one filled action at its smallest: the same plate and word ink
+   the primary button wears, so "this runs it now" reads the same at every size. */
+.superworker-page .superworker-odrawer-go {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--superworker-state-business);
+  color: var(--superworker-state-business-ink);
+  font: var(--dsw-font-xxs-strong-12);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.superworker-page .superworker-odrawer-go:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--superworker-state-business) 88%, var(--dsw-alias-label-primary));
+}
+.superworker-page .superworker-odrawer-go:disabled {
+  background: var(--dsw-alias-interactive-bg-active);
+  color: var(--dsw-alias-label-dimmed);
+  cursor: default;
+}
+.superworker-page .superworker-odrawer-route {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  background: none;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxxs-11);
+  font-family: var(--ds-font-family-code);
+  cursor: pointer;
+}
+.superworker-page .superworker-odrawer-route:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+.superworker-page .superworker-odrawer-route:disabled {
+  color: var(--dsw-alias-label-dimmed);
+  cursor: default;
+}

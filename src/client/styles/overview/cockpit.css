@@ -1,0 +1,192 @@
+/* ---- The frameless cockpit --------------------------------------------------
+ * The idle 当前页: the welcome (no record), the ready stage (a line waiting to be launched), and
+ * the turned-over stage (the work all delivered). One grammar for the three — the mark, the title,
+ * the one human sentence, the one primary move, the quiet foot — centred on the pane, with no
+ * frame around it: the stage itself is the page here. The mark follows the panel's map-style
+ * preference like every other surface: the flow skin draws the stacked tile with its circuit
+ * wings, plain draws a bare line glyph, and neither look states a box the drawing did not measure. */
+.superworker-page.is-cockpit {
+  /* The stage's ground is the page's own, not a card inside the padding: while a cockpit state or
+   * the celebration owns the page (`panel.tsx` wears `is-cockpit`), the surface runs out to the
+   * padding box's edges and the app's base shows nowhere — the map page's `is-map` is the same
+   * idea with the padding instead. The layer tone is the windows' own plate, so the cockpit and
+   * the line it fronts read as one panel of the page. */
+  background: var(--dsw-alias-bg-layer-1);
+}
+.superworker-page .superworker-oidle {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 32px 24px;
+  text-align: center;
+}
+.superworker-page .superworker-oidle-title {
+  margin: 0;
+  max-width: 570px;
+  font: var(--dsw-font-l-20);
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+}
+.superworker-page .superworker-oidle-desc {
+  margin: 0;
+  max-width: 500px;
+  font: var(--dsw-font-s-14);
+  line-height: 1.9;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+.superworker-page .superworker-oidle-desc b {
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.superworker-page .superworker-oidle-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+/* The primary move is the panel's own primary button, stood up to the stage's weight: the same
+   plate, the theme's ink on it, one size larger than a row's action. */
+.superworker-page .superworker-oidle-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 20px;
+  border-radius: var(--dsw-radius-sm);
+  font: var(--dsw-font-s-strong-14);
+}
+.superworker-page .superworker-oidle-foot {
+  display: flex;
+  align-items: center;
+  margin-top: 8px;
+}
+.superworker-page .superworker-oidle-hint {
+  margin: 0;
+  font: var(--dsw-font-xs-13);
+  color: var(--dsw-alias-label-tertiary);
+}
+/* The quiet jump back to what finished last: a reading row, not a control plate — the hover only
+   lifts the ink, and the name it carries is the record's own word, ellipsized, never wrapped. */
+.superworker-page .superworker-oidle-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  padding: 4px 6px;
+  background: none;
+  border: 0;
+  font: var(--dsw-font-xs-13);
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+.superworker-page .superworker-oidle-back svg:first-child {
+  margin-right: 3px;
+}
+.superworker-page .superworker-oidle-back svg:last-child {
+  margin-left: 3px;
+}
+.superworker-page .superworker-oidle-back-label {
+  flex: none;
+}
+.superworker-page .superworker-oidle-back strong {
+  min-width: 0;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+  color: var(--dsw-alias-label-secondary);
+}
+.superworker-page .superworker-oidle-back svg:last-child {
+  flex: none;
+}
+.superworker-page .superworker-oidle-back:hover {
+  color: var(--dsw-alias-label-primary);
+}
+.superworker-page .superworker-oidle-back:hover strong {
+  color: var(--dsw-alias-label-primary);
+}
+
+/* The flow skin's mark, drawn in the state's own hue: the ready line runs blue, the finished line
+   delivered green, and the uninitialized one stays the quiet structure ink. The wings are the
+   traces at a third strength; the tiles are the panel's layers mixed toward that hue, lightest
+   underneath. The gate rhombus on a ready line's right wing is the gate's own ink — the one place
+   the mark says a person will be asked. */
+.superworker-page .superworker-oidle-art {
+  width: min(100%, 320px);
+  overflow: visible;
+  color: var(--superworker-state-run);
+}
+.superworker-page .superworker-oidle.is-done .superworker-oidle-art {
+  color: var(--superworker-state-done);
+}
+.superworker-page .superworker-oidle.is-uninit .superworker-oidle-art {
+  color: var(--dsw-alias-label-tertiary);
+}
+.superworker-page .superworker-oidle-art .superworker-oidle-wing path {
+  stroke: currentColor;
+  stroke-width: 1.2;
+  opacity: 0.45;
+}
+.superworker-page .superworker-oidle-art .superworker-oidle-wing rect {
+  fill: currentColor;
+  opacity: 0.45;
+}
+.superworker-page .superworker-oidle-wing .superworker-oidle-gate path {
+  stroke: var(--superworker-state-gate);
+  fill: color-mix(in srgb, var(--superworker-state-gate) 12%, transparent);
+  opacity: 1;
+}
+.superworker-page .superworker-oidle-wing .superworker-oidle-gate circle {
+  fill: var(--superworker-state-gate);
+}
+.superworker-page .superworker-oidle-art .superworker-oidle-tile {
+  stroke-width: 1;
+}
+.superworker-page .superworker-oidle-tile.is-under {
+  fill: var(--dsw-alias-bg-layer-1);
+  stroke: currentColor;
+  stroke-opacity: 0.3;
+}
+.superworker-page .superworker-oidle-tile.is-mid {
+  fill: color-mix(in srgb, currentColor 7%, var(--dsw-alias-bg-layer-1));
+  stroke: currentColor;
+  stroke-opacity: 0.55;
+}
+.superworker-page .superworker-oidle-tile.is-top {
+  fill: color-mix(in srgb, currentColor 14%, var(--dsw-alias-bg-layer-1));
+  stroke: currentColor;
+}
+.superworker-page .superworker-oidle-stamp {
+  stroke: currentColor;
+  fill: none;
+}
+.superworker-page .superworker-oidle.is-ready .superworker-oidle-stamp path {
+  fill: currentColor;
+  stroke: none;
+}
+
+/* The plain skin keeps its own bargain: no art at all, one bare glyph instead, in the same state
+   inks. The glyph is a drawing, not a plate, so it takes no ground of its own. */
+.superworker-page .superworker-oidle.is-plain .superworker-oidle-art {
+  display: none;
+}
+.superworker-page .superworker-oidle:not(.is-plain) .superworker-oidle-mark {
+  display: none;
+}
+.superworker-page .superworker-oidle-mark {
+  color: var(--dsw-alias-label-tertiary);
+}
+.superworker-page .superworker-oidle.is-ready .superworker-oidle-mark {
+  color: var(--superworker-state-run);
+}
+.superworker-page .superworker-oidle.is-done .superworker-oidle-mark {
+  color: var(--superworker-state-done);
+}

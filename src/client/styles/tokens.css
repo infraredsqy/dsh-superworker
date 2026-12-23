@@ -1058,8 +1058,8 @@
 
 /* ---- the launch corner -----------------------------------------------------
  * The round `+` disc on a pane's bottom-right edge, and the compact record-one form a pane
- * unfolds out of it — the `当前` page hangs its two session doors on the same disc (their own
- * drawing is `overview.css`'s). Three views, one object, so the corner is stated here, once: the
+  * unfolds out of it — the `当前` page hangs its two session doors on the same disc (their own
+  * drawing is `overview/stage.css`'s). Three views, one object, so the corner is stated here, once: the
  * pane that carries it is its positioned ancestor, and it stands in every state that pane can be
  * in, never scrolling away with the pane's own list. The stack hangs from the pane's right edge,
  * so whatever unfolds grows upward and leftward out of the disc — the motion leaves from the
@@ -1267,7 +1267,7 @@ body[data-ds-dark-theme] .superworker-page {
  * palette above serves. The wash strength a state hue mixes at on the stage (a dark ground reads
  * the same mix stronger, so it takes the bigger share), the reach of the halo it leans out of a
  * running frame, and the sweep's bright stop — light in both palettes, so it reads as light rather
- * than as ink. `overview.css` reads these through var() and states none of them again; the two
+  * than as ink. `overview/windows.css` reads these through var() and states none of them again; the two
  * looks share them, and neither look states a window's box. */
 .superworker-page {
   --superworker-opane-wash-strength: 8%;

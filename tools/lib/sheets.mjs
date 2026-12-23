@@ -15,7 +15,14 @@
 export const SHEETS = [
   { sheet: 'tokens.css', root: '.superworker-page' },
   { sheet: 'main.css', root: '.superworker-page' },
-  { sheet: 'overview.css', root: '.superworker-page' },
+  /* The overview's sheets, split by artifact and sharing one cascade slot: the stage and its
+   * furniture, then the windows themselves, the cockpit, the drawer and the celebration — the
+   * order below is the order the parts stood in when they were one sheet. */
+  { sheet: 'overview/stage.css', root: '.superworker-page' },
+  { sheet: 'overview/windows.css', root: '.superworker-page' },
+  { sheet: 'overview/cockpit.css', root: '.superworker-page' },
+  { sheet: 'overview/drawer.css', root: '.superworker-page' },
+  { sheet: 'overview/celebration.css', root: '.superworker-page' },
   { sheet: 'map.css', root: '.superworker-page' },
   { sheet: 'board.css', root: '.superworker-page' },
   { sheet: 'detail.css', root: '.superworker-page' },

@@ -21,7 +21,10 @@ import { sheetSource } from '../tools/lib/sheet-source.mjs'
 import { layoutOverview } from '../src/client/views/overview-geom.ts'
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
-const overviewRules = parseRules(sheetSource(repoRoot, 'overview.css'))
+/* The overview's styles are a family of sheets under `styles/overview/`; every invariant below
+ * ranges over the family joined in cascade order, the way the build joins them. */
+const OVERVIEW_SHEETS = ['overview/stage.css', 'overview/windows.css', 'overview/cockpit.css', 'overview/drawer.css', 'overview/celebration.css']
+const overviewRules = OVERVIEW_SHEETS.flatMap((name) => parseRules(sheetSource(repoRoot, name)))
 const componentText = readFileSync(join(repoRoot, 'src', 'client', 'views', 'overview.tsx'), 'utf8')
 const paneText = readFileSync(join(repoRoot, 'src', 'client', 'views', 'overview-panes.tsx'), 'utf8')
 
@@ -139,10 +142,11 @@ test('the geometry’s numbers reach the sheet only through the variables the st
     assert.ok(field.includes(`'${name}': \`\${${constant}}px\``),
       `the stage does not write ${name} from ${constant}`)
     assert.ok(overviewRules.some((rule) => rule.declarations.some(([, value]) => value.includes(`var(${name})`))),
-      `overview.css never consumes ${name}`)
+      `the overview sheets never consume ${name}`)
   }
-  assert.ok(!/var\(--superworker-orow-h,/.test(sheetSource(repoRoot, 'overview.css')),
-    'overview.css keeps a fallback copy of the row height — a second source')
+  const overviewText = OVERVIEW_SHEETS.map((name) => sheetSource(repoRoot, name)).join('\n')
+  assert.ok(!/var\(--superworker-orow-h,/.test(overviewText),
+    'the overview sheets keep a fallback copy of the row height — a second source')
   /* The drawing half stands its boxes on the same source: the feed's floor lift is the row height's
    * own variable, and the verdict bands read the geometry's foot. */
   assert.ok(paneText.includes('calc(var(--superworker-main-foot) + var(--superworker-orow-h))'),
@@ -151,7 +155,7 @@ test('the geometry’s numbers reach the sheet only through the variables the st
 
 test('the floating retry button floats: absolute, geometry-placed, drawn only on a callback', () => {
   const won = winningDeclaration('.superworker-page .superworker-oretry', 'position', [
-    { path: 'overview.css', rules: overviewRules },
+    { path: 'overview/*.css', rules: overviewRules },
   ])
   assert.notEqual(won, undefined, 'the retry button states no positioning')
   assert.equal(won.value, 'absolute', `the retry button stands in the flow (${won.value})`)
@@ -166,7 +170,7 @@ test('the floating retry button floats: absolute, geometry-placed, drawn only on
 })
 
 test('both looks dress the five windows, and reduced motion draws no frozen mid-flight frame', () => {
-  const sheet = sheetSource(repoRoot, 'overview.css')
+  const sheet = OVERVIEW_SHEETS.map((name) => sheetSource(repoRoot, name)).join('\n')
   /* Each look names the pane for its own states, and the flow-only drawings are scoped to glow:
    * the sweep and the spark exist under the flow class alone. Plain's solid verdict border names
    * each of the four verdict states on the pane. */

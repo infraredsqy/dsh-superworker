@@ -375,7 +375,7 @@ const BORDER_EDGE = /^border(?:-top|-bottom|-left|-right)?(-width)?$/
  * so it keeps its width — the same exemption the theme's elevation spec spells out.
  * The panel draws the state mark's ring once, in the tokens.css shared block, and
  * the overview draws its own smaller one in its sheet; each is the rule it lives in. */
-const RING_TRACKS = new Set(['tokens.css .superworker-state.is-run', 'overview.css .superworker-oring', 'overview.css .superworker-overview.is-plain .superworker-obadge.is-run'])
+const RING_TRACKS = new Set(['tokens.css .superworker-state.is-run', 'windows.css .superworker-oring', 'windows.css .superworker-overview.is-plain .superworker-obadge.is-run'])
 /* The exemption is anchored, not trusted blind. The table spells the rule as
  * `file selector`, and that spelling can rot — the rule moves file, or its selector
  * changes shape — at which point the exemption exempts nothing while the border it
