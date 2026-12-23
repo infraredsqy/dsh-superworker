@@ -740,12 +740,81 @@ const KNOWN_LINE_CAPTIONS: Readonly<Record<string, WordKey>> = {
 }
 
 /**
+ * The node page's own captions: the same keys the line table names, each speaking the node
+ * instead of the line. A node write lands on that node alone and an empty control follows the
+ * chain below it (the line, then the project) — the line's copy says "that pipeline", which on a
+ * node panel would misread a node write as a pipeline edit, so this table mirrors the line's key
+ * set one for one and the two can never drift apart.
+ */
+const KNOWN_NODE_CAPTIONS: Readonly<Record<string, WordKey>> = {
+  code: 'config.node.row.code.caption',
+  test_tier: 'config.node.row.test_tier.caption',
+  doc_sync: 'config.node.row.doc_sync.caption',
+  node_review_rounds: 'config.node.row.node_review_rounds.caption',
+  on_review_limit: 'config.node.row.on_review_limit.caption',
+  issue_repair: 'config.node.row.issue_pool.caption',
+  issue_pool: 'config.node.row.issue_pool.caption',
+  issue_pool_weight_limit: 'config.node.row.issue_pool_weight_limit.caption',
+  issue_pool_host: 'config.node.row.issue_pool_host.caption',
+  issue_pool_model: 'config.node.row.issue_pool_model.caption',
+  issue_pool_on_offline: 'config.node.row.issue_pool_on_offline.caption',
+  test_audit: 'config.node.row.test_audit.caption',
+  test_seconds_limit: 'config.node.row.test_seconds_limit.caption',
+  test_audit_delete: 'config.node.row.test_audit_delete.caption',
+  test_audit_split: 'config.node.row.test_audit_split.caption',
+  test_audit_host: 'config.node.row.test_audit_host.caption',
+  test_audit_model: 'config.node.row.test_audit_model.caption',
+  test_audit_on_offline: 'config.node.row.test_audit_on_offline.caption',
+  review_auto: 'config.node.row.review_auto.caption',
+  max_review_rounds: 'config.node.row.max_review_rounds.caption',
+  file_split: 'config.node.row.file_split.caption',
+  split_line_threshold: 'config.node.row.split_line_threshold.caption',
+  split_host: 'config.node.row.split_host.caption',
+  split_model: 'config.node.row.split_model.caption',
+  split_on_offline: 'config.node.row.split_on_offline.caption',
+}
+
+/**
+ * The node page's frequent rows: the line rows' shape with the node's own sentences — the model
+ * and the host keep the line table's names (a node's model is the local host's model, and the
+ * node's host is the one this cell dispatches to), the two line-layer knobs that take no node
+ * layer in the engine's declaration speak generic names here for a reading that widens them.
+ */
+const KNOWN_NODE_ROWS: Readonly<Record<string, ConfigRow>> = {
+  model: {
+    key: 'model',
+    name: 'config.line.row.model.name',
+    caption: 'config.node.row.model.caption',
+    kind: 'model',
+  },
+  host: {
+    key: 'host',
+    name: 'config.line.row.host.name',
+    caption: 'config.node.row.host.caption',
+    kind: 'text',
+  },
+  parallel: {
+    key: 'parallel',
+    name: 'config.node.row.parallel.name',
+    caption: 'config.node.row.parallel.caption',
+    kind: 'num',
+  },
+  when_shelved: {
+    key: 'when_shelved',
+    name: 'config.line.row.when_shelved.name',
+    caption: 'config.node.row.when_shelved.caption',
+    kind: 'pick',
+  },
+}
+
+/**
  * The caption one key speaks on a page: the table's own sentence on the project page, the
- * line-flavored one under a line or node picker. Every row factory takes this one road, so the
- * pages cannot grow a key's sentence apart.
+ * line-flavored one under a line picker, the node-flavored one on a node panel. Every row factory
+ * takes this one road, so the pages cannot grow a key's sentence apart.
  */
 function captionFor(key: string, known: WordKey, scope: ConfigScope): WordKey {
   if (scope === 'project') return known
+  if (scope === 'node') return KNOWN_NODE_CAPTIONS[key] ?? known
   return KNOWN_LINE_CAPTIONS[key] ?? known
 }
 
@@ -1046,8 +1115,8 @@ function reviewRowsOf(entries: Readonly<Record<string, ConfigEntry>>, scope: Con
  */
 function leftoverRowOf(key: string, entry: ConfigEntry, scope: ConfigScope): ConfigRow {
   if (scope !== 'project') {
-    const line = KNOWN_LINE_ROWS[key]
-    if (line !== undefined) return rowFor(line, entry)
+    const narrow = scope === 'node' ? KNOWN_NODE_ROWS[key] : KNOWN_LINE_ROWS[key]
+    if (narrow !== undefined) return rowFor(narrow, entry)
     const known = KNOWN_CONFIG_ROWS[key]
     if (known !== undefined) return rowFor({ ...known, caption: captionFor(key, known.caption, scope) }, entry)
     return rowFor(unregisteredRow(key), entry)
@@ -1136,7 +1205,7 @@ function narrowPageOf(
   takesLayer: (entry: ConfigEntry | undefined) => boolean,
 ): ConfigPage {
   const placed = new Set<string>(LINE_COMMON_KEYS)
-  const common = rowsOfKeys(LINE_COMMON_KEYS, entries, (key) => KNOWN_LINE_ROWS[key])
+  const common = rowsOfKeys(LINE_COMMON_KEYS, entries, (key) => (scope === 'node' ? KNOWN_NODE_ROWS[key] : KNOWN_LINE_ROWS[key]))
     .filter((row) => scope === 'line' || takesLayer(entries[row.key]))
   /* The kit and the per-node review rows lead the fold, each under its own subhead; a key that takes
    * the narrow layer but is not drawn there is a leftover, whatever block it sits under on the wide
@@ -1238,6 +1307,7 @@ export function configPageOf(scope: ConfigScope, entries: Readonly<Record<string
 const MODEL_ANTIGRAVITY_CAPTIONS: Readonly<Partial<Record<WordKey, WordKey>>> = {
   'config.row.model.caption': 'config.row.model.caption.antigravity',
   'config.line.row.model.caption': 'config.line.row.model.caption.antigravity',
+  'config.node.row.model.caption': 'config.node.row.model.caption.antigravity',
 }
 
 const ROW_ANTIGRAVITY_NOTICES: Readonly<Partial<Record<string, WordKey>>> = {

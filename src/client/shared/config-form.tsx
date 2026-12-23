@@ -140,10 +140,7 @@ export function ModuleCard(props: {
   readonly desc: string
   readonly canExpand: boolean
   readonly overrideCount?: number | undefined
-  /** What the fold press does when its meaning the `aria-expanded` cannot tell apart. */
-  readonly chevronDescription?: string | undefined
   readonly rightControl?: React.ReactNode
-  readonly openControl?: { readonly open: boolean; readonly onToggle: () => void } | undefined
   readonly children?: React.ReactNode
 }): React.ReactElement {
   const t = useT()
@@ -155,10 +152,8 @@ export function ModuleCard(props: {
       bodyClass="superworker-cfgmod-body"
       chevronFace={() => <ChevronMark className="superworker-cfgmod-chevron" />}
       chevronLabel={props.title}
-      chevronDescription={props.chevronDescription}
       canExpand={props.canExpand}
       hasBody={props.children !== undefined}
-      openControl={props.openControl}
       lockedClass=" is-collapsed-locked"
       cardData={{ 'data-block': props.block }}
       title={(
@@ -272,63 +267,185 @@ function PluginPairRows(props: {
   )
 }
 
+/** The kit card's and the kit section's own head control: the restore press while the kit's own
+ * value lives on the page's layer, then the switch — behind its disabled fieldset on a read-only
+ * page, live otherwise. One body, so the card shape and the flat section shape cannot drift. */
+function KitHeadControl(props: {
+  readonly kitSwitch: ConfigRow | null
+  readonly wiring: RowWiring
+}): React.ReactElement | null {
+  const { entries, scope, globalEntries, pendingKeys, write } = props.wiring
+  const readOnly = props.wiring.readOnly === true
+  const kitSwitch = props.kitSwitch
+  if (kitSwitch === null) return null
+  const kitEntry = entries[kitSwitch.key]
+  const kitOverridden = overriddenOn(kitEntry, scope, globalEntries?.[kitSwitch.key])
+  const noteId = `${props.wiring.idPrefix ?? 'cfg-note'}-${kitSwitch.key}`
+  return (
+    <div className="superworker-cfgmod-kitctrl">
+      {kitOverridden && !readOnly ? (
+        <OverrideReset
+          rowKey={kitSwitch.key}
+          pending={pendingKeys.has(kitSwitch.key)}
+          write={write}
+          scope={scope}
+        />
+      ) : null}
+      {readOnly ? (
+        <fieldset className="superworker-cfggate" disabled>
+          <Toggle row={kitSwitch} entry={kitEntry} noteId={noteId} pending={false} write={write} />
+        </fieldset>
+      ) : (
+        <Toggle row={kitSwitch} entry={kitEntry} noteId={noteId} pending={pendingKeys.has(kitSwitch.key)} write={write} />
+      )}
+    </div>
+  )
+}
+
 /**
- * The node filter's hold on the module cards: which cards the reader peeked open while
- * 「只看自定义」 stands, and the flip that opens or re-closes one. Only the node inspector hands
- * this in; the settings page leaves it absent and keeps the cards' own folds.
+ * The node panel's flat fold group: a head that folds its rows in place, the group's own control
+ * riding at its right when it has one, and the head's pip speaking for the custom values the fold
+ * hides. Only the node inspector draws this shape; the settings pages keep their cards.
+ */
+export function FoldSection(props: {
+  readonly block: string
+  readonly name: string
+  readonly bodyId: string
+  /** Whether the head folds at all: the kit reading off stands the group closed with no fold. */
+  readonly foldable?: boolean | undefined
+  readonly open: boolean
+  readonly onToggle: () => void
+  /** What the press does when its meaning the `aria-expanded` cannot tell apart. */
+  readonly description?: string | undefined
+  readonly pip?: boolean | undefined
+  readonly headEnd?: React.ReactNode
+  readonly children?: React.ReactNode
+}): React.ReactElement {
+  const t = useT()
+  const foldable = props.foldable !== false
+  const customWord = t('config.node.custom.mark')
+  return (
+    <section className="superworker-cfgsec" data-block={props.block}>
+      <div className="superworker-inspector-fold">
+        <button
+          type="button"
+          className="superworker-inspector-foldhead"
+          aria-expanded={foldable ? props.open : undefined}
+          aria-controls={foldable ? props.bodyId : undefined}
+          aria-description={props.description}
+          disabled={!foldable}
+          onClick={props.onToggle}
+        >
+          <ChevronMark className="superworker-inspector-foldchev" />
+          <span className="superworker-cfgsecname">{props.name}</span>
+          {props.pip ? <span className="superworker-cfgpip" role="img" aria-label={customWord} title={customWord} /> : null}
+        </button>
+        <span className="superworker-cfgserule" aria-hidden="true" />
+        {props.headEnd === undefined ? null : props.headEnd}
+      </div>
+      {foldable && props.open ? (
+        <div className="superworker-cfgrows" id={props.bodyId}>{props.children}</div>
+      ) : null}
+    </section>
+  )
+}
+
+/**
+ * The node filter's hold on the inspector's flat groups: which groups the reader peeked open
+ * while 「只看自定义」 stands, and the flip that opens or re-closes one. Only the node inspector
+ * hands this in; the settings pages keep their cards' own folds.
  */
 export interface ModulesFocus {
   readonly peeks: ReadonlySet<string>
   readonly onPeek: (block: string) => void
 }
 
-export function ModulesSection(props: {
+/** The rows one flat group folds: the kit's knobs and plugin pairs, the review rows with the
+ * drained-line acceptance pair, and the general rows a reading printed that no other group took. */
+export function moduleBodyRowsOf(page: ConfigPage): {
+  readonly kit: readonly ConfigRow[]
+  readonly review: readonly ConfigRow[]
+  readonly general: readonly ConfigRow[]
+} {
+  const { modules } = page
+  return {
+    kit: [
+      ...modules.kitKnobs,
+      ...modules.kitPlugins.flatMap((pair) => [
+        pair.switchRow,
+        ...(pair.limitRow ? [pair.limitRow] : []),
+        ...(pair.extraRows ?? []),
+      ]),
+    ],
+    review: [
+      ...modules.reviewRows,
+      ...(modules.acceptance
+        ? [
+          modules.acceptance.switchRow,
+          ...(modules.acceptance.limitRow ? [modules.acceptance.limitRow] : []),
+          ...(modules.acceptance.extraRows ?? []),
+        ]
+        : []),
+    ],
+    general: modules.generalRows,
+  }
+}
+
+/** The filter's one verdict per drawn row: a value on the wiring's own layer. A row a closed gate
+ * holds out (the kit's knobs while the kit reads off) draws nowhere, so it counts nowhere. */
+export function rowIsCustomOf(wiring: RowWiring): (row: ConfigRow) => boolean {
+  return (row) => row.gate === undefined && rowStatedOn(row, wiring.entries, wiring.scope, wiring.host)
+}
+
+/**
+ * The node panel's module groups, as flat fold sections instead of the settings pages' cards: the
+ * kit leads its switch in the head and folds its knobs and plugin pairs below it, the review group
+ * folds its own rows and the acceptance pair, and the general group stands only while a reading
+ * printed a key no other group took. No section header over them, no cards, and no counts — the
+ * groups are the form.
+ */
+export function ModuleSections(props: {
   readonly page: ConfigPage
   readonly wiring: RowWiring
   readonly focus?: ModulesFocus | undefined
+  /** The panel DOM id the group bodies name back (`aria-controls`). */
+  readonly idPrefix: string
 }): React.ReactElement | null {
   const t = useT()
   const { modules } = props.page
-  const { entries, scope, globalEntries, pendingKeys, write, host } = props.wiring
-  const readOnly = props.wiring.readOnly === true
+  const { entries } = props.wiring
   const focus = props.focus
   const filtering = focus !== undefined
-  /* The filter's one verdict per drawn row: a value on the page's own layer. A row a closed gate
-   * holds out (the kit's knobs while the kit reads off) draws nowhere, so it counts nowhere. */
-  const isCustom = (row: ConfigRow): boolean => row.gate === undefined && rowStatedOn(row, entries, scope, host)
-  const kitBodyRows = [
-    ...modules.kitKnobs,
-    ...modules.kitPlugins.flatMap((pair) => [
-      pair.switchRow,
-      ...(pair.limitRow ? [pair.limitRow] : []),
-      ...(pair.extraRows ?? []),
-    ]),
-  ]
-  const reviewBodyRows = [
-    ...modules.reviewRows,
-    ...(modules.acceptance
-      ? [
-        modules.acceptance.switchRow,
-        ...(modules.acceptance.limitRow ? [modules.acceptance.limitRow] : []),
-        ...(modules.acceptance.extraRows ?? []),
-      ]
-      : []),
-  ]
-  /* A card the filter opens on its own (it holds a custom row) shows the custom rows; a peeked
-   * card shows every row, so the inherited fields stay reachable. The card's own head control
+  const isCustom = rowIsCustomOf(props.wiring)
+  /* The reader's own folds, apart from the filter: every group starts open — the panel opens onto
+   * the whole form, and the fold is a reader's move. Switching subjects remounts the form, so no
+   * per-node bookkeeping grows here. */
+  const [folds, setFolds] = React.useState<ReadonlySet<string>>(() => new Set<string>())
+  const flipFold = (block: string): void => {
+    setFolds((held) => {
+      const next = new Set(held)
+      if (next.has(block)) next.delete(block)
+      else next.add(block)
+      return next
+    })
+  }
+  const bodies = moduleBodyRowsOf(props.page)
+  /* A group the filter opens on its own (it holds a custom row) shows the custom rows; a peeked
+   * group shows every row, so the inherited fields stay reachable. The group's own head control
    * flips the peek; the fold the reader left underneath is untouched until the filter exits. */
-  const cardControl = (block: string, bodyRows: readonly ConfigRow[]): { open: boolean; onToggle: () => void } | undefined =>
-    filtering && focus !== undefined
-      ? { open: focus.peeks.has(block) || bodyRows.some(isCustom), onToggle: () => focus.onPeek(block) }
-      : undefined
-  /* Under the filter a card holding custom rows is open while showing only those rows — its press
-   * expands to the whole card; once peeked, the same press folds the inherited rows back. The
-   * words ride the peek, the one fact `aria-expanded` cannot tell apart. */
-  const cardDescription = (block: string, bodyRows: readonly ConfigRow[]): string | undefined =>
+  const groupOpen = (block: string, bodyRows: readonly ConfigRow[], enabled: boolean): boolean => {
+    if (!enabled) return false
+    if (filtering && focus !== undefined) return focus.peeks.has(block) || bodyRows.some(isCustom)
+    return !folds.has(block)
+  }
+  /* Under the filter a group holding custom rows is open while showing only those rows — its
+   * press expands to the whole group; once peeked, the same press folds the inherited rows back.
+   * The words ride the peek, the one fact `aria-expanded` cannot tell apart. */
+  const groupDescription = (block: string, bodyRows: readonly ConfigRow[]): string | undefined =>
     filtering && focus !== undefined && bodyRows.some(isCustom)
       ? t(focus.peeks.has(block) ? 'config.node.focus.group.close' : 'config.node.focus.group.open')
       : undefined
-  const hiddenInCard = (block: string) =>
+  const hiddenInGroup = (block: string) =>
     filtering && focus !== undefined && !focus.peeks.has(block) ? (row: ConfigRow): boolean => !isCustom(row) : undefined
   const pairFocus = (block: string) =>
     filtering && focus !== undefined ? { peeked: focus.peeks.has(block), isCustom } : undefined
@@ -340,7 +457,104 @@ export function ModulesSection(props: {
   const kitSwitch = modules.kitSwitch
   const kitEntry = kitSwitch === null ? undefined : entries[kitSwitch.key]
   const kitOn = kitEntry === undefined || kitEntry.value === 'on'
-  const kitOverridden = kitSwitch !== null && overriddenOn(kitEntry, scope, globalEntries?.[kitSwitch.key])
+  const kitFoldable = kitOn && bodies.kit.length > 0
+  const kitOpen = groupOpen('kit', bodies.kit, kitOn)
+  const kitCustom = kitOn && bodies.kit.some(isCustom)
+  const reviewOpen = groupOpen('review', bodies.review, true)
+  const reviewCustom = bodies.review.some(isCustom)
+  const generalOpen = groupOpen('general', bodies.general, true)
+  const generalCustom = bodies.general.some(isCustom)
+  const roundsZero = entries['node_review_rounds']?.value === '0'
+
+  return (
+    <React.Fragment>
+      {hasKit ? (
+        <FoldSection
+          block="kit"
+          name={t('config.section.kit')}
+          bodyId={`${props.idPrefix}-kit`}
+          foldable={kitFoldable}
+          open={kitOpen}
+          onToggle={() => (filtering && focus !== undefined ? focus.onPeek('kit') : flipFold('kit'))}
+          description={groupDescription('kit', bodies.kit)}
+          pip={!kitOpen && kitCustom}
+          headEnd={<KitHeadControl kitSwitch={kitSwitch} wiring={props.wiring} />}
+        >
+          {modules.kitKnobs.length > 0 ? (
+            <Rows rows={modules.kitKnobs} wiring={props.wiring} hiddenOf={hiddenInGroup('kit')} />
+          ) : null}
+          {modules.kitPlugins.map((pair) => (
+            <PluginPairRows
+              key={pair.switchRow.key}
+              pair={pair}
+              wiring={props.wiring}
+              focusPair={pairFocus('kit')}
+            />
+          ))}
+        </FoldSection>
+      ) : null}
+
+      {hasReview ? (
+        <FoldSection
+          block="review"
+          name={t('config.section.node-review')}
+          bodyId={`${props.idPrefix}-review`}
+          open={reviewOpen}
+          onToggle={() => (filtering && focus !== undefined ? focus.onPeek('review') : flipFold('review'))}
+          description={groupDescription('review', bodies.review)}
+          pip={!reviewOpen && reviewCustom}
+        >
+          {modules.reviewRows.length > 0 ? (
+            <Rows
+              rows={modules.reviewRows}
+              wiring={props.wiring}
+              hiddenOf={hiddenInGroup('review')}
+              dimmedOf={(row) => row.key === 'on_review_limit' && roundsZero}
+            />
+          ) : null}
+          {modules.acceptance === null ? null : (
+            <PluginPairRows pair={modules.acceptance} wiring={props.wiring} focusPair={pairFocus('review')} />
+          )}
+        </FoldSection>
+      ) : null}
+
+      {hasGeneral ? (
+        <FoldSection
+          block="general"
+          name={t('config.section.general')}
+          bodyId={`${props.idPrefix}-general`}
+          open={generalOpen}
+          onToggle={() => (filtering && focus !== undefined ? focus.onPeek('general') : flipFold('general'))}
+          description={groupDescription('general', bodies.general)}
+          pip={!generalOpen && generalCustom}
+        >
+          <Rows rows={modules.generalRows} wiring={props.wiring} hiddenOf={hiddenInGroup('general')} />
+        </FoldSection>
+      ) : null}
+    </React.Fragment>
+  )
+}
+
+/**
+ * The settings pages' module groups, as folded cards under their own section header: the kit card
+ * carries its switch in the head, and a card's override pill counts the keys it folds that live on
+ * a narrow page's layer. The node panel draws the flat `ModuleSections` shape instead.
+ */
+export function ModulesSection(props: {
+  readonly page: ConfigPage
+  readonly wiring: RowWiring
+}): React.ReactElement | null {
+  const t = useT()
+  const { modules } = props.page
+  const { entries, scope, globalEntries } = props.wiring
+  const hasKit = modules.kitSwitch !== null || modules.kitKnobs.length > 0 || modules.kitPlugins.length > 0
+  const hasReview = modules.reviewRows.length > 0 || modules.acceptance !== null
+  const hasGeneral = modules.generalRows.length > 0
+  if (!hasKit && !hasReview && !hasGeneral) return null
+
+  const kitSwitch = modules.kitSwitch
+  const kitEntry = kitSwitch === null ? undefined : entries[kitSwitch.key]
+  const kitOn = kitEntry === undefined || kitEntry.value === 'on'
   const kitBodyCount = modules.kitKnobs.length + modules.kitPlugins.length
 
   const kitKeys = [
@@ -366,7 +580,6 @@ export function ModulesSection(props: {
     ? countOverriddenKeys(reviewKeys, entries, scope, globalEntries)
     : 0
   const roundsZero = entries['node_review_rounds']?.value === '0'
-  const noteIdPrefix = props.wiring.idPrefix ?? 'cfg-note'
 
   return (
     <section className="superworker-cfgsec" data-block="modules">
@@ -384,52 +597,15 @@ export function ModulesSection(props: {
             desc={t('config.section.kit.desc')}
             canExpand={kitOn && kitBodyCount > 0}
             overrideCount={kitOverrideCount}
-            openControl={cardControl('kit', kitBodyRows)}
-            chevronDescription={cardDescription('kit', kitBodyRows)}
-            rightControl={kitSwitch === null ? undefined : (
-              <div className="superworker-cfgmod-kitctrl">
-                {kitOverridden && !readOnly ? (
-                  <OverrideReset
-                    rowKey={kitSwitch.key}
-                    pending={pendingKeys.has(kitSwitch.key)}
-                    write={write}
-                    scope={scope}
-                  />
-                ) : null}
-                {readOnly ? (
-                  <fieldset className="superworker-cfggate" disabled>
-                    <Toggle
-                      row={kitSwitch}
-                      entry={kitEntry}
-                      noteId={`${noteIdPrefix}-${kitSwitch.key}`}
-                      pending={false}
-                      write={write}
-                    />
-                  </fieldset>
-                ) : (
-                  <Toggle
-                    row={kitSwitch}
-                    entry={kitEntry}
-                    noteId={`${noteIdPrefix}-${kitSwitch.key}`}
-                    pending={pendingKeys.has(kitSwitch.key)}
-                    write={write}
-                  />
-                )}
-              </div>
-            )}
+            rightControl={<KitHeadControl kitSwitch={kitSwitch} wiring={props.wiring} />}
           >
             {modules.kitKnobs.length > 0 ? (
               <div className="superworker-cfgrows">
-                <Rows rows={modules.kitKnobs} wiring={props.wiring} hiddenOf={hiddenInCard('kit')} />
+                <Rows rows={modules.kitKnobs} wiring={props.wiring} />
               </div>
             ) : null}
             {modules.kitPlugins.map((pair) => (
-              <PluginPairRows
-                key={pair.switchRow.key}
-                pair={pair}
-                wiring={props.wiring}
-                focusPair={pairFocus('kit')}
-              />
+              <PluginPairRows key={pair.switchRow.key} pair={pair} wiring={props.wiring} />
             ))}
           </ModuleCard>
         ) : null}
@@ -441,21 +617,18 @@ export function ModulesSection(props: {
             desc={t('config.section.node-review.desc')}
             canExpand
             overrideCount={reviewOverrideCount}
-            openControl={cardControl('review', reviewBodyRows)}
-            chevronDescription={cardDescription('review', reviewBodyRows)}
           >
             {modules.reviewRows.length > 0 ? (
               <div className="superworker-cfgrows">
                 <Rows
                   rows={modules.reviewRows}
                   wiring={props.wiring}
-                  hiddenOf={hiddenInCard('review')}
                   dimmedOf={(row) => row.key === 'on_review_limit' && roundsZero}
                 />
               </div>
             ) : null}
             {modules.acceptance === null ? null : (
-              <PluginPairRows pair={modules.acceptance} wiring={props.wiring} focusPair={pairFocus('review')} />
+              <PluginPairRows pair={modules.acceptance} wiring={props.wiring} />
             )}
           </ModuleCard>
         ) : null}
@@ -466,11 +639,9 @@ export function ModulesSection(props: {
             title={t('config.section.general')}
             desc={t('config.section.general.desc')}
             canExpand
-            openControl={cardControl('general', modules.generalRows)}
-            chevronDescription={cardDescription('general', modules.generalRows)}
           >
             <div className="superworker-cfgrows">
-              <Rows rows={modules.generalRows} wiring={props.wiring} hiddenOf={hiddenInCard('general')} />
+              <Rows rows={modules.generalRows} wiring={props.wiring} />
             </div>
           </ModuleCard>
         ) : null}
@@ -530,7 +701,11 @@ function Row(props: {
   const overridden = rowStatedOn(row, props.entries, scope, localHost, props.globalEntry)
   const gate = row.gate
   const disabled = readOnly || gate !== undefined || props.dimmed === true
-  const nameClass = overridden ? ' is-override' : ''
+  /* The node panel's row says "custom" with the field's own dot (the settings pages' link ink is
+   * the wide pages' one signal), and its sentence steps out of the flow — the label's tooltip and
+   * the control's own description carry it, on demand. */
+  const nodeScope = scope === 'node'
+  const nameClass = overridden && !nodeScope ? ' is-override' : ''
   const pending = readOnly ? false : props.pending
   const offerRoutes = row.kind === 'model' && routesOfferableFor(modelHost, localHost) && props.routes.length > 0
   const write: Write = readOnly ? () => undefined : props.write
@@ -562,7 +737,13 @@ function Row(props: {
     >
       <div className="superworker-cfgrowname">
         <span className="superworker-cfgrowlabel">
-          <span className={`superworker-setlabel${nameClass}`} title={row.name === null ? undefined : row.key}>{words.name}</span>
+          <span
+            className={`superworker-setlabel${nameClass}`}
+            title={nodeScope ? words.caption : row.name === null ? undefined : row.key}
+          >{words.name}</span>
+          {nodeScope && overridden ? (
+            <span className="superworker-cfgpip" role="img" aria-label={t('config.node.custom.mark')} title={t('config.node.custom.mark')} />
+          ) : null}
           {gate === undefined ? null : <span className="superworker-cfgrownote">{t('config.dep.hint', { knob: gate.knob })}</span>}
         </span>
         <span className="superworker-setcaption" id={noteId}>{words.caption}</span>

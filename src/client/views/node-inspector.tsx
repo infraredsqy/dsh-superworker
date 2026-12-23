@@ -1,13 +1,14 @@
 /**
  * The map's floating node configuration panel, opened from the field's own 「节点配置」 entry and
- * closed by its head's ×. Reuses the exact configuration form primitives (`config-form.tsx`) used
- * by `config.tsx` so node overrides, inheritance, plugin routing controls, and reset/inherit
- * actions behave identically. The head carries the panel's 「只看自定义」 press: it folds the
- * inherited rows away, keeps every group title and the parent controls a group needs, and any
- * group peeks open to reach the inherited fields again — the view it borrowed goes back when the
- * filter exits. Completed nodes render read-only. The head is fixed — caption, state, whole
- * title, filter, close — and the form scrolls under it, so the map's camera never moves and the
- * title and the way out stay reachable however long either grows.
+ * closed by its head's ×. Reuses the configuration form primitives (`config-form.tsx`) so node
+ * overrides, inheritance, plugin routing controls, and reset/inherit actions behave identically;
+ * the form itself is the inspector's own flat shape — named fold groups, no cards between them and
+ * no counts anywhere. The head carries the panel's 「只看自定义」 press: it folds the inherited
+ * rows away, keeps every group title and the parent controls a group needs, and any group peeks
+ * open to reach the inherited fields again — the view it borrowed goes back when the filter exits.
+ * Completed nodes render read-only. The head is fixed — caption, state, whole title, filter,
+ * close — and the form scrolls under it, so the map's camera never moves and the title and the way
+ * out stay reachable however long either grows.
  */
 import * as React from 'react'
 import { bucketOf } from '../../model/index.ts'
@@ -20,7 +21,9 @@ import { configPageOf, LOCAL_HOST, rowStatedOn } from '../shared/config-rows.ts'
 import {
   configLockKey,
   configLockPrefix,
-  ModulesSection,
+  FoldSection,
+  ModuleSections,
+  moduleBodyRowsOf,
   Rows,
   type ModulesFocus,
   type RowWiring,
@@ -32,7 +35,6 @@ import { nodeHover, nodeName } from '../shared/nodes.ts'
 import type { Load as LoadOf, Note } from '../shared/outcome.ts'
 import { inspectorStatusWord } from '../shared/words.ts'
 import { useConfigWriteLoop, useNoteLineNotes } from '../shared/config-write-loop.ts'
-import { ChevronMark } from '../shared/widgets.tsx'
 import type { PanelHost } from './notice.tsx'
 
 type Load = LoadOf<SuperworkerConfigReading>
@@ -170,24 +172,13 @@ export function NodeInspector(props: NodeInspectorProps): React.ReactElement {
   const customKeys = React.useMemo((): ReadonlySet<string> => {
     const out = new Set<string>()
     if (page === null || reading === null) return out
+    const bodies = moduleBodyRowsOf(page)
     const drawn: readonly ConfigRow[] = [
       ...page.common,
       ...(page.modules.kitSwitch !== null ? [page.modules.kitSwitch] : []),
-      ...page.modules.kitKnobs,
-      ...page.modules.kitPlugins.flatMap((pair) => [
-        pair.switchRow,
-        ...(pair.limitRow ? [pair.limitRow] : []),
-        ...(pair.extraRows ?? []),
-      ]),
-      ...page.modules.reviewRows,
-      ...(page.modules.acceptance
-        ? [
-          page.modules.acceptance.switchRow,
-          ...(page.modules.acceptance.limitRow ? [page.modules.acceptance.limitRow] : []),
-          ...(page.modules.acceptance.extraRows ?? []),
-        ]
-        : []),
-      ...page.modules.generalRows,
+      ...bodies.kit,
+      ...bodies.review,
+      ...bodies.general,
     ]
     for (const row of drawn) {
       if (row.gate !== undefined) continue
@@ -331,41 +322,28 @@ export function NodeInspector(props: NodeInspectorProps): React.ReactElement {
         {page === null || wiring === null ? null : (
           <React.Fragment key={focusKey}>
             {page.common.length > 0 ? (
-              <section className="superworker-cfgsec" data-block="common">
-                <div className="superworker-inspector-fold">
-                  <button
-                    type="button"
-                    className="superworker-inspector-foldhead"
-                    aria-expanded={commonOpenNow}
-                    aria-controls={`${props.panelId}-common`}
-                    /* While the filter stands the press carries two meanings `aria-expanded`
-                     * cannot tell apart — an open group showing only its custom rows expands to
-                     * the whole group, a peeked one folds the inherited rows back. */
-                    aria-description={focusActive && commonCustom
-                      ? t(focusHold.peeks.has('common') ? 'config.node.focus.group.close' : 'config.node.focus.group.open')
-                      : undefined}
-                    onClick={() => (focusActive ? flipPeek('common') : setCommonOpen((open) => !open))}
-                  >
-                    <ChevronMark className="superworker-inspector-foldchev" />
-                    <span className="superworker-cfgsecname">{t('config.section.common')}</span>
-                    {!commonOpenNow && commonCustom && !focusActive ? (
-                      <span className="superworker-cfgpip" aria-hidden="true" title={t('config.node.custom.mark')} />
-                    ) : null}
-                  </button>
-                  <span className="superworker-cfgserule" aria-hidden="true" />
-                </div>
-                {commonOpenNow ? (
-                  <div className="superworker-cfgrows" id={`${props.panelId}-common`}>
-                    <Rows
-                      rows={page.common}
-                      wiring={wiring}
-                      hiddenOf={focusActive && !focusHold.peeks.has('common') ? (row) => !customKeys.has(row.key) : undefined}
-                    />
-                  </div>
-                ) : null}
-              </section>
+              <FoldSection
+                block="common"
+                name={t('config.section.common')}
+                bodyId={`${props.panelId}-common`}
+                open={commonOpenNow}
+                /* While the filter stands the press carries two meanings `aria-expanded` cannot
+                 * tell apart — an open group showing only its custom rows expands to the whole
+                 * group, a peeked one folds the inherited rows back. */
+                description={focusActive && commonCustom
+                  ? t(focusHold.peeks.has('common') ? 'config.node.focus.group.close' : 'config.node.focus.group.open')
+                  : undefined}
+                onToggle={() => (focusActive ? flipPeek('common') : setCommonOpen((open) => !open))}
+                pip={!commonOpenNow && commonCustom}
+              >
+                <Rows
+                  rows={page.common}
+                  wiring={wiring}
+                  hiddenOf={focusActive && !focusHold.peeks.has('common') ? (row) => !customKeys.has(row.key) : undefined}
+                />
+              </FoldSection>
             ) : null}
-            <ModulesSection page={page} wiring={wiring} focus={focus} />
+            <ModuleSections page={page} wiring={wiring} focus={focus} idPrefix={props.panelId} />
           </React.Fragment>
         )}
       </div>

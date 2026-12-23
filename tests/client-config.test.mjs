@@ -616,6 +616,55 @@ test('node scope filters to node-layer keys, tracks node overrides, and resolves
   assert.equal(modelHostOf(entries, 'node', 'dsh', 'split_model'), 'remote-a')
 })
 
+test('the node page speaks the node: every caption names this node, never the line', () => {
+  const all = { layers: ['node', 'cycle', 'project', 'global'], requires: ['code'] }
+  const reading = {
+    model: entry('-', 'default', { layers: ['node', 'cycle', 'project'] }),
+    host: entry('-', 'default', { layers: ['node', 'cycle'] }),
+    parallel: entry('2', 'default', all),
+    when_shelved: entry('stop', 'default', { ...all, options: ['stop', 'continue'] }),
+    code: entry('on', 'default', all),
+    test_tier: entry('full', 'default', { ...all, options: ['full', 'minimal'] }),
+    doc_sync: entry('on', 'default', all),
+    node_review_rounds: entry('unlimited', 'default', all),
+    on_review_limit: entry('stop', 'default', { ...all, options: ['stop', 'continue'] }),
+    issue_pool: entry('on', 'default', all),
+    issue_pool_weight_limit: entry('40', 'default', all),
+    issue_pool_host: entry('remote-a', 'default', all),
+    issue_pool_model: entry('-', 'default', all),
+    issue_pool_on_offline: entry('skip', 'default', { ...all, options: ['skip', 'fallback', 'wait'] }),
+    test_audit: entry('on', 'default', all),
+    test_seconds_limit: entry('60', 'default', all),
+    test_audit_delete: entry('conservative', 'default', { ...all, options: ['conservative', 'strict'] }),
+    test_audit_split: entry('on', 'default', all),
+    test_audit_host: entry('-', 'default', all),
+    test_audit_model: entry('-', 'default', all),
+    test_audit_on_offline: entry('skip', 'default', { ...all, options: ['skip', 'fallback', 'wait'] }),
+    review_auto: entry('on', 'default', all),
+    max_review_rounds: entry('1', 'default', all),
+    file_split: entry('on', 'default', all),
+    split_line_threshold: entry('1500', 'default', all),
+    split_host: entry('remote-a', 'default', all),
+    split_model: entry('-', 'default', all),
+    split_on_offline: entry('skip', 'default', { ...all, options: ['skip', 'fallback', 'wait'] }),
+  }
+  const page = configPageOf('node', reading)
+  const seen = new Set()
+  for (const row of [...page.common, ...page.kit, ...page.review, ...page.plugins, ...page.advanced.rows, ...page.advanced.thresholds]) {
+    if (seen.has(row.key)) continue
+    seen.add(row.key)
+    const words = rowWords(t, row)
+    assert.ok(words.caption.includes('该节点'), `${row.key}: the caption speaks this node (got: ${words.caption})`)
+    assert.equal(words.caption.includes('该管线'), false, `${row.key}: the line's copy never reaches the node page`)
+  }
+  for (const key of ['model', 'host', 'parallel', 'when_shelved', 'issue_pool_on_offline', 'split_host', 'max_review_rounds']) {
+    assert.ok(seen.has(key), `${key}: the fixture covered every kind of row`)
+  }
+  const antigravity = rowWords(t, rowOf(page, 'model'), 'antigravity')
+  assert.ok(antigravity.caption.includes('Antigravity') && antigravity.caption.includes('该节点'),
+    'the node model row speaks the host\u2019s own caption too')
+})
+
 test('rowCapabilityNote surfaces the antigravity fork notice on review_auto only and stays silent on dsh', () => {
   const noteKey = rowCapabilityNote('review_auto', 'antigravity')
   assert.equal(noteKey, 'config.row.review_auto.host-notice.antigravity')

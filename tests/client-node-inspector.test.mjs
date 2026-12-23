@@ -9,6 +9,10 @@
  * the group presses say which way they fold, and the hold itself survives one close/open of the
  * same node and resets for another node or workspace, handing the borrowed fold and scroll back
  * on the way out.
+ * The form itself is the inspector's flat shape: named fold groups, no 「模块配置」 layer and no
+ * cards between them, no count of custom keys in any state, every group open on arrival, a custom
+ * row marked by its own dot (with an accessible name, the label ink left to the wide pages), and
+ * the rows speaking the node — never the line's "that pipeline" copy.
  *
  * The view is a `.tsx`, so the file compiles it once with the repo's own bundler into the
  * workspace `.tmp/` and imports that — react stays external, and the jsdom page is in place
@@ -356,7 +360,7 @@ test('a delivered node gates every control it draws, and a switch press never re
      * cards' chevrons and the common block's fold head alike), every write control is barred by
      * its disabled fieldset. */
     for (const control of controls) {
-      if (control.classList.contains('superworker-cfgmod-chevbtn')) continue
+      if (control.classList.contains('superworker-inspector-foldhead')) continue
       if (control.classList.contains('superworker-inspector-foldhead')) continue
       assert.ok(
         control.closest('fieldset[disabled]') !== null || control.disabled === true,
@@ -462,12 +466,14 @@ test('an explicit node value equal to its parent\'s is still this node\'s own', 
     const row = () => aside.querySelector('.superworker-cfgrow[data-key="parallel"]')
     assert.ok(aside.querySelector('.superworker-inspector-focus') !== null, 'the entry stands for an equal value too')
     assert.equal(row().getAttribute('data-override'), '', 'the full view marks the equal-value row as the node\'s own')
-    assert.ok(row().querySelector('.superworker-setlabel.is-override') !== null, 'the label ink names it too')
-    assert.equal(row().querySelector('.superworker-cfgpip'), null, 'no dot rides the row — the ink is the one signal there')
+    assert.equal(row().querySelector('.superworker-setlabel.is-override'), null, 'the label keeps its reading ink — the dot is this row\'s one mark')
+    const dot = row().querySelector('.superworker-cfgpip')
+    assert.notEqual(dot, null, 'the row\'s own dot marks the node\'s value')
+    assert.equal(dot.getAttribute('role'), 'img', 'the dot is a named mark, not a decoration')
+    assert.equal(dot.getAttribute('aria-label'), t('config.node.custom.mark'), 'the dot names what it marks')
     await React.act(async () => { aside.querySelector('.superworker-inspector-focus').click() })
     assert.ok(row() !== null, 'the equal-value row survives the filter')
-    assert.equal(row().querySelector('.superworker-cfgpip'), null, 'the dot never rides the row, not even under the filter')
-    assert.ok(row().querySelector('.superworker-setlabel.is-override') !== null, 'under the filter the ink stays the one custom signal')
+    assert.ok(row().querySelector('.superworker-cfgpip') !== null, 'under the filter the dot stays the row\'s mark')
     await React.act(async () => { row().querySelector('.superworker-cfgreset').click() })
     await settle()
     assert.equal(aside.querySelector('.superworker-inspector-focus'), null, 'restoring the equal value stands the entry down')
@@ -515,7 +521,7 @@ test('a custom row a closed gate holds out stands no filter entry', async () => 
   }
 })
 
-test('the filter keeps a plugin switch above its custom child, and the kit card opens on it', async () => {
+test('the filter keeps a plugin switch above its custom child, and the kit group opens on it', async () => {
   const entries = inheritedEntries({
     issue_pool: { value: 'on', layer: 'project', layers: ['node', 'cycle', 'project', 'global'] },
     issue_pool_weight_limit: { value: 30, layer: 'node', layers: ['node', 'cycle', 'project', 'global'] },
@@ -529,34 +535,34 @@ test('the filter keeps a plugin switch above its custom child, and the kit card 
     assert.ok(kept.includes('issue_pool'), 'the switch stays above the custom child that needs it')
     assert.ok(kept.includes('issue_pool_weight_limit'), 'the custom limit stays')
     assert.ok(!kept.includes('test_tier') && !kept.includes('doc_sync'), 'the kit card\'s inherited knobs fold away')
-    assert.ok(aside.querySelector('[data-block="kit"] .superworker-cfgmod-body') !== null, 'the kit card opens on its custom row')
-    const kitChev = aside.querySelector('[data-block="kit"] .superworker-cfgmod-chevbtn')
-    assert.equal(kitChev.getAttribute('aria-description'), t('config.node.focus.group.open'), 'a card open on its custom rows names the expand-all press')
+    assert.ok(aside.querySelector('[data-block="kit"] .superworker-cfgrows') !== null, 'the kit group opens on its custom row')
+    const kitChev = aside.querySelector('[data-block="kit"] .superworker-inspector-foldhead')
+    assert.equal(kitChev.getAttribute('aria-description'), t('config.node.focus.group.open'), 'a group open on its custom rows names the expand-all press')
     assert.equal(
-      aside.querySelector('[data-block="review"] .superworker-cfgmod-chevbtn').getAttribute('aria-description'),
+      aside.querySelector('[data-block="review"] .superworker-inspector-foldhead').getAttribute('aria-description'),
       null,
-      'a card without custom rows keeps its plain fold',
+      'a group without custom rows keeps its plain fold',
     )
     await React.act(async () => { kitChev.click() })
-    assert.equal(kitChev.getAttribute('aria-description'), t('config.node.focus.group.close'), 'a peeked card names the fold-the-inherited press')
+    assert.equal(kitChev.getAttribute('aria-description'), t('config.node.focus.group.close'), 'a peeked group names the fold-the-inherited press')
   } finally {
     await view.unmount()
   }
 })
 
-test('a module card peeks open under the filter and folds back to its custom rows alone', async () => {
+test('a module group peeks open under the filter and folds back to its custom rows alone', async () => {
   const customHost = { value: 'antigravity', layer: 'node', layers: ['node', 'cycle', 'project'] }
   const view = await mountInspector({ ...baseProps(fakePort(inheritedEntries({ host: customHost }))), node: nodeReading({ id: 'f5b', running: true }) })
   try {
     await settle()
     const aside = view.container.querySelector('aside.superworker-inspector')
     await React.act(async () => { aside.querySelector('.superworker-inspector-focus').click() })
-    assert.equal(aside.querySelector('[data-block="kit"] .superworker-cfgmod-body'), null, 'a card without custom rows stays closed')
-    await React.act(async () => { aside.querySelector('[data-block="kit"] .superworker-cfgmod-chevbtn').click() })
+    assert.equal(aside.querySelector('[data-block="kit"] .superworker-cfgrows'), null, 'a group without custom rows stays closed')
+    await React.act(async () => { aside.querySelector('[data-block="kit"] .superworker-inspector-foldhead').click() })
     const peeked = rowKeys(aside)
     assert.ok(peeked.includes('test_tier') && peeked.includes('doc_sync'), 'the peeked card shows the inherited fields for editing')
-    await React.act(async () => { aside.querySelector('[data-block="kit"] .superworker-cfgmod-chevbtn').click() })
-    assert.equal(aside.querySelector('[data-block="kit"] .superworker-cfgmod-body'), null, 'the peek folds back')
+    await React.act(async () => { aside.querySelector('[data-block="kit"] .superworker-inspector-foldhead').click() })
+    assert.equal(aside.querySelector('[data-block="kit"] .superworker-cfgrows'), null, 'the peek folds back')
   } finally {
     await view.unmount()
   }
@@ -723,6 +729,110 @@ test('exiting the filter hands the fold and the scroll it borrowed back', async 
     assert.equal(body.scrollTop, 64, 'the borrowed scroll comes back')
     await React.act(async () => { foldhead.click() })
     assert.ok(rowKeys(aside).includes('parallel'), 'the whole form is back behind the returned fold')
+  } finally {
+    await view.unmount()
+  }
+})
+
+/* ---- The flat shape: groups, marks, words, and no counts ----------------- */
+
+test('the form is flat named groups: no 「模块配置」 layer, no cards, and no count in any state', async () => {
+  const customHost = { value: 'antigravity', layer: 'node', layers: ['node', 'cycle', 'project'] }
+  const customDocSync = { value: 'off', layer: 'node', layers: ['node', 'cycle', 'project', 'global'] }
+  const view = await mountInspector({
+    ...baseProps(fakePort(inheritedEntries({ host: customHost, doc_sync: customDocSync }))),
+    node: nodeReading({ id: 'flat', running: true }),
+  })
+  try {
+    await settle()
+    const aside = view.container.querySelector('aside.superworker-inspector')
+    const noCounts = (stage) => {
+      assert.equal(aside.querySelector('[data-block="modules"]'), null, `${stage}: no 「模块配置」 header`)
+      assert.equal(aside.querySelector('.superworker-cfgmod'), null, `${stage}: no card shell anywhere`)
+      assert.equal(aside.querySelector('.superworker-cfgmod-override-pill'), null, `${stage}: no count pill`)
+      assert.doesNotMatch(aside.textContent, /已自定义 \d+ 项|\d+ overridden/, `${stage}: no custom count reads anywhere`)
+    }
+    noCounts('the full form')
+    for (const head of aside.querySelectorAll('.superworker-inspector-foldhead')) {
+      assert.equal(head.getAttribute('aria-expanded'), 'true', `${head.textContent}: every group starts open`)
+    }
+    assert.ok(rowKeys(aside).includes('doc_sync'), 'doc_sync is on the first screen without unfolding anything')
+    await React.act(async () => { aside.querySelector('[data-block="kit"] .superworker-inspector-foldhead').click() })
+    noCounts('the folded form')
+    await React.act(async () => { aside.querySelector('.superworker-inspector-focus').click() })
+    noCounts('the filtered form')
+    await React.act(async () => { aside.querySelector('.superworker-inspector-focus').click() })
+    await view.render({ node: nodeReading({ id: 'flat', state: 'completed' }) })
+    await settle()
+    noCounts('the read-only form')
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('a folded group that hides custom values wears the dot, named', async () => {
+  const customHost = { value: 'antigravity', layer: 'node', layers: ['node', 'cycle', 'project'] }
+  const view = await mountInspector({ ...baseProps(fakePort(inheritedEntries({ host: customHost }))), node: nodeReading({ id: 'pip', running: true }) })
+  try {
+    await settle()
+    const aside = view.container.querySelector('aside.superworker-inspector')
+    const foldhead = aside.querySelector('[data-block="common"] .superworker-inspector-foldhead')
+    assert.equal(foldhead.querySelector('.superworker-cfgpip'), null, 'the open group carries no head dot')
+    await React.act(async () => { foldhead.click() })
+    const pip = foldhead.querySelector('.superworker-cfgpip')
+    assert.notEqual(pip, null, 'the fold hides custom rows, so the head speaks for them')
+    assert.equal(pip.getAttribute('role'), 'img')
+    assert.equal(pip.getAttribute('aria-label'), t('config.node.custom.mark'))
+    await React.act(async () => { foldhead.click() })
+    assert.equal(foldhead.querySelector('.superworker-cfgpip'), null, 'the dot leaves with the fold')
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('the node rows speak the node: the line\u2019s \u201cthat pipeline\u201d copy never appears', async () => {
+  const view = await mountInspector({ ...baseProps(fakePort(inheritedEntries())), node: nodeReading({ id: 'words', running: true }) })
+  try {
+    await settle()
+    const aside = view.container.querySelector('aside.superworker-inspector')
+    const hostCaption = aside.querySelector('[data-key="host"] .superworker-setcaption')
+    assert.notEqual(hostCaption, null, 'the row keeps its sentence in the DOM, for the control\u2019s own description')
+    assert.equal(hostCaption.textContent, t('config.node.row.host.caption'), 'the host row says this node')
+    const input = aside.querySelector('[data-key="host"] input')
+    assert.equal(input.getAttribute('aria-describedby'), hostCaption.id, 'the control still names its sentence')
+    assert.equal(aside.textContent.includes(t('config.line.row.host.caption')), false, 'the line\u2019s sentence is nowhere on the panel')
+    assert.equal(aside.textContent.includes('该管线'), false, 'no \u201c那管线\u201d wording anywhere on the panel')
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('the kit reading off stands its group closed, its knobs folded away, and its switch live', async () => {
+  const entries = inheritedEntries({
+    code: { value: 'off', layer: 'node', layers: ['node', 'cycle', 'project', 'global'] },
+    issue_pool: { value: 'on', layer: 'project', layers: ['node', 'cycle', 'project', 'global'] },
+    issue_pool_weight_limit: { value: 30, layer: 'node', layers: ['node', 'cycle', 'project', 'global'] },
+  })
+  const port = livePort(entries)
+  const view = await mountInspector({ ...baseProps(port), node: nodeReading({ id: 'kitoff', running: true }) })
+  try {
+    await settle()
+    const aside = view.container.querySelector('aside.superworker-inspector')
+    const kitHead = aside.querySelector('[data-block="kit"] .superworker-inspector-foldhead')
+    assert.equal(kitHead.disabled, true, 'the kit group has no fold while the kit reads off')
+    assert.equal(kitHead.getAttribute('aria-expanded'), null, 'and no fold state to announce')
+    assert.equal(rowKeys(aside).includes('test_tier'), false, 'the kit\u2019s knobs draw nowhere')
+    const kitSwitch = aside.querySelector('.superworker-cfgmod-kitctrl .superworker-cfgswitch')
+    assert.ok(kitSwitch, 'the switch stays in the head')
+    assert.equal(kitSwitch.closest('fieldset[disabled]'), null, 'the switch is live')
+    await React.act(async () => { kitSwitch.click() })
+    await settle()
+    assert.equal(port.entries.code.value, 'on', 'the press wrote the kit key on the node layer')
+    const kitHeadAfter = aside.querySelector('[data-block="kit"] .superworker-inspector-foldhead')
+    assert.equal(kitHeadAfter.disabled, false, 'the kit on, the group folds again')
+    assert.equal(kitHeadAfter.getAttribute('aria-expanded'), 'true', 'and it stands open')
+    assert.ok(rowKeys(aside).includes('test_tier'), 'the knobs are back')
+    assert.ok(aside.querySelector('[data-key="issue_pool_weight_limit"]') !== null, 'the custom limit shows inside its pair')
   } finally {
     await view.unmount()
   }

@@ -1243,10 +1243,17 @@
   padding: 0 16px 10px;
 }
 
-/* The form keeps the shared settings rows whole — the panel narrows the grid to the one column
- * the floating panel can hold, and softens the module body's indent to the same measure. */
+/* The form is the panel's own flat column of fold groups: the panel narrows the grid to the one
+ * column the floating panel can hold, and each group after the first keeps its hairline and its
+ * own padding — a fold hides rows in place and moves no neighbour. */
 .superworker-page .superworker-inspector-body .superworker-cfgsec:first-child {
   margin-top: 12px;
+}
+
+.superworker-page .superworker-inspector-body .superworker-cfgsec + .superworker-cfgsec {
+  margin-top: 0;
+  padding-top: 10px;
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
 }
 
 .superworker-page .superworker-inspector-body .superworker-cfgsecname {
@@ -1257,13 +1264,29 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
-.superworker-page .superworker-inspector-body .superworker-cfgmod-body {
-  padding-left: 12px;
+/* The compact row: a tighter footing than the settings pages' rows — the panel's measure is a
+ * floating card, not a page — and the sentence off the flow, kept in the DOM as the control's
+ * own description while the label's tooltip carries it for the pointer. */
+.superworker-page .superworker-inspector-body .superworker-cfgrow {
+  padding: 10px 0;
 }
 
-/* The common block's fold: the shared section head's rhythm with the module card's own chevron
- * drawing, so the panel's two group shapes fold the same way. Folding hides the rows in place —
- * the head's rule keeps its seat, and nothing around the block moves. */
+.superworker-page .superworker-inspector-body .superworker-cfgrowname {
+  position: relative;
+}
+
+.superworker-page .superworker-inspector-body .superworker-cfgrowname .superworker-setcaption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(100%);
+  white-space: nowrap;
+}
+
+/* The panel's one group shape: the fold, the shared section head's rhythm with its own chevron
+ * drawing. Folding hides the rows in place — the head's rule keeps its seat, and nothing around
+ * the block moves. */
 .superworker-page .superworker-inspector-fold {
   display: flex;
   align-items: center;
@@ -1296,6 +1319,17 @@
 
 .superworker-page .superworker-inspector-foldhead:hover .superworker-inspector-foldchev {
   color: var(--dsw-alias-label-secondary);
+}
+
+/* A group with no fold to give — the kit reading off — stands its head quiet: the chevron leaves
+ * the press, and the switch beside it stays the group's one live control. */
+.superworker-page .superworker-inspector-body .superworker-inspector-foldhead:disabled {
+  color: var(--dsw-alias-label-caption);
+  cursor: default;
+}
+
+.superworker-page .superworker-inspector-body .superworker-inspector-foldhead:disabled .superworker-inspector-foldchev {
+  visibility: hidden;
 }
 
 /* Each row keeps the shared form's two-column reading — name left, control right — except the

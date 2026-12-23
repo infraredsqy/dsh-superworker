@@ -234,10 +234,10 @@
   color: var(--superworker-state-run);
 }
 
-/* The node panel's folded group mark: a quiet dot in the override ink on a group head whose
- * custom values sit folded behind it — the fold hides the rows whose ink would say so, so the
- * head is the one surface left to carry the fact. A drawn row never wears it; the name's own
- * ink is that row's one custom signal. */
+/* The node panel's custom mark: a quiet dot in the override ink. The node scenario's row wears
+ * it itself — the wide pages keep the name's link ink as their one custom signal — and a group
+ * head wears it for the custom rows folded behind it: the fold hides those rows, so the head is
+ * the one surface left to carry the fact. */
 .superworker-page .superworker-cfgpip {
   flex: none;
   width: 6px;
