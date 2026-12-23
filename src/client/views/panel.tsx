@@ -1,8 +1,9 @@
 /**
  * The main panel's shell: the six-pane tab row, switching between views, the workspace selector
  * and the assembly of each pane. The pushed frame channel and its model projections live in
- * `panel-frame.ts`, the doors and the quick start in `panel-doors.tsx` and `panel-guide.tsx`, and
- * the settings-page pane is one shared element across both stages.
+ * `panel-frame.ts`, the doors and the quick start in `panel-doors.tsx` and `panel-guide.tsx`, the
+ * workspace selector itself in `workspace-picker.tsx`, and the settings-page pane is one shared
+ * element across both stages.
  *
  * Each pane's own layout is its own document: the node page `board.tsx` (the band, and the three
  * drawings it switches between — the map `map.tsx` with its layout engine in `map-layout.ts`, the
@@ -35,6 +36,7 @@ import { writeToNote } from '../shared/outcome.ts'
 import type { PanelPort } from '../seams/data.ts'
 import { createCelebrationGate, factsOfLastDone, type SessionStatusSnapshot, type SessionStatusSource } from '../seams/session-status.ts'
 import { NO_WORKSPACES, workspaceOf, type WorkspaceSource } from '../seams/workspaces.ts'
+import { WorkspacePicker } from './workspace-picker.tsx'
 import type { SessionWindows } from '../seams/session-events.ts'
 import { OverviewPane, type WindowGo } from './overview.tsx'
 import { LastDoneLink, OverviewEmptyStage, OverviewIdleStage } from './overview-empty.tsx'
@@ -128,11 +130,13 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   /* Every word this pane prints comes from here. The translator reads the active language at call
    * time, so a redraw after a language switch says the new one without anything being re-created. */
   const t = useT()
-  /* The workspace selector at the top of the panel: the candidates are DSH's own list, and the read
-   * goes to the picked workspace. The picked one lives only on this screen; the panel's own
-   * preferences have nothing to do with it, and no key is left in local storage. Before anything is
-   * picked it follows whichever bucket this session falls into; a session belonging to no workspace
-   * is "ungrouped", which is exactly this session's own root. */
+  /* The workspace selector at the top of the panel: the candidates are DSH's own list, the trigger
+   * and the search list are the picker view's, and the read goes to the picked workspace. The
+   * picked one lives only on this screen; the panel's own preferences have nothing to do with it,
+   * and no key is left in local storage. Before anything is picked it follows whichever bucket this
+   * session falls into; a session belonging to no workspace is "ungrouped", which is exactly this
+   * session's own root. The picker hands the row's id, `''` for the ungrouped bucket, and the
+   * bucket is spelled `null` here — an empty string is no workspace's id. */
   const workspaceStore = props.workspaces ?? NO_WORKSPACES
   const workspaceList = React.useSyncExternalStore(
     workspaceStore.subscribe,
@@ -715,17 +719,11 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
           <div className="superworker-head-top">
             <span className="superworker-brand">{t('brand.mark')}</span>
             {items.length === 0 ? null : (
-              <span className="superworker-pick">
-                <select
-                  aria-label={t('workspace.aria')}
-                  value={chosen?.workspaceId ?? ''}
-                  onChange={(event) => setPickedSpace(event.target.value.length === 0 ? null : event.target.value)}
-                >
-                  {items.map((item) => <option key={item.workspaceId} value={item.workspaceId}>{item.title}</option>)}
-                  {/* The pile of sessions belonging to no workspace, which DSH itself calls "ungrouped", stands last on the list. */}
-                  <option value="">{t('workspace.ungrouped')}</option>
-                </select>
-              </span>
+              <WorkspacePicker
+                items={items}
+                chosenId={chosen?.workspaceId ?? ''}
+                onPick={(workspaceId) => setPickedSpace(workspaceId.length === 0 ? null : workspaceId)}
+              />
             )}
           </div>
         </div>

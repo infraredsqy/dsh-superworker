@@ -41,6 +41,9 @@ export const en: Readonly<Record<WordKey, string>> = {
   /* ── The workspace selector ───────────────────────────────────────────────────────────────── */
   'workspace.aria': 'Workspace',
   'workspace.ungrouped': 'Ungrouped',
+  'workspace.search': 'Search workspaces by name or path',
+  'workspace.search.clear': 'Clear search',
+  'workspace.empty': 'No matching workspace',
 
   /* ── The vocabulary of state ──────────────────────────────────────────────────────────────── */
   'state.done': 'Delivered',

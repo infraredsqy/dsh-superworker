@@ -145,14 +145,240 @@
  * name too long for that room is cut inside the closed field, and the open list still prints every
  * workspace in full, so the reader never loses a name — only the tail of the field they are not
  * reading. */
-.superworker-page[data-shell-band] .superworker-head-top .superworker-pick {
+.superworker-page[data-shell-band] .superworker-head-top .superworker-space {
   flex: 0 1 auto;
   min-width: 0;
 }
 
-.superworker-page[data-shell-band] .superworker-head-top .superworker-pick select {
+.superworker-page[data-shell-band] .superworker-head-top .superworker-space-trigger {
   min-width: 0;
   max-width: 100%;
+}
+
+/* ---- The workspace selector ------------------------------------------------
+ * The nameplate row's second object: the workspace this panel reads, as a pill trigger and the
+ * search list it opens. Collapsed it says the picked workspace's name — cut with an ellipsis only
+ * when the row is narrow, the whole path riding the `title` — and the caret turns over while the
+ * list stands open. The list is the panel's own menu material (the shared fill and backdrop
+ * filter, the prominent elevation), and its box is placed by the component's own measure against
+ * the page, so the page's height is the room it has — the window's is nobody's business here. */
+.superworker-page .superworker-space {
+  min-width: 0;
+  display: flex;
+}
+
+.superworker-page .superworker-space-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 315px;
+  height: 30px;
+  padding: 0 8px 0 10px;
+  font: var(--dsw-font-xs-strong-13);
+  color: var(--dsw-alias-label-primary);
+  background: color-mix(in srgb, var(--dsw-alias-interactive-bg-hover) 70%, transparent);
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  cursor: pointer;
+  transition: background 140ms ease;
+}
+
+.superworker-page .superworker-space-trigger:hover,
+.superworker-page .superworker-space-trigger[aria-expanded='true'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.superworker-page .superworker-space-trigger[aria-expanded='true'] {
+  box-shadow: 0 0 0 1px var(--dsw-alias-border-l3);
+}
+
+.superworker-page .superworker-space-trigger .superworker-space-mark {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.superworker-page .superworker-space-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.superworker-page .superworker-space-caret {
+  flex: none;
+  margin-left: 3px;
+  color: var(--dsw-alias-label-caption);
+  transition: transform 160ms ease;
+}
+
+.superworker-page .superworker-space-trigger[aria-expanded='true'] .superworker-space-caret {
+  transform: rotate(-180deg);
+}
+
+/* The open list: the search row holds the top, the rows scroll in what is left, and the "no
+   match" sentence stands in place of the list — an empty box is not drawn twice. */
+.superworker-page .superworker-space-menu {
+  position: absolute;
+  top: 40px;
+  left: var(--superworker-pad);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  width: 332px;
+  overflow: hidden;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-specific-menu);
+  backdrop-filter: var(--dsw-menu-backdrop-filter);
+  box-shadow: var(--dsw-elevation-prominent);
+}
+
+.superworker-page .superworker-space-find {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 45px;
+  margin: 0 13px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  color: var(--dsw-alias-label-caption);
+}
+
+.superworker-page .superworker-space-query {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  font: var(--dsw-font-xs-13);
+  color: var(--dsw-alias-label-primary);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+}
+
+/* The field turns the browser ring off, and that shorthand also cuts the theme's own
+ * :focus-visible ring — it resets colour and width, and it outranks the theme's
+ * element-universal rule. Keyboard focus would then leave only the caret, so the ring is
+ * restated here from the theme's own focus tokens — the width token and the alias its ring
+ * falls back to, the field's own inset offset, the same hugging ring the trigger wears open. */
+.superworker-page .superworker-space-query:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+}
+
+.superworker-page .superworker-space-query::placeholder {
+  color: var(--dsw-alias-label-caption);
+}
+
+.superworker-page .superworker-space-clear {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  color: var(--dsw-alias-label-tertiary);
+  background: transparent;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  cursor: pointer;
+}
+
+.superworker-page .superworker-space-clear:hover {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.superworker-page .superworker-space-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.superworker-page .superworker-space-list:empty {
+  display: none;
+}
+
+/* One row: the mark, the name over its path, and — on the row the panel reads — the check. The
+   walk's highlight and the pointer's hover share the quiet fill; the picked row keeps its own tint
+   under both, so "where the panel stands" never reads as "what the pointer happens to be on". */
+.superworker-page .superworker-space-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 9px 10px;
+  border-radius: var(--dsw-radius-sm);
+  cursor: pointer;
+}
+
+.superworker-page .superworker-space-row:hover,
+.superworker-page .superworker-space-row.is-hot {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.superworker-page .superworker-space-row[aria-selected='true'] {
+  background: color-mix(in srgb, var(--superworker-state-business) 12%, transparent);
+}
+
+.superworker-page .superworker-space-row[aria-selected='true'] .superworker-space-mark,
+.superworker-page .superworker-space-row[aria-selected='true'] .superworker-space-title,
+.superworker-page .superworker-space-row[aria-selected='true'] .superworker-space-tick {
+  color: var(--superworker-state-business);
+}
+
+.superworker-page .superworker-space-who {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.superworker-page .superworker-space-title,
+.superworker-page .superworker-space-path {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.superworker-page .superworker-space-title {
+  font: var(--dsw-font-xs-strong-13);
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-page .superworker-space-path {
+  margin-top: 1px;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-caption);
+}
+
+.superworker-page .superworker-space-tick {
+  flex: none;
+  color: var(--dsw-alias-label-primary);
+}
+
+/* The ungrouped bucket stands last, set off by the hairline the list's groups keep between them. */
+.superworker-page .superworker-space-row.is-ungrouped:not(:first-child) {
+  margin-top: 10px;
+}
+
+.superworker-page .superworker-space-row.is-ungrouped:not(:first-child)::before {
+  content: '';
+  position: absolute;
+  top: -5px;
+  right: 8px;
+  left: 8px;
+  height: 0.5px;
+  background: var(--dsw-alias-border-l2);
+}
+
+.superworker-page .superworker-space-empty {
+  margin: 0;
+  padding: 26px 10px;
+  font: var(--dsw-font-xs-13);
+  color: var(--dsw-alias-label-caption);
+  text-align: center;
 }
 
 /* ---- The configuration door ------------------------------------------------

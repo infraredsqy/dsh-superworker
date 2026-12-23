@@ -49,6 +49,9 @@ export const zh = {
   /* ── The workspace selector ───────────────────────────────────────────────────────────────── */
   'workspace.aria': '工作区',
   'workspace.ungrouped': '未分组',
+  'workspace.search': '搜索工作区名称或路径',
+  'workspace.search.clear': '清空搜索',
+  'workspace.empty': '没有匹配的工作区',
 
   /* ── The vocabulary of state ──────────────────────────────────────────────────────────────── */
   /* Five marks carry meaning on this panel: delivered / running / not started / waiting / failed.
