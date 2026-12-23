@@ -290,7 +290,14 @@ export const zh = {
 
   /* ── The map ──────────────────────────────────────────────────────────────────────────────── */
   'map.region.aria': '整张图',
-  'map.overview.aria': '全览 / 回到焦点',
+  /* 左下角缩放控件：两只手步进比例，百分比读数点击即回 100%，末端的门在「全览」与
+   * 「回到焦点」两种说法间切换——叫哪句，取决于按下后相机去哪。 */
+  'map.zoom.group.aria': '地图缩放',
+  'map.zoom.out.aria': '缩小',
+  'map.zoom.in.aria': '放大',
+  'map.zoom.reset.aria': '恢复 100%',
+  'map.zoom.fit.aria': '全览',
+  'map.zoom.refocus.aria': '回到焦点',
   'map.refresh.aria': '重新读一遍',
   'map.card.aria': '{node} 的会话',
   'map.card.go': '长按进入这条会话',

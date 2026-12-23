@@ -15,6 +15,7 @@ import { bucketOf, deliveryOf, isAdrift, ownersOf } from '../../model/index.ts'
 import { useT } from '../seams/locale.ts'
 import type { Translate } from '../seams/locale.ts'
 import {
+  canZoom,
   CAP,
   CARD_RADIUS,
   CARD_W,
@@ -33,6 +34,9 @@ import {
   settleAt,
   wireStateOf,
   wirePathThrough,
+  zoomPercentOf,
+  zoomAnchorOf,
+  zoomStepNext,
   zoomAt,
   type Size,
   type View,
@@ -66,13 +70,13 @@ const HOLD_MS = 780
 const HOLD_SLOP = 8
 
 /**
- * The layers the drawing hosts for the reader's own use: the tool rail, the lens control, an open
- * lens list whose rows are a list to scroll, and the focused card's full-title readout, a plate of
- * text the reader may select and scroll. A wheel, a press or a finger landing on one of them
- * belongs to that layer, not to the page under it — the list scrolls its rows and the camera stays
- * where it was.
+ * The layers the drawing hosts for the reader's own use: the tool rail, the zoom control at the
+ * field's foot, the lens control, an open lens list whose rows are a list to scroll, and the
+ * focused card's full-title readout, a plate of text the reader may select and scroll. A wheel, a
+ * press or a finger landing on one of them belongs to that layer, not to the page under it — the
+ * list scrolls its rows and the camera stays where it was.
  */
-const OWN_LAYER = '.superworker-tools, .superworker-lens, .superworker-readout, .superworker-inspector'
+const OWN_LAYER = '.superworker-tools, .superworker-mapzoom, .superworker-lens, .superworker-readout, .superworker-inspector'
 
 /**
  * The inspector panel's one DOM id: the drawing stands one map at a time, so the 「节点配置」
@@ -167,8 +171,9 @@ export function MapBody(props: {
   const [size, setSize] = React.useState<Size>(FALLBACK)
   const [camera, setCamera] = React.useState<View>(view.current)
   /* The page opens at the focus: the card the triage puts first, with the ring it owes and is owed
-   * by in view. The magnifier gives the overview from there, and another press brings the camera
-   * back — so the reader starts where someone is wanted and steps back to the shape on purpose. */
+   * by in view. The zoom control's fit hand gives the overview from there, and another press
+   * brings the camera back — so the reader starts where someone is wanted and steps back to the
+   * shape on purpose. */
   const [mode, setMode] = React.useState<Mode>('focus')
   /* Whether a drag is in flight: only the cursor changes, so the reader knows the page is moving
    * under the pointer rather than the drawing having jumped. */
@@ -341,6 +346,23 @@ export function MapBody(props: {
   }, [commit, stopSettle])
 
   React.useEffect(() => stopSettle, [stopSettle])
+
+  /* One press on a zoom hand: the wheel's own arithmetic, anchored on the selected card while one
+    * is selected and its projection is on screen — the card the reader is reading holds its place
+    * under the step — and on the viewport's centre otherwise. A hand-press leaves the fit and the
+    * focus behind the same way a wheel does: a camera the reader moved is a camera of their own. */
+  const zoomBy = React.useCallback((direction: 1 | -1): void => {
+    stopSettle()
+    commit(panView(zoomAt(view.current, zoomAnchorOf(view.current, size, placement, focusId), zoomStepNext(view.current.s, direction)), size, placement))
+    setMode('free')
+  }, [commit, size, placement, focusId, stopSettle])
+
+  /** The percent hand's answer: the camera back at one, wherever it drifted from. */
+  const zoomTo = React.useCallback((s: number): void => {
+    stopSettle()
+    commit(panView(zoomAt(view.current, zoomAnchorOf(view.current, size, placement, focusId), s), size, placement))
+    setMode('free')
+  }, [commit, size, placement, focusId, stopSettle])
 
   const measure = React.useCallback((): void => {
     const held = field.current
@@ -1024,7 +1046,7 @@ export function MapBody(props: {
         <div className="superworker-tools">
           {/* The focused cell's 「节点配置」 entry: the way back into the panel, standing while the
             * panel is away and handing its seat over while it is open. The pill is the shared lens
-            * pill's face (`tokens.css`), the rail's own 28px height beside the two tools. */}
+            * pill's face (`tokens.css`), the rail's own 28px height beside the refresh. */}
           {canInspect && !inspectorShown ? (
             <button
               type="button"
@@ -1046,20 +1068,6 @@ export function MapBody(props: {
           <button
             type="button"
             className="superworker-tool"
-            id="map-fit"
-            aria-pressed={mode === 'fit'}
-            aria-label={t('map.overview.aria')}
-            title={t('map.overview.aria')}
-            onClick={() => setMode(mode === 'fit' ? 'focus' : 'fit')}
-          >
-            <svg viewBox="0 0 15 15" aria-hidden="true">
-              <circle cx="6.6" cy="6.6" r="4.1" />
-              <path d="M9.7 9.7 L13.2 13.2" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            className="superworker-tool"
             id="map-refresh"
             aria-label={t('map.refresh.aria')}
             title={t('map.refresh.aria')}
@@ -1069,6 +1077,70 @@ export function MapBody(props: {
               <path d="M2.8 7.6a4.8 4.8 0 1 1 1.5 3.4" />
               <path d="M2.8 3.6v4h4" />
             </svg>
+          </button>
+        </div>
+
+        {/* The zoom control, at the field's own foot-left corner: the camera's scale, said and
+          * held in one strip — the two hands step it, the reading itself restores it, and the fit
+          * hand at the end is the one way back to the overview or to the focus, named for whichever
+          * of the two it leads to. The hands and the reading take their turn before the fit hand,
+          * so the camera's own numbers and the camera's two named places read as one object with a
+          * joint. It is the field's own layer: a press or a wheel on it never reaches the page
+          * under it, and a press here is never a pan, a hold or a ground's let-go. */}
+        <div className="superworker-mapzoom" role="group" aria-label={t('map.zoom.group.aria')}>
+          <button
+            type="button"
+            id="map-zoom-out"
+            aria-label={t('map.zoom.out.aria')}
+            title={t('map.zoom.out.aria')}
+            disabled={!canZoom(camera.s, -1)}
+            onClick={() => zoomBy(-1)}
+          >
+            <svg viewBox="0 0 15 15" aria-hidden="true">
+              <path d="M3.1 7.5h8.8" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            id="map-zoom-scale"
+            className="superworker-mapzoom-scale"
+            aria-label={t('map.zoom.reset.aria')}
+            title={t('map.zoom.reset.aria')}
+            onClick={() => zoomTo(1)}
+          >
+            {`${String(zoomPercentOf(camera.s))}%`}
+          </button>
+          <button
+            type="button"
+            id="map-zoom-in"
+            aria-label={t('map.zoom.in.aria')}
+            title={t('map.zoom.in.aria')}
+            disabled={!canZoom(camera.s, 1)}
+            onClick={() => zoomBy(1)}
+          >
+            <svg viewBox="0 0 15 15" aria-hidden="true">
+              <path d="M3.1 7.5h8.8M7.5 3.1v8.8" />
+            </svg>
+          </button>
+          <span className="superworker-mapzoom-sep" aria-hidden="true" />
+          <button
+            type="button"
+            id="map-zoom-fit"
+            className={mode === 'fit' ? 'is-on' : undefined}
+            aria-label={mode === 'fit' ? t('map.zoom.refocus.aria') : t('map.zoom.fit.aria')}
+            title={mode === 'fit' ? t('map.zoom.refocus.aria') : t('map.zoom.fit.aria')}
+            onClick={() => setMode(mode === 'fit' ? 'focus' : 'fit')}
+          >
+            {mode === 'fit' ? (
+              <svg viewBox="0 0 15 15" aria-hidden="true">
+                <circle cx="7.5" cy="7.5" r="4.4" />
+                <path d="M7.5 1.1v2.2M7.5 11.7v2.2M1.1 7.5h2.2M11.7 7.5h2.2" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 15 15" aria-hidden="true">
+                <path d="M2.5 5.6V2.5h3.1m3.8 0h3.1v3.1m0 3.8v3.1h-3.1m-3.8 0H2.5v-3.1" />
+              </svg>
+            )}
           </button>
         </div>
 

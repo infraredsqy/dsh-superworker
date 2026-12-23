@@ -912,6 +912,50 @@ export function zoomAt(view: View, at: Point, next: number): View {
   }
 }
 
+/**
+ * The zoom control's one step: ten percentage points on the percent scale, whatever the camera
+ * stood at — the reading a wheel drifts continuously is stepped in the units the control prints.
+ */
+export const ZOOM_STEP_PCT = 10
+
+/** The percent reading the zoom control prints: the camera's scale, in whole percents. */
+export function zoomPercentOf(s: number): number {
+  return Math.round(s * 100)
+}
+
+/** The scale one press of a zoom hand lands on, before the camera's own clamp. */
+export function zoomStepNext(s: number, direction: 1 | -1): number {
+  return (zoomPercentOf(s) + direction * ZOOM_STEP_PCT) / 100
+}
+
+/**
+ * Whether a zoom hand still has road: a press must be able to move the scale, so a hand resting
+ * on its own bound — or a wheel-drifted scale the step would clamp straight back — is disabled
+ * rather than left out answering nothing.
+ */
+export function canZoom(s: number, direction: 1 | -1): boolean {
+  const next = Math.max(SCALE_MIN, Math.min(SCALE_MAX, zoomStepNext(s, direction)))
+  return Math.abs(next - s) > 1e-9
+}
+
+/**
+ * The point a zoom hand stands on: the selected card's own projected point while a card is selected
+ * and that projection is on screen — the card the reader is reading holds its place under the step —
+ * and the viewport's centre otherwise, the point the camera faces when no card is there to hold.
+ *
+ * The anchor is the card's own placed point — the same point a focus camera centres — so the card
+ * a reader stepped towards stays where they were reading it.
+ */
+export function zoomAnchorOf(view: View, size: Size, placement: Placement, focus: string | null): Point {
+  const at = focus === null ? undefined : placement.pos[focus]
+  if (at !== undefined) {
+    const x = view.tx + at.x * view.s
+    const y = view.ty + at.y * view.s
+    if (x > 0 && x < size.w && y > 0 && y < size.h) return { x, y }
+  }
+  return { x: size.w / 2, y: size.h / 2 }
+}
+
 /** Which words a card shows at this camera scale. */
 export type Lod = 'dot' | 'mid' | 'full'
 

@@ -778,6 +778,99 @@
   stroke-linejoin: round;
 }
 
+/* ---- The zoom control, at the field's own foot-left corner -----------------
+ *
+ * The camera's scale, said and held in one strip: two hands step it, the reading itself restores
+ * it, and the fit hand at the end goes to the overview or back to the focus — named, and drawn,
+ * for whichever of the two it leads to. The strip is the readout's own standing material (the
+ * theme's elevation carries the hairline), scoped to the field the way the lens above is, and it
+ * is the field's own layer: a press or a wheel on it belongs to the strip, not to the drawing
+ * under it. A hand resting on its own bound stands down (`disabled`) rather than inviting a press
+ * that answers nothing. */
+.superworker-page .superworker-field .superworker-mapzoom {
+  position: absolute;
+  bottom: var(--superworker-corner);
+  left: var(--superworker-corner);
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  padding: 3px;
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: var(--dsw-elevation-panel);
+  border-radius: var(--dsw-radius-sm);
+}
+
+.superworker-page .superworker-field .superworker-mapzoom button {
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 4px;
+  color: var(--dsw-alias-label-secondary);
+  background: none;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  cursor: pointer;
+}
+
+.superworker-page .superworker-field .superworker-mapzoom button:hover:not(:disabled) {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-3);
+}
+
+.superworker-page .superworker-field .superworker-mapzoom button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.superworker-page .superworker-field .superworker-mapzoom button.is-on,
+.superworker-page .superworker-field .superworker-mapzoom button.is-on:hover:not(:disabled) {
+  color: var(--superworker-state-business);
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+.superworker-page .superworker-field .superworker-mapzoom svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The reading: the percent hand prints the scale it restores, so the strip's own digits ride the
+ * numeric face — the same tabular figures every reading on the page wears. */
+.superworker-page .superworker-field .superworker-mapzoom .superworker-mapzoom-scale {
+  min-width: 44px;
+  padding: 0 5px;
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The joint between the camera's numbers and its two named places: the same hairline the shared
+ * stepped box draws between its own hands. */
+.superworker-page .superworker-field .superworker-mapzoom .superworker-mapzoom-sep {
+  height: 15px;
+  margin: 0 4px;
+  border-left: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+/* A coarse pointer takes a wider hand: the same answer the tools' own touch sizes give. */
+@media (pointer: coarse) {
+  .superworker-page .superworker-field .superworker-mapzoom button {
+    min-width: 34px;
+    height: 34px;
+  }
+
+  .superworker-page .superworker-field .superworker-mapzoom .superworker-mapzoom-scale {
+    min-width: 48px;
+  }
+}
+
 /* ---- The focused card's whole title ---------------------------------------
  *
  * A card's two lines shorten a long title, and a reader who wants all of it should not have to
@@ -827,6 +920,15 @@
   line-height: 20px;
   font-weight: 500;
   overflow-wrap: anywhere;
+}
+
+/* A narrow field stands the readout above the strip instead of beside it: the two corners share
+ * the field's foot, and the plate's own width cap is not the thing that yields. The rule stands
+ * after the plate's own, so the media query is the cascade's winner where it matches. */
+@media (max-width: 570px) {
+  .superworker-page .superworker-readout {
+    bottom: calc(var(--superworker-corner) + 40px);
+  }
 }
 
 /* ---- Light override badge on cards with real config.json overrides ------- */

@@ -30,10 +30,17 @@ import {
   place,
   rankedOf,
   rubberView,
+  SCALE_MAX,
+  SCALE_MIN,
   wireStateOf,
   wirePath,
   wirePathThrough,
+  ZOOM_STEP_PCT,
+  canZoom,
   zoomAt,
+  zoomAnchorOf,
+  zoomPercentOf,
+  zoomStepNext,
 } from '../src/client/views/map-layout.ts'
 
 /** The reading a case starts from, cut at the fixture's moment. */
@@ -538,6 +545,67 @@ test('wheel: after zooming, the point under the pointer stays the same point', (
   assert.ok(Math.abs((at.y - after.ty) / after.s - canvasBefore.y) < 1e-9)
 })
 
+/* ---- The zoom control's hands: the camera's scale, stepped in the percents it prints ---- */
+
+test('zoom hands: one press moves the percent reading one step of its own, and never past the bounds', () => {
+  const landed = (s, direction) => Math.max(SCALE_MIN, Math.min(SCALE_MAX, zoomStepNext(s, direction)))
+
+  assert.equal(zoomPercentOf(0.987), 99, 'the reading is whole percents, not the raw scale')
+  assert.equal(zoomPercentOf(landed(1, 1)) - zoomPercentOf(1), ZOOM_STEP_PCT, 'a press up reads ten points higher')
+  assert.equal(zoomPercentOf(landed(1.234, -1)) - zoomPercentOf(1.234), -ZOOM_STEP_PCT, 'a press down reads ten points lower')
+  assert.equal(zoomPercentOf(landed(SCALE_MIN, -1)), zoomPercentOf(SCALE_MIN), 'below the floor the step lands on the floor')
+  assert.equal(zoomPercentOf(landed(SCALE_MAX, 1)), zoomPercentOf(SCALE_MAX), 'past the ceiling the step lands on the ceiling')
+})
+
+test('zoom hands: a hand resting on its own bound stands down, and a drifted scale near it too', () => {
+  assert.equal(canZoom(1, 1), true, 'mid-range, both hands answer')
+  assert.equal(canZoom(1, -1), true)
+  assert.equal(canZoom(SCALE_MIN, -1), false, 'the floor holds its own hand down')
+  assert.equal(canZoom(SCALE_MIN, 1), true, 'the floor leaves the other hand up')
+  assert.equal(canZoom(SCALE_MAX, 1), false, 'the ceiling holds its own hand down')
+  assert.equal(canZoom(SCALE_MAX, -1), true)
+  assert.equal(canZoom(SCALE_MIN + 1e-10, -1), false, 'a wheel-drifted floor still holds its hand down: the step would clamp straight back')
+  assert.equal(canZoom(SCALE_MAX - 1e-10, 1), false, 'and the same at the ceiling')
+})
+
+test('zoom hands: with a card selected and on screen, a step anchors on the card\'s own point', () => {
+  const placement = grid(6, 6)
+  const size = { w: 900, h: 640 }
+  const focus = 'c3r3'
+  /* A camera panned so the selected card sits clearly off the viewport's centre. */
+  const view = { s: 0.5, tx: 700 - placement.pos[focus].x * 0.5, ty: 150 - placement.pos[focus].y * 0.5 }
+  const projectionOf = (one) => ({
+    x: placement.pos[focus].x * one.s + one.tx,
+    y: placement.pos[focus].y * one.s + one.ty,
+  })
+
+  const anchor = zoomAnchorOf(view, size, placement, focus)
+  assert.deepEqual(anchor, projectionOf(view), 'the hand stands on the selected card\'s projected point')
+
+  /* The invariant the anchor exists for: the card holds its place while the reading steps. */
+  const stepped = zoomAt(view, anchor, zoomStepNext(view.s, 1))
+  const held = projectionOf(stepped)
+  assert.ok(Math.abs(held.x - anchor.x) < 1e-6 && Math.abs(held.y - anchor.y) < 1e-6, 'the selected card keeps its place under the step')
+
+  /* The centre anchor the old code stood on would have slid the same card: this case tells the two apart. */
+  const centre = zoomAt(view, { x: size.w / 2, y: size.h / 2 }, zoomStepNext(view.s, 1))
+  const slid = projectionOf(centre)
+  assert.ok(Math.abs(slid.x - anchor.x) > 1 || Math.abs(slid.y - anchor.y) > 1, 'a step anchored at the centre moves the card the card anchor holds')
+})
+
+test('zoom hands: no card in hand — or its projection off screen — anchors on the viewport\'s centre', () => {
+  const placement = grid(6, 6)
+  const size = { w: 900, h: 640 }
+  const centre = { x: size.w / 2, y: size.h / 2 }
+  const view = { s: 0.5, tx: -2000, ty: -1500 }
+
+  assert.deepEqual(zoomAnchorOf(view, size, placement, null), centre, 'no card in hand, the camera\'s own centre')
+  assert.deepEqual(zoomAnchorOf(view, size, placement, 'nowhere'), centre, 'a card that is not placed, the centre too')
+  /* The selected card panned off the right edge: its projection has left the screen, so the centre answers. */
+  const gone = { s: 1, tx: size.w + 10 - placement.pos.c5r0.x, ty: size.h / 2 - placement.pos.c5r0.y }
+  assert.ok(gone.tx + placement.pos.c5r0.x > size.w, 'the case is the one it names: the projection is past the right edge')
+  assert.deepEqual(zoomAnchorOf(gone, size, placement, 'c5r0'), centre, 'a selected card off screen hands the anchor back to the centre')
+})
 test('focus view: this cell stands in the viewport\'s middle, and the drawing\'s first and last columns reach the middle too', () => {
   const placement = grid(12, 1)
   const size = { w: 900, h: 980 }

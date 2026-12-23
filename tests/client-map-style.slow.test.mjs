@@ -137,15 +137,15 @@ test('the map drawing holds no style control of its own', { skip: bundleSkip }, 
     assert.equal(container.querySelectorAll('#pane-nodes select').length, 0, 'the map holds no pick')
     assert.equal(container.querySelectorAll('#pane-nodes input').length, 0, 'the map holds no checkbox')
     /* The pane opens on a card in hand, so the rail also carries the delivered 「节点配置」 entry;
-     * it is the only thing there besides the two tools, and it names the panel it opens. */
+     * it is the only thing there besides the refresh, and it names the panel it opens. */
     const tools = () => [...container.querySelectorAll('#pane-nodes .superworker-tools button')]
-    assert.equal(tools().length, 3, 'the rail carries the two tools and the fixed inspector entry')
+    assert.equal(tools().length, 2, 'the rail carries the refresh and the fixed inspector entry')
     assert.notEqual(tools().find((one) => one.getAttribute('aria-controls') === 'superworker-node-inspector'), undefined,
-      'the third button is the fixed entry, and it opens the node panel')
+      'the second button is the fixed entry, and it opens the node panel')
     /* Nothing on the rail is a style switch: putting the page down takes the entry back off, and
-     * the two tools that remain are the camera's and the refresh's. */
+     * the one tool that remains is the refresh. */
     await press(mounted, container.querySelector('#pane-nodes .superworker-field'))
-    assert.equal(tools().length, 2, 'no card in hand, no entry: the two tools are all that stand')
+    assert.equal(tools().length, 1, 'no card in hand, no entry: the refresh is all that stands')
     assert.equal(container.querySelectorAll('#pane-nodes input').length, 0, 'the map holds no checkbox')
   })
 })

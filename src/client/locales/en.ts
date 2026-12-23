@@ -250,7 +250,15 @@ export const en: Readonly<Record<WordKey, string>> = {
 
   /* ── The map ──────────────────────────────────────────────────────────────────────────────── */
   'map.region.aria': 'The whole drawing',
-  'map.overview.aria': 'Overview / back to the focus',
+  /* The zoom control at the field's foot: two hands step the scale, the percent reading itself
+   * restores 100%, and the door at the end speaks of the overview or of the focus — whichever one
+   * a press leads to. */
+  'map.zoom.group.aria': 'Map zoom',
+  'map.zoom.out.aria': 'Zoom out',
+  'map.zoom.in.aria': 'Zoom in',
+  'map.zoom.reset.aria': 'Back to 100%',
+  'map.zoom.fit.aria': 'Overview',
+  'map.zoom.refocus.aria': 'Back to the focus',
   'map.refresh.aria': 'Read the record again',
   'map.card.aria': 'Session for {node}',
   'map.card.go': 'hold to go to this session',
