@@ -684,9 +684,12 @@ export const zh = {
   'overview.finish.body.bare': '顺利完成，干得漂亮。',
   'overview.finish.ack': '知道了',
   'overview.finish.view': '查看结果',
-  /* The standing drawer on the 当前页's right edge: every line waiting to be launched but not
-   * fronted by the stage, each with its explicit start press, and the graph door at the foot. */
+  /* The folded drawer on the 当前页's right edge: every line waiting to be launched but not
+   * fronted by the stage, each with its explicit start press, and the graph door at the foot —
+   * behind a handle whose one label names both directions, `aria-expanded` carrying which way the
+   * fold stands. */
   'overview.launch.drawer': '待启动的规划',
+  'overview.launch.handle': '展开或收起启动抽屉',
   'overview.launch.start': '启动',
   'overview.launch.pick': '将这条规划设为主推',
   'overview.launch.route': '开一个改图会话',

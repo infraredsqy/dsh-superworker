@@ -614,9 +614,12 @@ export const en: Readonly<Record<WordKey, string>> = {
   'overview.finish.body.bare': 'Seen through cleanly — well done.',
   'overview.finish.ack': 'Got it',
   'overview.finish.view': 'See the result',
-  /* The standing drawer on the 当前页's right edge: every line waiting to be launched but not
-   * fronted by the stage, each with its explicit start press, and the graph door at the foot. */
+  /* The folded drawer on the 当前页's right edge: every line waiting to be launched but not
+   * fronted by the stage, each with its explicit start press, and the graph door at the foot —
+   * behind a handle whose one label names both directions, `aria-expanded` carrying which way the
+   * fold stands. */
   'overview.launch.drawer': 'Plans waiting to start',
+  'overview.launch.handle': 'Expand or collapse the launch drawer',
   'overview.launch.start': 'Start',
   'overview.launch.pick': 'Make this plan the featured one',
   'overview.launch.route': 'Open a graph session',

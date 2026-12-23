@@ -246,7 +246,7 @@ test('the foot\'s hands go up through the shell: archive lands on the record, de
   })
 })
 
-test('the shared corner stands on the two record-one views, and the 当前页 fronts its own drawer', { skip: bundleSkip }, async () => {
+test('the shared corner stands on the two record-one views, and the 当前页 keeps its drawer behind a handle', { skip: bundleSkip }, async () => {
   await notesPane({}, async (mounted) => {
     for (const [id, name] of [['pane-notes', word('view.notes')], ['pane-spark', word('view.spark')]]) {
       await mounted.openView(id)
@@ -255,12 +255,17 @@ test('the shared corner stands on the two record-one views, and the 当前页 fr
       assert.equal(mounted.container.querySelector(`#${id} .superworker-add`), null, `${name}: no entry row at the top of the view`)
     }
 
-    /* The 当前页 replaced its corner with the standing drawer: the start presses are explicit, and
-     * the one skill door it keeps is the graph's — the line's own road is the stage's subject. */
+    /* The 当前页 replaced its corner with the folded drawer: the handle keeps the door on the
+     * pane's edge, the start presses are explicit once the fold opens, and the one skill door it
+     * keeps is the graph's — the line's own road is the stage's subject. */
     await mounted.openView('pane-overview')
     assert.equal(mounted.container.querySelector('#pane-overview .superworker-ofab'), null, 'the overview carries no corner disc')
+    const handle = mounted.container.querySelector('#pane-overview .superworker-odrawer-handle')
+    assert.notEqual(handle, null, 'the overview carries the drawer\u2019s handle on its edge')
+    assert.equal(mounted.container.querySelector('#pane-overview .superworker-odrawer'), null, 'the panel waits folded behind it')
+    await press(mounted, handle)
     const drawer = mounted.container.querySelector('#pane-overview .superworker-odrawer')
-    assert.notEqual(drawer, null, 'the overview carries the standing drawer')
+    assert.notEqual(drawer, null, 'the handle\u2019s ask opened the panel')
     assert.equal(drawer.textContent.includes('/sw-route'), true, 'the drawer wears the graph invocation')
     assert.equal(drawer.textContent.includes('/sw-conduct'), false, 'the drawer carries no line door')
   })

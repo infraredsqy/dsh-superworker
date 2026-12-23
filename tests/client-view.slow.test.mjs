@@ -874,6 +874,7 @@ test('the uninitialized workspace fronts the welcome stage: one initialization m
     assert.equal(none.textContent.includes(word('overview.idle.welcome.title')), true, 'the welcome title is on the stage')
     assert.equal(none.querySelector('.superworker-ofab'), null, 'no corner launcher on the welcome stage')
     assert.equal(none.querySelector('.superworker-odrawer'), null, 'no drawer on the welcome stage')
+    assert.equal(none.querySelector('.superworker-odrawer-handle'), null, 'no drawer handle on the welcome stage either')
 
     const startBtn = none.querySelector('.superworker-oidle-cta')
     assert.equal(startBtn?.textContent.includes(word('overview.idle.welcome.cta')), true, 'the one move is the initialization')

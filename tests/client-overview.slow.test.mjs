@@ -4,8 +4,9 @@
  * for DSH's `sessions` service, and the navigation gateway is the one the seat passes down. What the
  * cases hold down: a press on the main window opens its own conversation, a press on a child opens
  * that child's, and a tap a touch can make is one press with nothing taking the gesture; the rail
- * switches the drawn step and never draws two; the standing drawer's graph door opens its session
- * once, lands the reader in the session it just opened, and stands down while the call is out —
+ * switches the drawn step and never draws two; the drawer's graph door — asked open through its
+ * handle first — opens its session once, lands the reader in the session it just opened, and
+ * stands down while the call is out —
  * while a refused door leaves the reader where they are; and a window whose conversation this machine cannot
  * open stays the drawing it was, as does every window on a host with no gateway at all.
  *
@@ -728,17 +729,24 @@ const recordUnstarted = () => ({
   }),
 })
 
-/** The standing drawer's pieces, read where the reader sees them. */
-function launchDrawer(mounted) {
+/** The folded drawer's pieces, read where the reader sees them: the handle is asked first, and the
+ * pieces are the panel it opened. */
+async function launchDrawer(mounted) {
+  const handle = mounted.container.querySelector('#pane-overview .superworker-odrawer-handle')
+  if (handle === null) return null
+  await mounted.act(async () => {
+    handle.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
+  })
   const drawer = mounted.container.querySelector('#pane-overview .superworker-odrawer')
   if (drawer === null) return null
   return {
+    handle,
     drawer,
     route: drawer.querySelector('.superworker-odrawer-route'),
   }
 }
 
-test('the standing drawer: the graph door opens its own session, and the door stands down while the call is out', { skip: bundleSkip }, async () => {
+test('the drawer\u2019s graph door opens its own session, and the door stands down while the call is out', { skip: bundleSkip }, async () => {
   const gate = defer()
   await withMountedPanel({
     record: recordUnstarted(),
@@ -746,8 +754,8 @@ test('the standing drawer: the graph door opens its own session, and the door st
     useSessions: (select) => select(snapshotOf([])),
     onConsult: ({ door }) => (door === 'route' ? gate.promise : { ok: true, session: 'consult-check-session' }),
   }, async (mounted) => {
-    const drawer = launchDrawer(mounted)
-    assert.notEqual(drawer, null, 'the standing drawer is missing')
+    const drawer = await launchDrawer(mounted)
+    assert.notEqual(drawer, null, 'the drawer\u2019s handle is missing, or its ask opened no panel')
     assert.equal(drawer.route.disabled, false, 'the graph door did not stay pressable')
     assert.equal(drawer.drawer.querySelector('.superworker-ofab-door'), null, 'no folded doors on the drawer')
 
@@ -781,7 +789,7 @@ test('the graph door lands the panel in the session it opened', { skip: bundleSk
     onConsult: ({ door }) => ({ ok: true, session: `${door}-session` }),
     openSession: (id) => { went.push(id) },
   }, async (mounted) => {
-    const drawer = launchDrawer(mounted)
+    const drawer = await launchDrawer(mounted)
     /* Pressing a door is asking to be in that conversation: opening it and going there are one move,
      * and the session the panel lands in is the one that door just opened — not merely some session. */
     await mounted.act(async () => {
@@ -801,7 +809,7 @@ test('a refused graph door navigates nowhere: there is no session to be carried 
     onConsult: () => ({ ok: false, code: 'no-session-service', detail: 'agents' }),
     openSession: (id) => { went.push(id) },
   }, async (mounted) => {
-    const drawer = launchDrawer(mounted)
+    const drawer = await launchDrawer(mounted)
     await mounted.act(async () => {
       drawer.route.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
       await flush()

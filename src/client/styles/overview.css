@@ -1301,6 +1301,14 @@
  * frame around it: the stage itself is the page here. The mark follows the panel's map-style
  * preference like every other surface: the flow skin draws the stacked tile with its circuit
  * wings, plain draws a bare line glyph, and neither look states a box the drawing did not measure. */
+.superworker-page.is-cockpit {
+  /* The stage's ground is the page's own, not a card inside the padding: while a cockpit state or
+   * the celebration owns the page (`panel.tsx` wears `is-cockpit`), the surface runs out to the
+   * padding box's edges and the app's base shows nowhere — the map page's `is-map` is the same
+   * idea with the padding instead. The layer tone is the windows' own plate, so the cockpit and
+   * the line it fronts read as one panel of the page. */
+  background: var(--dsw-alias-bg-layer-1);
+}
 .superworker-page .superworker-oidle {
   flex: 1 1 auto;
   min-height: 0;
@@ -1473,14 +1481,65 @@
   color: var(--superworker-state-done);
 }
 
-/* ---- The standing drawer ----------------------------------------------------
- * The 当前页's own edge control: every ready line the stage is not fronting, each with its
-   explicit start press, and the graph door at the foot. Resident, on the right edge, centred —
-   the soft elevation material, like every floating control here — and the list scrolls inside
-   itself under a height cap, so a plan with many lines neither truncates them nor moves the page. */
+/* ---- The folded launch drawer ------------------------------------------------
+ * The 当前页's own edge control: a slim handle keeps the door on the right edge, vertically
+   centred, and the panel it opens hangs beside it — every ready line the stage is not fronting,
+   each with its explicit start press, and the graph door at the foot. Both wear the soft
+   elevation material, like every floating control here. The panel stands under the same height
+   cap with the list scrolling inside itself, so a plan with many lines neither truncates them nor
+   moves the page; its entrance is the one short slide out of the edge the v10 prototype drew
+   (0.16s), and reduced motion takes the slide and keeps the panel. */
+.superworker-page .superworker-odrawer-handle {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 5px;
+  background: var(--dsw-alias-bg-layer-2);
+  border: 0;
+  border-radius: var(--dsw-radius-md) 0 0 var(--dsw-radius-md);
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xs-13);
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: var(--dsw-elevation-soft);
+}
+.superworker-page .superworker-odrawer-handle:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+/* The waiting bead, not a number: one dot in the business ink says "there is something here"
+   without counting it, and the arrow says which way the panel will come out. */
+.superworker-page .superworker-odrawer-handle-arrow {
+  line-height: 1;
+}
+.superworker-page .superworker-odrawer-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--superworker-state-business);
+}
+/* The entrance: out of the edge, not down from it — the panel arrives from where the handle
+   stands, on the slide and easing the v10 prototype drew. */
+@keyframes superworker-odrawer-in {
+  from {
+    opacity: 0;
+    transform: translate(8px, -50%);
+  }
+  to {
+    opacity: 1;
+    transform: translate(0, -50%);
+  }
+}
 .superworker-page .superworker-odrawer {
   position: absolute;
-  right: var(--superworker-corner);
+  right: calc(var(--superworker-corner) + 20px);
   top: 50%;
   transform: translateY(-50%);
   z-index: 6;
@@ -1488,11 +1547,18 @@
   flex-direction: column;
   gap: 4px;
   width: 232px;
+  max-width: calc(100% - 44px);
   max-height: 80%;
   padding: 6px;
   background: var(--dsw-alias-bg-layer-2);
   border-radius: var(--dsw-radius-md);
   box-shadow: var(--dsw-elevation-soft);
+  animation: superworker-odrawer-in 0.16s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .superworker-page .superworker-odrawer {
+    animation: none;
+  }
 }
 .superworker-page .superworker-odrawer-list {
   flex: 0 1 auto;
@@ -1584,10 +1650,12 @@
 
 /* ---- The completion celebration ---------------------------------------------
  * The "just finished and unseen" overlay: a full-width band in the flow skin — emblem, circuit
-   wings, the one finite burst — or a small dialog in plain. It lays over the pane like every
-   masked surface here, on the theme's own mask ink, the ground behind it softly blurred; its
-   entrance is the stage's own appearance (a scale about the band's centre), and its burst is
-   planned once with a deadline, so a celebration can never hang a loop over the page. */
+   wings, the one finite burst — or a small dialog in plain. It lays over the whole page — the
+   panel mounts it at the page's root (`panel.tsx`), so the mask and the band reach the padding
+   box's edges instead of stopping at the pane's — on the theme's own mask ink, the ground behind
+   it softly blurred; its entrance is the stage's own appearance (a scale about the band's centre),
+   and its burst is planned once with a deadline, so a celebration can never hang a loop over the
+   page. */
 .superworker-page .superworker-ofinish {
   --superworker-ofin-mint: var(--superworker-state-done);
   position: absolute;

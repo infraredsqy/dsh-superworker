@@ -360,8 +360,10 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
       setRetrying((held) => (held === target.node ? null : held))
     })
   }, [retry, retrying, onWrite, port, sessionId, workspaceRoot])
-  /* The ready stage's switch companion, counted in beats: the drawer's first title takes the
-   * reader's next stop when the press asks for it. */
+  /* The ready stage's switch companion, counted in beats: a beat toggles the drawer's fold, and
+   * the beat that opens it hands the drawer's first title the reader's next stop. The drawer's own
+   * listeners leave this press alone (`data-odrawer-companion`), so its beat is the only hand on
+   * the fold a click of it makes. */
   const [switchBeat, setSwitchBeat] = React.useState(0)
 
   /* The standing corner's two doors, each a bare skill invocation for a first word: the graph's and
@@ -697,9 +699,17 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * its edges, the header and the band keeping their own inset (`map.css`). The other views and the
    * board's other two drawings keep the padded footprint. */
   const mapPage = nothing === null && legacy === null && effectiveTab === 'nodes' && nodeMode === 'map' && !noNodes
+  /* The 当前页 cockpit's ground, the map page's `is-map` in the other direction: while one of the
+   * three cockpit stages owns the page — the welcome (which stands in every tab: with no record the
+   * whole content area is the welcome), the ready stage or the turned-over stage on the 当前页's own
+   * tab — or while the celebration stands over it, the page carries its own surface out to the
+   * padding box's edges (`overview.css`), so the view's ground is the page's, not a card floating
+   * inside it with the app's base showing round the padding ring. The other views keep the padded
+   * footprint and whatever ground sits behind the page. */
+  const cockpitSurface = noRecord || (effectiveTab === 'overview' && (cockpitKind !== null || celebration !== null))
 
   return (
-    <div className={`superworker-page${mapPage ? ' is-map' : ''}`} ref={pageBox}>
+    <div className={`superworker-page${mapPage ? ' is-map' : ''}${cockpitSurface ? ' is-cockpit' : ''}`} ref={pageBox}>
       <header className="superworker-head">
         <div className="superworker-head-left">
           <div className="superworker-head-top">
@@ -768,8 +778,8 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
               stands at a person's gate, the session's windows (`overview === null` guards the very
               first beat); while the record idles, the cockpit's frameless stage — the ready state,
               the turned-over one, or, for the corners neither claims, the older empty sentence.
-              The standing drawer hangs on the pane's right edge beside all of them, and stands down
-              only while the celebration owns the stage. */}
+              The launch drawer's handle hangs on the pane's right edge beside all of them, and the
+              whole control stands down only while the celebration owns the stage. */}
           <PaneFrame id="overview" active={effectiveTab === 'overview'} noNodes={false} fill className="superworker-ohost superworker-corner-host">
             {cockpitKind !== null ? (
               cockpitKind === 'ready' ? (
@@ -788,6 +798,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
                     <button
                       type="button"
                       className="superworker-btn superworker-oidle-switch"
+                      data-odrawer-companion=""
                       onClick={() => setSwitchBeat((beat) => beat + 1)}
                     >
                       {t('overview.idle.switch')}
@@ -831,17 +842,6 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
               onRoute={consultRoute}
               switchBeat={switchBeat}
             />
-            {celebration === null || lastDone === null ? null : (
-              <OverviewFinish
-                plain={stored.mapStyle === 'plain'}
-                title={finishWords(t, lastDone, finishedNodes).title}
-                detail={finishWords(t, lastDone, finishedNodes).detail}
-                ackLabel={t('overview.finish.ack')}
-                viewLabel={t('overview.finish.view')}
-                onAcknowledge={() => acknowledgeFinish(false)}
-                onView={() => acknowledgeFinish(true)}
-              />
-            )}
           </PaneFrame>
 
           <BoardPane
@@ -945,6 +945,22 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             <p>{nothing}</p>
           </div>
         )
+      )}
+
+      {/* The celebration is the page's own takeover, not a card inside the pane: it lays over the
+          whole footprint — the mask and the band reach the page's edges (`overview.css`), where the
+          pane used to stop them at the padding ring. The reach stays what it was: the pane this
+          stood in was hidden with its tab, so the gate keeps it to the 当前页's own tab. */}
+      {celebration === null || lastDone === null || effectiveTab !== 'overview' ? null : (
+        <OverviewFinish
+          plain={stored.mapStyle === 'plain'}
+          title={finishWords(t, lastDone, finishedNodes).title}
+          detail={finishWords(t, lastDone, finishedNodes).detail}
+          ackLabel={t('overview.finish.ack')}
+          viewLabel={t('overview.finish.view')}
+          onAcknowledge={() => acknowledgeFinish(false)}
+          onView={() => acknowledgeFinish(true)}
+        />
       )}
 
       {note === null ? null : (

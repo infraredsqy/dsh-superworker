@@ -1,12 +1,13 @@
-/* The 当前页's cockpit over the built panel: the ready stage and its drawer, the turned-over stage
- * with its celebration, and the welcome stage of a workspace with no record.
+/* The 当前页's cockpit over the built panel: the ready stage and its folded drawer, the
+ * turned-over stage with its celebration, and the welcome stage of a workspace with no record.
  *
  * What the cases hold down is the wiring, not the wording: the ready stage's press advances the
- * line it fronts; the drawer lists the other waiting lines each with its own start press, and a
- * title pick moves a line up; the celebration owns the stage while it stands — the drawer with it —
- * and both of its moves file the completion, one of them opening the result; a line being worked
- * fronts the windows instead of any cockpit; and the uninitialized workspace fronts the welcome
- * with its one initialization move.
+ * line it fronts; the drawer's handle keeps the door on the pane's edge, the panel lists the other
+ * waiting lines each with its own start press once the fold opens, and a title pick moves a line
+ * up; the celebration owns the stage while it stands — the drawer's handle with it — and both of
+ * its moves file the completion, one of them opening the result; a line being worked fronts the
+ * windows instead of any cockpit; and the uninitialized workspace fronts the welcome with its one
+ * initialization move.
  *
  * Needs `lib/client.js`; `npm test` builds it first.
  *
@@ -111,8 +112,17 @@ test('the ready stage fronts its line, its press advances that line, and the dra
     assert.equal(stage.textContent.includes(word('overview.idle.plan.total', { count: 2 })), true, 'the whole is said')
     assert.equal(stage.textContent.includes(word('overview.idle.plan.gates', { count: 1 })), true, 'the checkpoint is said')
 
+    /* The drawer is folded, not resident: the handle keeps the door on the edge, the panel comes
+     * on the handle's ask. */
+    const handle = () => container.querySelector('.superworker-odrawer-handle')
+    assert.notEqual(handle(), null, 'the drawer\u2019s handle stands on the pane\u2019s edge')
+    assert.equal(handle().getAttribute('aria-expanded'), 'false', 'the drawer starts folded')
+    assert.equal(container.querySelector('.superworker-odrawer'), null, 'no panel before the ask')
+
+    await press(mounted, handle())
+    assert.equal(handle().getAttribute('aria-expanded'), 'true', 'the handle\u2019s word says the drawer is open')
     const drawer = container.querySelector('.superworker-odrawer')
-    assert.notEqual(drawer, null, 'the standing drawer is missing')
+    assert.notEqual(drawer, null, 'the ask opened the panel')
     assert.equal(drawer.textContent.includes('文案小改'), true, 'the other waiting line is the drawer\u2019s row')
     assert.equal(drawer.querySelectorAll('.superworker-odrawer-go').length, 1, 'one explicit start press per listed line')
 
@@ -120,8 +130,12 @@ test('the ready stage fronts its line, its press advances that line, and the dra
     assert.deepEqual(mounted.advanced, [{ cycle: 'c0', sessionId: 'render-check-session', workspaceRoot: '' }],
       'the stage\u2019s press advanced the line it fronts')
 
-    await press(mounted, drawer.querySelector('.superworker-odrawer-go'))
+    /* The stage's press is a click on the pane: the fold closed with it, so the drawer asks again. */
+    assert.equal(container.querySelector('.superworker-odrawer'), null, 'a click on the pane outside the drawer folded it back')
+    await press(mounted, handle())
+    await press(mounted, container.querySelector('.superworker-odrawer .superworker-odrawer-go'))
     assert.deepEqual(mounted.advanced.map((one) => one.cycle), ['c0', 'c1'], 'the drawer\u2019s start press advanced its own line')
+    assert.equal(container.querySelector('.superworker-odrawer'), null, 'the launch folded the drawer away with its work done')
   })
 })
 
@@ -130,19 +144,49 @@ test('the switch hands the pick to the drawer, and a title pick moves a line up'
     const { container, window } = mounted
     const switchBtn = container.querySelector('.superworker-oidle-switch')
     assert.notEqual(switchBtn, null, 'a second waiting line means the switch companion stands')
+    assert.equal(container.querySelector('.superworker-odrawer'), null, 'the drawer waits folded behind its handle')
 
     await press(mounted, switchBtn)
+    const drawer = container.querySelector('.superworker-odrawer')
+    assert.notEqual(drawer, null, 'the switch\u2019s beat opened the drawer\u2019s fold')
     const pick = container.querySelector('.superworker-odrawer-name.is-pick')
     assert.notEqual(pick, null, 'a fronted stage makes the drawer\u2019s titles picks')
-    assert.equal(container.querySelector('.superworker-odrawer').contains(window.document.activeElement), true,
+    assert.equal(drawer.contains(window.document.activeElement), true,
       'the switch moved the reader\u2019s next stop onto the drawer\u2019s first title')
 
     await press(mounted, pick)
     const stage = container.querySelector('.superworker-oidle.is-ready')
     assert.equal(stage.textContent.includes(word('overview.idle.ready.title', { title: '文案小改' })), true,
       'the picked line is the one fronted now')
+    assert.equal(container.querySelector('.superworker-odrawer'), null, 'the pick closed the fold with its work done')
+    await press(mounted, container.querySelector('.superworker-odrawer-handle'))
     assert.equal(container.querySelector('.superworker-odrawer').textContent.includes('UI 主题重构'), true,
       'the line that stepped down is the drawer\u2019s row now')
+  })
+})
+
+test('the drawer folds on Esc back to the handle, and a click on the pane folds it too', { skip: bundleSkip }, async () => {
+  await withMountedPanel({ record: recordReady() }, async (mounted) => {
+    const { container, window } = mounted
+    const handle = container.querySelector('.superworker-odrawer-handle')
+    assert.notEqual(handle, null, 'the handle stands resident on the pane\u2019s edge')
+    assert.equal(handle.getAttribute('aria-expanded'), 'false', 'the fold starts closed')
+
+    await press(mounted, handle)
+    assert.notEqual(container.querySelector('.superworker-odrawer'), null, 'the handle\u2019s ask opened the panel')
+
+    await mounted.act(async () => {
+      window.document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    await mounted.settle()
+    assert.equal(container.querySelector('.superworker-odrawer'), null, 'Esc folded the panel away')
+    assert.equal(handle.getAttribute('aria-expanded'), 'false', 'the handle\u2019s word went back with it')
+    assert.equal(handle, window.document.activeElement, 'Esc handed the reader back to the handle')
+
+    await press(mounted, handle)
+    assert.notEqual(container.querySelector('.superworker-odrawer'), null, 'open again for the pane\u2019s own click')
+    await press(mounted, container.querySelector('.superworker-oidle'))
+    assert.equal(container.querySelector('.superworker-odrawer'), null, 'a click on the pane outside the drawer folded it back')
   })
 })
 
@@ -162,7 +206,11 @@ test('a line being worked fronts the windows: no cockpit stage at all', { skip: 
     await flush()
     assert.equal(mounted.container.querySelector('.superworker-oidle'), null, 'no cockpit over a live line')
     assert.equal(mounted.container.querySelector('.superworker-ofinish'), null, 'no celebration over a live line either')
-    /* The drawer is resident even here: the other line is still waiting, and its start stays reachable. */
+    /* The drawer is reachable even here: the other line is still waiting, behind the fold's
+     * handle — the pane's own control does not care which stage fronts it. */
+    const handle = mounted.container.querySelector('.superworker-odrawer-handle')
+    assert.notEqual(handle, null, 'the fold\u2019s handle keeps the waiting line reachable over a live line')
+    await press(mounted, handle)
     assert.equal(mounted.container.querySelector('.superworker-odrawer')?.textContent.includes('文案小改') ?? false, true,
       'the waiting line stays in the drawer')
   })
@@ -186,12 +234,14 @@ test('the turned-over stage celebrates once: both moves file it, one opens the r
     assert.notEqual(finish, null, 'a just-finished line the page has not read yet is celebrated')
     assert.equal(finish.textContent.includes(word('overview.finish.title', { title: 'UI 主题重构' })), true, 'the finished line is the headline')
     assert.equal(container.querySelector('.superworker-odrawer'), null, 'the drawer stands down while the celebration owns the stage')
+    assert.equal(container.querySelector('.superworker-odrawer-handle'), null, 'the handle stands down with it — no door while the celebration owns the stage')
 
     /* 查看结果 files the completion and opens the line's result session. */
     await press(mounted, finish.querySelector('.superworker-ofin-view'))
     assert.deepEqual(went, ['m1'], 'the result is the completion\u2019s own session')
     assert.equal(container.querySelector('.superworker-ofinish'), null, 'the celebration stood down once read')
-    assert.notEqual(container.querySelector('.superworker-odrawer'), null, 'the drawer came back with the stage')
+    assert.notEqual(container.querySelector('.superworker-odrawer-handle'), null, 'the handle came back with the stage')
+    assert.equal(container.querySelector('.superworker-odrawer'), null, 'the drawer came back folded, ready for the next ask')
 
     /* The same completion relit never celebrates again: the memory is the ledger's. */
     await mounted.rerender()

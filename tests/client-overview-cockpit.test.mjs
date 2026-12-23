@@ -150,6 +150,8 @@ test('the digit runs of a sentence are the emphasis, and nothing else is', () =>
 /* ---- the wiring's shape ---- */
 
 test('the drawer carries the explicit start and the graph door, and no line door', () => {
+  assert.ok(drawerText.includes('superworker-odrawer-handle'), 'the fold\u2019s handle is the drawer\u2019s standing face')
+  assert.ok(drawerText.includes('aria-expanded'), 'the handle\u2019s word says which way the fold stands')
   assert.ok(drawerText.includes('superworker-odrawer-go'), 'the start press has no face of its own')
   assert.ok(drawerText.includes('ROUTE_SKILL'), 'the graph door wears its invocation')
   assert.ok(!drawerText.includes('CONDUCT_SKILL'), 'the drawer carries the line skill\u2019s door')
@@ -160,6 +162,8 @@ test('the drawer carries the explicit start and the graph door, and no line door
 
 test('the celebration owns the stage: the drawer stands down while it stands, and plain draws no burst', () => {
   assert.ok(panelText.includes('hidden={celebration !== null}'), 'the drawer does not stand down on the celebration')
+  assert.ok(panelText.includes("cockpitSurface ? ' is-cockpit' : ''"), 'the cockpit\u2019s ground is a page state, worn only while a cockpit or the celebration owns the page')
+  assert.ok(panelText.includes("effectiveTab !== 'overview' ? null : (\n        <OverviewFinish"), 'the celebration lays over the page from its root, and only on the \u5f53\u524d\u9875\u2019s own tab')
   assert.ok(finishText.includes("plain ? <PlainMark /> : <Emblem />"), 'the two looks draw different marks')
   assert.ok(finishText.includes("{!plain ? <canvas className=\"superworker-ofin-canvas\" aria-hidden=\"true\" /> : null}"),
     'the plain skin mounts no canvas at all')
