@@ -1050,6 +1050,17 @@
   user-select: text;
 }
 
+/* A narrow field stands the panel above the strip too: open, the panel spans the field at this
+ * width, and its longest reach would lie over the strip's own seat at the foot-left corner — the
+ * seat the readout plate at the foot already yields on this width, by the same measure. The form
+ * scrolls the difference in the body it already scrolls; the wide field keeps the full reach. The
+ * rule stands after the panel's own, so it wins the cascade where it matches. */
+@media (max-width: 570px) {
+  .superworker-page .superworker-inspector {
+    max-height: calc(100% - var(--superworker-corner) * 2 - 36px - 40px);
+  }
+}
+
 /* One hue per bucket, on the map's own palette: the same word the card's mark speaks. */
 .superworker-page .superworker-inspector[data-state='run'] {
   --superworker-inspector-signal: var(--superworker-map-state-run);

@@ -150,6 +150,41 @@ function livePort(inherited, nodeOverrides = {}) {
   }
 }
 
+/** A port over several workspaces' own chains: each root reads its own table and every write
+ * records the root it named, so a case can ask whether a word landed on the workspace it
+ * belonged to — the crosstalk question the panel's subject switches have to answer. */
+function twoWorkspacePort(tables) {
+  const held = new Map(Object.entries(tables))
+  const calls = { set: [], unset: [] }
+  return {
+    held,
+    calls,
+    async readNodeConfig(_sessionId, workspaceRoot, nodeId) {
+      const entries = held.get(workspaceRoot)
+      return { workspaceRoot, ok: true, text: '', refusal: null, entries: { ...entries }, routes: [] }
+    },
+    async setNodeConfig(_sessionId, workspaceRoot, nodeId, key, value) {
+      calls.set.push({ workspaceRoot, nodeId, key, value })
+      return { ok: true, text: '' }
+    },
+    async unsetNodeConfig(_sessionId, workspaceRoot, nodeId, key, host) {
+      calls.unset.push({ workspaceRoot, nodeId, key, host })
+      return { ok: true, text: '' }
+    },
+  }
+}
+
+/** Type into a box the way a real keypress lands: the native setter, then the input event — the
+ * same road the mounted-panel helper takes, so the words reach React's own state. */
+async function typeInto(field, words) {
+  field.focus()
+  await React.act(async () => {
+    const setValue = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set
+    setValue.call(field, words)
+    field.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+  })
+}
+
 /** Lets the loop's promise chain run out: the read lands, the re-render commits. */
 async function settle() {
   await React.act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
@@ -254,6 +289,55 @@ test('a reopened panel re-reads its node, and switching nodes reads the node it 
   } finally {
     if (firstMounted) await first.unmount()
     if (second !== null) await second.unmount()
+  }
+})
+
+test('a draft left uncommitted never rides to the workspace the panel switches to', async () => {
+  /* Two workspaces, one node id in both — the shape a workspace switch really takes: the panel's
+   * subject keys on the root too, so words typed on the first root cannot land on the second's
+   * row when the switch lands under them. */
+  const parallelOf = (value) => ({ value, layer: 'project', layers: ['node', 'cycle', 'project'] })
+  const port = twoWorkspacePort({
+    W: inheritedEntries({ parallel: parallelOf(2) }),
+    W2: inheritedEntries({ parallel: parallelOf(5) }),
+  })
+  const view = await mountInspector({ ...baseProps(port), node: nodeReading() })
+  try {
+    await settle()
+    const box = () => view.container.querySelector('.superworker-cfgrow[data-key="parallel"] input')
+    await typeInto(box(), '7')
+    await view.render({ workspaceRoot: 'W2' })
+    await settle()
+    const after = box()
+    assert.equal(after.value, '5', 'the switch puts the new workspace\u2019s own reading in the box')
+    assert.notEqual(after.value, '7', 'the draft typed on the first workspace did not follow it')
+    after.focus()
+    after.blur()
+    await settle()
+    assert.deepEqual(port.calls.set, [], 'the blur after the switch commits nothing of the old workspace\u2019s words')
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('words typed but not committed die with the node they were typed on', async () => {
+  const port = twoWorkspacePort({ W: inheritedEntries(), W2: inheritedEntries() })
+  const view = await mountInspector({ ...baseProps(port), node: nodeReading() })
+  try {
+    await settle()
+    const box = () => view.container.querySelector('.superworker-cfgrow[data-key="parallel"] input')
+    await typeInto(box(), '7')
+    await view.render({ node: nodeReading({ id: 'n2' }) })
+    await settle()
+    const after = box()
+    assert.notEqual(after, null, 'the switched-to node draws its own form')
+    assert.notEqual(after.value, '7', 'the draft does not follow the node the panel moved to')
+    after.focus()
+    after.blur()
+    await settle()
+    assert.deepEqual(port.calls.set, [], 'and its blur commits nothing anywhere')
+  } finally {
+    await view.unmount()
   }
 })
 

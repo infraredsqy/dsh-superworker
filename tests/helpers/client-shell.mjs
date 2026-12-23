@@ -358,6 +358,12 @@ async function bootMountedPanel(page, { record, workspaceRoot = 'C:\\workspace-f
         starter_preset: { value: 'general', layer: 'default' },
       },
     })),
+    /* The node doors answer from the same real gateway the record reads do: the inspector's reads
+     * and writes over the mounted panel walk the engine at the root in play, the way the live host
+     * serves them, so a case can follow a value onto the workspace it really landed on. */
+    readNodeConfig: wrapped((sessionId, root, node) => gateway.readNodeConfig(sessionId, root, node)),
+    setNodeConfig: wrapped((sessionId, root, node, key, value) => gateway.setNodeConfig(sessionId, root, node, key, value)),
+    unsetNodeConfig: wrapped((sessionId, root, node, key, host) => gateway.unsetNodeConfig(sessionId, root, node, key, host)),
     /* The channel is a stream, not a call: the face hands out the same shape the mounted namespace
      * does — an async iterable whose `dispose` cancels it — so the panel under test subscribes to it
      * exactly the way it does on a real host. */

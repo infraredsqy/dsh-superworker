@@ -210,3 +210,55 @@ test('a wheel over the lens control belongs to the lens: the wheel stays the lis
     assert.equal(canvas.style.transform, cameraBefore, 'a wheel over the lens moved the camera anyway')
   })
 })
+
+test('a wheel or a press on the open panel belongs to the panel: the camera stands and the card stays in hand', { skip: bundleSkip }, async () => {
+  /* The panel is the field's own layer too: its body is the one thing on the page that scrolls
+   * while the drawing stands under it, so a wheel over the panel must pass unprevented (its list
+   * keeps its own scroll) and a press that starts on it must never read as a pan or a ground's
+   * let-go. The field's own wheel runs first, so the gate below is judged against a demonstrably
+   * moving camera. */
+  await openBoardPane({ record: record() }, async (mounted) => {
+    const { field, canvas } = surfaces(mounted)
+    const entry = mounted.container.querySelector('#pane-nodes .superworker-inspector-open')
+    assert.notEqual(entry, null, 'the fixed config entry is missing')
+    await mounted.act(async () => { entry.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
+    await mounted.settle()
+    const panel = mounted.container.querySelector('#pane-nodes aside.superworker-inspector')
+    assert.notEqual(panel, null, 'the panel is open')
+
+    const before = cameraOf(canvas)
+    await mounted.act(async () => {
+      field.dispatchEvent(new mounted.window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -120 }))
+    })
+    await mounted.settle()
+    assert.notEqual(cameraOf(canvas).s, before.s, 'the field\'s own wheel did not zoom: the panel gate below would be judging a dead road')
+
+    const camera = canvas.style.transform
+    const inHand = mounted.container.querySelector('#pane-nodes .superworker-mnode.is-focused')?.getAttribute('data-id') ?? null
+    let passed
+    await mounted.act(async () => {
+      passed = panel.dispatchEvent(new mounted.window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -120 }))
+    })
+    await mounted.settle()
+    assert.equal(passed, true, 'the panel wheel was prevented: its body would lose its own scroll')
+    assert.equal(canvas.style.transform, camera, 'a wheel over the panel moved the camera')
+
+    /* A press that comes down on the panel and wanders off it is the panel's gesture: no pan, no
+     * deselect, and the panel still stands after it. */
+    const at = { bubbles: true, cancelable: true, clientX: 24, clientY: 24 }
+    await mounted.act(async () => {
+      panel.dispatchEvent(new mounted.window.MouseEvent('pointerdown', { ...at, buttons: 1 }))
+      panel.dispatchEvent(new mounted.window.MouseEvent('pointermove', { ...at, clientX: 240, clientY: 240, buttons: 1 }))
+      panel.dispatchEvent(new mounted.window.MouseEvent('pointerup', { ...at, clientX: 240, clientY: 240 }))
+      panel.dispatchEvent(new mounted.window.MouseEvent('click', { ...at, clientX: 240, clientY: 240, detail: 1 }))
+    })
+    await mounted.settle()
+    assert.equal(canvas.style.transform, camera, 'a press-drag through the panel panned the drawing')
+    assert.equal(
+      mounted.container.querySelector('#pane-nodes .superworker-mnode.is-focused')?.getAttribute('data-id') ?? null,
+      inHand,
+      'the press through the panel let the card go',
+    )
+    assert.notEqual(mounted.container.querySelector('#pane-nodes aside.superworker-inspector'), null, 'the press closed the panel')
+  })
+})

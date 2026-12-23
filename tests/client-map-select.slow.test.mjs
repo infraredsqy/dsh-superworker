@@ -491,3 +491,39 @@ test('the panel is the switch it says: re-pressing the card in hand answers noth
     assert.equal(selectedId(mounted.container), b, 'and the selection goes with it')
   })
 })
+
+test('the lens list and the panel layer their Escapes: the transient folds first, the panel its own turn', { skip: bundleSkip }, async () => {
+  await openBoardPane({
+    record: record(),
+    useSessions: sessionsOf(['s-one', 's-two', 's-three']),
+    openSession: (target) => { opened.push(target) },
+    mode: 'map',
+  }, async (mounted) => {
+    await press(mounted, fixedEntryOf(mounted.container))
+    assert.notEqual(panelOf(mounted.container), null, 'the panel is open')
+
+    /* The lens list stands beside the open panel — both are the field's own layers. */
+    const pill = mounted.container.querySelector('#pane-nodes #map-lens')
+    assert.notEqual(pill, null, 'the lens pill is on the field')
+    await press(mounted, pill)
+    assert.equal(pill.getAttribute('aria-expanded'), 'true', 'the lens list stands open beside the panel')
+
+    /* An Escape that comes from the drawing under both (a card holds no way out of its own): the
+     * list — the pick that stands open for a moment — folds first, and the panel keeps its seat. */
+    const card = cardOf(mounted.container, selectedId(mounted.container))
+    await mounted.act(async () => {
+      card.dispatchEvent(new mounted.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    await mounted.settle()
+    assert.equal(pill.getAttribute('aria-expanded'), 'false', 'the list folded first')
+    assert.notEqual(panelOf(mounted.container), null, 'the panel waited its turn')
+
+    /* The panel's own Escape closes the panel, and the list it outlived stays folded. */
+    await mounted.act(async () => {
+      panelOf(mounted.container).dispatchEvent(new mounted.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    await mounted.settle()
+    assert.equal(panelOf(mounted.container), null, 'then the panel folded on its own Escape')
+    assert.equal(pill.getAttribute('aria-expanded'), 'false', 'and the list stayed folded')
+  })
+})

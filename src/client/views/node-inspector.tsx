@@ -324,8 +324,12 @@ export function NodeInspector(props: NodeInspectorProps): React.ReactElement {
         <h1 className="superworker-inspector-title" title={nodeHover(node)}>{nodeName(node)}</h1>
       </div>
       <div ref={bodyRef} id={`${props.panelId}-body`} className="superworker-inspector-body" role="region" aria-label={t('config.node.inspector.title')}>
+        {/* The form is the subject's, not the panel's: the key remounts it when the panel switches
+         * to another node or another workspace, so words typed but not yet committed die with the
+         * subject they belonged to instead of landing on the next one's row (the same reset the
+         * filter hold below applies to its own state). */}
         {page === null || wiring === null ? null : (
-          <React.Fragment>
+          <React.Fragment key={focusKey}>
             {page.common.length > 0 ? (
               <section className="superworker-cfgsec" data-block="common">
                 <div className="superworker-inspector-fold">
