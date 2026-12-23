@@ -269,3 +269,28 @@ test('知道了 files the completion and clears the host\u2019s unread dot when 
     assert.equal(mounted.container.querySelector('.superworker-ofinish'), null, '知道了 stands the celebration down')
   })
 })
+
+test('returning from another tab does not replay switchBeat, and clicking the header folds the drawer', { skip: bundleSkip }, async () => {
+  await withMountedPanel({ record: recordReady() }, async (mounted) => {
+    const { container } = mounted
+    await press(mounted, container.querySelector('.superworker-oidle-switch'))
+    assert.notEqual(container.querySelector('.superworker-odrawer'), null, 'switch opened the drawer')
+
+    await press(mounted, container.querySelector('.superworker-head'))
+    assert.equal(container.querySelector('.superworker-odrawer'), null, 'clicking the header folded the drawer')
+
+    const tabOf = (name) => [...container.querySelectorAll('.superworker-tab')]
+      .find((el) => el.textContent.trim() === name)
+    const nodesTab = tabOf(word('view.nodes'))
+    const overviewTab = tabOf(word('view.overview'))
+    assert.notEqual(nodesTab, undefined, 'nodes tab is mounted')
+    assert.notEqual(overviewTab, undefined, 'overview tab is mounted')
+
+    await press(mounted, nodesTab)
+    assert.equal(container.querySelector('.superworker-odrawer-handle'), null, 'drawer unmounts off the overview tab')
+
+    await press(mounted, overviewTab)
+    assert.notEqual(container.querySelector('.superworker-odrawer-handle'), null, 'handle returns with the overview tab')
+    assert.equal(container.querySelector('.superworker-odrawer'), null, 'remounting does not replay the spent switchBeat')
+  })
+})

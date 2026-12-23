@@ -602,7 +602,7 @@ export const en: Readonly<Record<WordKey, string>> = {
   'overview.idle.done.body': 'Plan a new goal with Superworker whenever you like, or start something new.',
   'overview.idle.done.cta': 'Plan something new',
   'overview.lastdone.label': 'Last finished:',
-  'overview.lastdone.aria': 'Open the last finished line',
+  'overview.lastdone.aria': 'Open the last finished session',
   /* The completion celebration: the headline and the warm sentence under it, and its two moves —
    * 知道了 files the completion as read (and clears the host's unread dot when it can); 查看结果
    * files it and opens the finished line's result, falling back to the node page when this machine

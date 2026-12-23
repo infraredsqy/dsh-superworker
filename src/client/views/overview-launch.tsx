@@ -74,7 +74,7 @@ export function OverviewLaunch(props: {
   /* The ready stage's switch companion, counted in beats: a beat toggles the fold, and the beat
    * that opens it marks the hand — landed by the next effect, once the frame with the title in it
    * has stood up. */
-  const lastBeat = React.useRef(0)
+  const lastBeat = React.useRef(props.switchBeat ?? 0)
   const beatOpens = React.useRef(false)
   React.useEffect(() => {
     const beat = props.switchBeat ?? 0
@@ -89,16 +89,16 @@ export function OverviewLaunch(props: {
     listRef.current?.querySelector<HTMLElement>('.superworker-odrawer-name.is-pick')?.focus({ preventScroll: true })
   }, [open])
 
-  /* The fold's own edges: a click on the pane that is none of the drawer's — not the handle, not
-   * the panel, not the stage's own switch press (whose beat toggles the fold itself) — folds it
-   * back; Esc folds it and hands the reader back to the handle. Outside the pane nothing folds it:
-   * the shell's chrome around the pane is not this drawer's business. */
+  /* The fold's own edges: a click anywhere inside the panel chrome that is none of the drawer's —
+   * not the handle, not the panel, not the stage's own switch press (whose beat toggles the fold
+   * itself) — folds it back; Esc folds it and hands the reader back to the handle. Outside the
+   * panel nothing folds it: the host shell around it is not this drawer's business. */
   React.useEffect(() => {
     const onClick = (event: MouseEvent): void => {
       if (!openMirror.current) return
       const target = event.target as Element | null
       if (target === null || typeof target.closest !== 'function') return
-      if (!target.closest('.superworker-ohost')) return
+      if (!target.closest('.superworker-page')) return
       if (target.closest('[data-odrawer-companion]')) return
       if (handleRef.current?.contains(target) === true) return
       if (panelRef.current?.contains(target) === true) return

@@ -1373,7 +1373,7 @@
 .superworker-page .superworker-oidle-back {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 3px;
   max-width: 100%;
   padding: 4px 6px;
   background: none;
@@ -1381,6 +1381,12 @@
   font: var(--dsw-font-xs-13);
   color: var(--dsw-alias-label-tertiary);
   cursor: pointer;
+}
+.superworker-page .superworker-oidle-back svg:first-child {
+  margin-right: 3px;
+}
+.superworker-page .superworker-oidle-back svg:last-child {
+  margin-left: 3px;
 }
 .superworker-page .superworker-oidle-back-label {
   flex: none;
@@ -1541,7 +1547,7 @@
 }
 .superworker-page .superworker-odrawer {
   position: absolute;
-  right: calc(var(--superworker-corner) + 20px);
+  right: calc(var(--superworker-corner) + 14px);
   top: 50%;
   transform: translateY(-50%);
   z-index: 6;
@@ -1672,6 +1678,7 @@
 /* The ground behind the band softens — the theme's own backdrop material, the one blur this panel
    is allowed to spend. Plain skips it: its dialog already carries the page's own ground. */
 .superworker-page .superworker-ofinish:not(.is-plain) {
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 66%, var(--dsw-alias-bg-mask-1));
   backdrop-filter: var(--dsw-menu-backdrop-filter);
 }
 .superworker-page .superworker-ofin-band {
@@ -1814,14 +1821,18 @@
 .superworker-page .superworker-ofinish:not(.is-plain) .superworker-ofin-title {
   color: color-mix(in srgb, var(--superworker-ofin-mint) 42%, var(--dsw-alias-label-primary));
 }
-.superworker-page .superworker-ofin-view {
+.superworker-page .superworker-ofinish:not(.is-plain) .superworker-btn.is-primary.superworker-ofin-view {
   background: color-mix(in srgb, var(--superworker-ofin-mint) 70%, var(--dsw-alias-label-primary));
   border: 1px solid color-mix(in srgb, var(--superworker-ofin-mint) 45%, var(--dsw-alias-bg-layer-1));
   color: var(--dsw-alias-bg-layer-2);
 }
-.superworker-page .superworker-ofin-view:hover:not(:disabled) {
+.superworker-page .superworker-ofinish:not(.is-plain) .superworker-btn.is-primary.superworker-ofin-view:hover:not(:disabled) {
   background: color-mix(in srgb, var(--superworker-ofin-mint) 58%, var(--dsw-alias-label-primary));
   color: var(--dsw-alias-bg-layer-2);
+}
+.superworker-page .superworker-ofinish:not(.is-plain) .superworker-btn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--superworker-ofin-mint) 78%, var(--dsw-alias-label-primary));
+  outline-offset: 2px;
 }
 .superworker-page .superworker-ofin-desc {
   margin: 11px 0 0;

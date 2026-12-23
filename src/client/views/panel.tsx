@@ -706,7 +706,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * padding box's edges (`overview.css`), so the view's ground is the page's, not a card floating
    * inside it with the app's base showing round the padding ring. The other views keep the padded
    * footprint and whatever ground sits behind the page. */
-  const cockpitSurface = noRecord || (effectiveTab === 'overview' && (cockpitKind !== null || celebration !== null))
+  const cockpitSurface = (noRecord && !configAlone) || (effectiveTab === 'overview' && (cockpitKind !== null || celebration !== null))
 
   return (
     <div className={`superworker-page${mapPage ? ' is-map' : ''}${cockpitSurface ? ' is-cockpit' : ''}`} ref={pageBox}>
@@ -830,6 +830,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
                     mapStyle={stored.mapStyle}
                     onRetry={retry === null ? undefined : pressRetry}
                     retryLabel={t('overview.retry')}
+                    retryBusy={retrying !== null}
                   />
                 : <OverviewEmptyStage said={emptySaid} />}
           </PaneFrame>

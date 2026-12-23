@@ -644,7 +644,7 @@ export const zh = {
   /* The stage's empty state: what the record says when no window can be drawn. Three situations,
    * three sentences — a record with no node, one that names no session yet, and one whose sessions
    * are none of them drawable now — because they are different things to know. The stage says which
-   * one it is and nothing more: the move is the standing corner's doors, which need no sentence. */
+   * one it is and nothing more: the move is the folded drawer on the right edge, which needs no sentence. */
   'overview.empty.no-nodes': '这个工作区还没有节点。',
   'overview.empty.no-session': '这个工作区没有已执行的节点。',
   'overview.empty.no-window': '当前没有可识别的运行中会话。',

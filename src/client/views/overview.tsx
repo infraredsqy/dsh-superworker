@@ -154,6 +154,8 @@ export function OverviewPane(props: {
    * the text arrives from the caller; without it the button wears the shared glyph alone.
    */
   readonly retryLabel?: string | undefined
+  /** Whether the retry press is currently in flight: disables the button until it settles. */
+  readonly retryBusy?: boolean | undefined
 }): React.ReactElement {
   const { reading } = props
   /* The pane assembles the motion stations and their drawing: each fact owns its own hook and its
@@ -269,6 +271,7 @@ export function OverviewPane(props: {
           <button
             type="button"
             className="superworker-oretry"
+            disabled={props.retryBusy === true}
             style={{
               /* The window's own right end, on the ground the geometry keeps below it: the button
                  hangs under the box, absolutely placed, so nothing in the document flow moves —
