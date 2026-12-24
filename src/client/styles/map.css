@@ -1328,6 +1328,31 @@
   white-space: nowrap;
 }
 
+/* The field name is the help entry: the sentence stays off the flow (above) and the name itself is
+ * the press that shows it — the restore press's own text style, so the panel grows no second
+ * kind of control for it. Touch has no cursor to read; the underline is the entry's one mark. */
+.superworker-page .superworker-inspector-body .superworker-cfghelp {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: help;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+/* One sentence at a time: the open row's own sentence steps into the flow under its name — the
+ * visible words and the control's described-by target are one element, so a reader on either road
+ * reads the same sentence. */
+.superworker-page .superworker-inspector-body .superworker-cfgrowname .superworker-setcaption.is-open {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  white-space: normal;
+}
+
 /* The panel's one group shape: the fold, the shared section head's rhythm with its own chevron
  * drawing. Folding hides the rows in place — the head's rule keeps its seat, and nothing around
  * the block moves. */

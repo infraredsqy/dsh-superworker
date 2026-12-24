@@ -13,6 +13,10 @@
  * cards between them, no count of custom keys in any state, every group open on arrival, a custom
  * row marked by its own dot (with an accessible name, the label ink left to the wide pages), and
  * the rows speaking the node — never the line's "that pipeline" copy.
+ * The field help rides on top of the flat shape: every row's own name is the entry that shows its
+ * sentence — a real button for Tab and Enter, a touch's tap, one sentence open at a time, Escape
+ * taking the sentence down before the panel, a press outside the open row taking it too, and no
+ * open sentence surviving its row (the filter, the fold, the node switch, the panel itself).
  *
  * The view is a `.tsx`, so the file compiles it once with the repo's own bundler into the
  * workspace `.tmp/` and imports that — react stays external, and the jsdom page is in place
@@ -357,11 +361,12 @@ test('a delivered node gates every control it draws, and a switch press never re
     const gated = aside.querySelectorAll('.superworker-cfggate[disabled]')
     assert.ok(gated.length > 0, 'controls are gated, not removed')
     /* A delivered node only reads: the fold controls stay live (folding is reading — the module
-     * cards' chevrons and the common block's fold head alike), every write control is barred by
-     * its disabled fieldset. */
+     * cards' chevrons and the common block's fold head alike), the field-help entries stay live
+     * too (a sentence on demand is reading as well), and every write control is barred by its
+     * disabled fieldset. */
     for (const control of controls) {
       if (control.classList.contains('superworker-inspector-foldhead')) continue
-      if (control.classList.contains('superworker-inspector-foldhead')) continue
+      if (control.classList.contains('superworker-cfghelp')) continue
       assert.ok(
         control.closest('fieldset[disabled]') !== null || control.disabled === true,
         'no write control survives a delivered node',
@@ -833,6 +838,147 @@ test('the kit reading off stands its group closed, its knobs folded away, and it
     assert.equal(kitHeadAfter.getAttribute('aria-expanded'), 'true', 'and it stands open')
     assert.ok(rowKeys(aside).includes('test_tier'), 'the knobs are back')
     assert.ok(aside.querySelector('[data-key="issue_pool_weight_limit"]') !== null, 'the custom limit shows inside its pair')
+  } finally {
+    await view.unmount()
+  }
+})
+
+/* ---- The field help: the name is the entry, one sentence on demand ------------------------ */
+
+/** One row's help entry: the field name itself, as the press that shows its sentence. */
+const helpOf = (aside, key) => aside.querySelector(`.superworker-cfgrow[data-key="${key}"] .superworker-cfghelp`)
+
+/** A pointer press the way a finger or a mouse lands: down only, where the help close reads it. */
+const pressOn = async (view, element) => {
+  await React.act(async () => { element.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true, cancelable: true })) })
+}
+
+test("a field's own name is the help entry: the press shows its sentence, one row at a time, and the entry's press takes it down", async () => {
+  const customHost = { value: 'antigravity', layer: 'node', layers: ['node', 'cycle', 'project'] }
+  const port = fakePort(inheritedEntries({ host: customHost }))
+  const view = await mountInspector({ ...baseProps(port), node: nodeReading({ id: 'help1', running: true }) })
+  try {
+    await settle()
+    const aside = view.container.querySelector('aside.superworker-inspector')
+    const host = helpOf(aside, 'host')
+    const hostCaption = aside.querySelector('[data-key="host"] .superworker-setcaption')
+    assert.ok(host, 'the host row carries the entry on its name')
+    assert.equal(host.tagName, 'BUTTON', 'the entry is a real button: Tab reaches it, Enter or space opens it')
+    assert.equal(host.getAttribute('aria-expanded'), 'false', 'closed on arrival')
+    assert.equal(host.getAttribute('aria-describedby'), hostCaption.id, 'the screen-reader sentence is the one the press reveals')
+    assert.equal(host.textContent, t('config.line.row.host.name'), 'the entry reads the field name, not added copy')
+    assert.equal(host.title, '', 'nothing rides on a native hover tooltip alone')
+    await React.act(async () => { host.click() })
+    assert.equal(host.getAttribute('aria-expanded'), 'true', 'the press opens the sentence')
+    assert.ok(hostCaption.classList.contains('is-open'), 'the sentence steps into the flow')
+    assert.equal(hostCaption.textContent, t('config.node.row.host.caption'), 'the revealed sentence is the row\'s own node copy')
+    assert.ok(aside.querySelector('[data-key="host"] .superworker-cfgpip') !== null, 'the custom dot stays beside the entry')
+    assert.ok(aside.querySelector('[data-key="host"] .superworker-cfgreset') !== null, 'the way back to the parent stays on the row')
+    const docSync = helpOf(aside, 'doc_sync')
+    assert.ok(docSync, 'a toggle-kind field carries the same entry')
+    await React.act(async () => { docSync.click() })
+    assert.equal(helpOf(aside, 'host').getAttribute('aria-expanded'), 'false', 'the previous sentence went down')
+    assert.equal(helpOf(aside, 'doc_sync').getAttribute('aria-expanded'), 'true', 'the toggle field\'s sentence stands')
+    assert.equal(aside.querySelectorAll('[data-help-open]').length, 1, 'one sentence open at a time')
+    await React.act(async () => { helpOf(aside, 'doc_sync').click() })
+    assert.equal(aside.querySelectorAll('[data-help-open]').length, 0, 'the entry\'s own press takes its sentence down')
+    assert.deepEqual(port.calls.set, [], 'viewing sentences wrote nothing')
+    assert.deepEqual(port.calls.unset, [], 'viewing sentences restored nothing')
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('Escape takes the open sentence down first and keeps the panel', async () => {
+  let toggles = 0
+  const view = await mountInspector({ ...baseProps(fakePort(nodeEntries())), node: nodeReading({ id: 'help2' }), onToggle: () => { toggles += 1 } })
+  try {
+    await settle()
+    const aside = view.container.querySelector('aside.superworker-inspector')
+    await React.act(async () => { helpOf(aside, 'host').click() })
+    assert.equal(aside.querySelectorAll('[data-help-open]').length, 1, 'the sentence is open')
+    await React.act(async () => { aside.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    assert.equal(aside.querySelectorAll('[data-help-open]').length, 0, 'the sentence went down')
+    assert.equal(toggles, 0, 'the panel stays')
+    await React.act(async () => { aside.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    assert.equal(toggles, 1, 'the next press, finding nothing open, is the panel\'s own way out')
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('a press outside the open row takes the sentence down; a press inside its row leaves it', async () => {
+  const view = await mountInspector({ ...baseProps(fakePort(nodeEntries())), node: nodeReading({ id: 'help3', running: true }) })
+  try {
+    await settle()
+    const aside = view.container.querySelector('aside.superworker-inspector')
+    const body = aside.querySelector('.superworker-inspector-body')
+    await React.act(async () => { helpOf(aside, 'host').click() })
+    await pressOn(view, body)
+    assert.equal(aside.querySelectorAll('[data-help-open]').length, 0, 'a press on the panel outside the row closes the sentence')
+    await React.act(async () => { helpOf(aside, 'host').click() })
+    await pressOn(view, aside.querySelector('[data-key="host"] .superworker-setcaption'))
+    assert.equal(aside.querySelectorAll('[data-help-open]').length, 1, 'a press inside the open row — the sentence\'s own words — leaves it standing')
+    /* A press on another row's entry is the whole road: the down closes the sentence it left, the
+     * click on the same entry opens its own — one press, both halves, in order. */
+    await React.act(async () => {
+      const model = helpOf(aside, 'model')
+      model.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true, cancelable: true }))
+      model.click()
+    })
+    assert.equal(helpOf(aside, 'model').getAttribute('aria-expanded'), 'true', 'the press lands on the row it named')
+    assert.equal(helpOf(aside, 'host').getAttribute('aria-expanded'), 'false', 'and the old sentence went down with it')
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('a delivered node keeps the help a reading move', async () => {
+  const port = fakePort(nodeEntries())
+  const view = await mountInspector({ ...baseProps(port), node: nodeReading({ id: 'help4', state: 'completed' }) })
+  try {
+    await settle()
+    const aside = view.container.querySelector('aside.superworker-inspector')
+    const host = helpOf(aside, 'host')
+    assert.ok(host, 'the entry stands on a delivered node too')
+    await React.act(async () => { host.click() })
+    assert.equal(host.getAttribute('aria-expanded'), 'true', 'the sentence opens on the read-only panel')
+    assert.deepEqual(port.calls.set, [], 'the reading wrote nothing')
+    assert.deepEqual(port.calls.unset, [], 'and restored nothing')
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('the open sentence does not survive its row: the filter holds it out, the fold shuts it, the panel moves on', async () => {
+  const customHost = { value: 'antigravity', layer: 'node', layers: ['node', 'cycle', 'project'] }
+  const port = fakePort(inheritedEntries({ host: customHost }))
+  const props = { ...baseProps(port), node: nodeReading({ id: 'help5', running: true }) }
+  const view = await mountInspector(props)
+  try {
+    await settle()
+    const aside = view.container.querySelector('aside.superworker-inspector')
+    await React.act(async () => { helpOf(aside, 'parallel').click() })
+    assert.equal(aside.querySelectorAll('[data-help-open]').length, 1, 'the inherited runtime row\'s sentence is open')
+    await React.act(async () => { aside.querySelector('.superworker-inspector-focus').click() })
+    assert.ok(!rowKeys(aside).includes('parallel'), 'the filter holds the row out')
+    assert.equal(aside.querySelectorAll('[data-help-open]').length, 0, 'the held-out row took its sentence down')
+    await React.act(async () => { aside.querySelector('.superworker-inspector-focus').click() })
+    assert.equal(helpOf(aside, 'parallel').getAttribute('aria-expanded'), 'false', 'the row is back with its sentence closed')
+    await React.act(async () => { helpOf(aside, 'doc_sync').click() })
+    assert.equal(aside.querySelectorAll('[data-help-open]').length, 1, 'the kit knob\'s sentence is open')
+    await React.act(async () => { aside.querySelector('[data-block="kit"] .superworker-inspector-foldhead').click() })
+    assert.equal(aside.querySelectorAll('[data-help-open]').length, 0, 'the folded group took the sentence down')
+    await React.act(async () => { aside.querySelector('[data-block="kit"] .superworker-inspector-foldhead').click() })
+    assert.equal(helpOf(aside, 'doc_sync').getAttribute('aria-expanded'), 'false', 'the unfolded knob\'s sentence stays closed')
+    await React.act(async () => { helpOf(aside, 'host').click() })
+    assert.equal(aside.querySelectorAll('[data-help-open]').length, 1, 'the host row\'s sentence is open again')
+    await view.render({ node: nodeReading({ id: 'n2' }) })
+    await settle()
+    assert.equal(view.container.querySelectorAll('[data-help-open]').length, 0, 'another node starts with no sentence open')
+    await view.render({ workspaceRoot: 'W2' })
+    await settle()
+    assert.equal(view.container.querySelectorAll('[data-help-open]').length, 0, 'another workspace starts clear too')
   } finally {
     await view.unmount()
   }

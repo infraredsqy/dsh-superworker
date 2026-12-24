@@ -52,6 +52,22 @@ export function configLockKey(scope: ConfigScope, target: string | null, key: st
 }
 
 /**
+ * The node panel's per-field help: the one row whose sentence stands open, and the two moves on
+ * it. The provider rides the inspector alone — the settings pages draw their sentences standing
+ * in the flow, so those rows never learn this shape existed.
+ */
+export interface FieldHelp {
+  /** The one row whose sentence is open, or `null` while none is. */
+  readonly openKey: string | null
+  /** The row's own press: open this row's sentence, or take it down when it is the open one. */
+  readonly toggle: (key: string) => void
+  /** Take the named row's sentence down only while it is the open one — another row's unmount leaves it alone. */
+  readonly closeIf: (key: string) => void
+}
+
+export const FieldHelpContext: React.Context<FieldHelp | null> = React.createContext<FieldHelp | null>(null)
+
+/**
  * What every row of one page's run shares: the reading, its marker, and the write road.
  */
 export interface RowWiring {
@@ -695,6 +711,15 @@ function Row(props: {
   const { row, entry, scope, readOnly } = props
   const localHost = props.host
   const noteId = `${props.idPrefix}-${row.key}`
+  const help = React.useContext(FieldHelpContext)
+  const helpOpen = help !== null && help.openKey === row.key
+  /* The open sentence dies with its row: a row the filter holds out, a group the reader folds
+   * shut, or the subject the panel switches away from takes it down on the way out — nothing
+   * stays open behind the reader's back. */
+  React.useEffect(() => {
+    if (help === null) return undefined
+    return () => help.closeIf(row.key)
+  }, [help, row.key])
   const words = rowWords(t, row, localHost)
   const capabilityNote = rowCapabilityNote(row.key, localHost)
   const modelHost = row.kind === 'model' ? modelHostOf(props.entries, scope, localHost, row.key) : localHost
@@ -702,8 +727,8 @@ function Row(props: {
   const gate = row.gate
   const disabled = readOnly || gate !== undefined || props.dimmed === true
   /* The node panel's row says "custom" with the field's own dot (the settings pages' link ink is
-   * the wide pages' one signal), and its sentence steps out of the flow — the label's tooltip and
-   * the control's own description carry it, on demand. */
+   * the wide pages' one signal), and its sentence steps out of the flow entirely: the name itself
+   * is the press that shows it, and until then the control's own description carries it. */
   const nodeScope = scope === 'node'
   const nameClass = overridden && !nodeScope ? ' is-override' : ''
   const pending = readOnly ? false : props.pending
@@ -729,6 +754,7 @@ function Row(props: {
       className={`superworker-cfgrow${disabled ? ' is-gated' : ''}${pending ? ' is-pending' : ''}`}
       data-key={row.key}
       data-override={overridden ? '' : undefined}
+      data-help-open={helpOpen ? '' : undefined}
       /* A row whose control is a field of its own (a route, a host name, a counted mode) — the
        * map's narrow inspector stacks this row's name over a full-width control; the settings
        * page reads the attribute not at all and keeps its two-column row. */
@@ -737,16 +763,26 @@ function Row(props: {
     >
       <div className="superworker-cfgrowname">
         <span className="superworker-cfgrowlabel">
-          <span
-            className={`superworker-setlabel${nameClass}`}
-            title={nodeScope ? words.caption : row.name === null ? undefined : row.key}
-          >{words.name}</span>
+          {help === null ? (
+            <span
+              className={`superworker-setlabel${nameClass}`}
+              title={nodeScope ? words.caption : row.name === null ? undefined : row.key}
+            >{words.name}</span>
+          ) : (
+            <button
+              type="button"
+              className={`superworker-setlabel superworker-cfghelp${nameClass}`}
+              aria-expanded={helpOpen}
+              aria-describedby={noteId}
+              onClick={() => help.toggle(row.key)}
+            >{words.name}</button>
+          )}
           {nodeScope && overridden ? (
             <span className="superworker-cfgpip" role="img" aria-label={t('config.node.custom.mark')} title={t('config.node.custom.mark')} />
           ) : null}
           {gate === undefined ? null : <span className="superworker-cfgrownote">{t('config.dep.hint', { knob: gate.knob })}</span>}
         </span>
-        <span className="superworker-setcaption" id={noteId}>{words.caption}</span>
+        <span className={`superworker-setcaption${helpOpen ? ' is-open' : ''}`} id={noteId}>{words.caption}</span>
         {capabilityNote === undefined ? null : (
           <span className="superworker-cfgrowhint" data-capability-note={row.key}>
             <FaultGlyph stroke={1.3} size={12} />

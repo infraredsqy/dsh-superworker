@@ -21,10 +21,12 @@ import { configPageOf, LOCAL_HOST, rowStatedOn } from '../shared/config-rows.ts'
 import {
   configLockKey,
   configLockPrefix,
+  FieldHelpContext,
   FoldSection,
   ModuleSections,
   moduleBodyRowsOf,
   Rows,
+  type FieldHelp,
   type ModulesFocus,
   type RowWiring,
   type Write,
@@ -112,6 +114,20 @@ export function NodeInspector(props: NodeInspectorProps): React.ReactElement {
    * the panel opens onto the whole form, and the fold is a reader's move, not a default. */
   const [commonOpen, setCommonOpen] = React.useState(true)
 
+  /* The field help's one open sentence, keyed by the row it belongs to: a press on a field's name
+   * opens that field's sentence, and the panel holds one at a time. The reset below rides the
+   * subject switch, the row's own unmount clears its own, and nothing here writes. The object the
+   * rows hold stays one identity across opens, so a row's keep-alive effect never mistakes an
+   * open for its own unmount. */
+  const [helpKey, setHelpKey] = React.useState<string | null>(null)
+  const helpKeyRef = React.useRef(helpKey)
+  helpKeyRef.current = helpKey
+  const help = React.useMemo<FieldHelp>(() => ({
+    get openKey() { return helpKeyRef.current },
+    toggle: (key) => setHelpKey((held) => (held === key ? null : key)),
+    closeIf: (key) => setHelpKey((held) => (held === key ? null : held)),
+  }), [])
+
   /* The 「只看自定义」 hold: whether the filter stands, and which group the reader peeked open.
    * A close/open cycle of the same node keeps it; another node or workspace starts clear. */
   const focusKey = `${workspaceRoot}\0${node.id}`
@@ -126,6 +142,7 @@ export function NodeInspector(props: NodeInspectorProps): React.ReactElement {
    * form drew. Adjusting state during render is React's own escape for exactly this. */
   if (focusHold.key !== focusKey) {
     setFocusHold({ key: focusKey, focus: false, peeks: new Set<string>() })
+    setHelpKey(null)
   }
   const holdsRef = React.useRef(focusHold)
   React.useEffect(() => { holdsRef.current = focusHold }, [focusHold])
@@ -267,7 +284,21 @@ export function NodeInspector(props: NodeInspectorProps): React.ReactElement {
          * key belongs to the editor until the composition ends. */
         if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
         event.stopPropagation()
+        /* The field help is the shallower layer: Escape takes it down first and keeps the panel,
+         * and the press that finds nothing open is the panel's own way out. */
+        if (helpKey !== null) {
+          setHelpKey(null)
+          return
+        }
         onToggle()
+      }}
+      onPointerDownCapture={(event) => {
+        if (helpKey === null) return
+        /* A press outside the open sentence's own row takes the sentence down; the press itself
+         * then answers whatever it landed on — a fold, another control, another row's help. */
+        const target = event.target as Element | null
+        if (target !== null && target.closest('[data-help-open]') !== null) return
+        setHelpKey(null)
       }}
     >
       <div className="superworker-inspector-head">
@@ -320,7 +351,8 @@ export function NodeInspector(props: NodeInspectorProps): React.ReactElement {
          * subject they belonged to instead of landing on the next one's row (the same reset the
          * filter hold below applies to its own state). */}
         {page === null || wiring === null ? null : (
-          <React.Fragment key={focusKey}>
+          <FieldHelpContext.Provider value={help}>
+            <React.Fragment key={focusKey}>
             {page.common.length > 0 ? (
               <FoldSection
                 block="common"
@@ -344,7 +376,8 @@ export function NodeInspector(props: NodeInspectorProps): React.ReactElement {
               </FoldSection>
             ) : null}
             <ModuleSections page={page} wiring={wiring} focus={focus} idPrefix={props.panelId} />
-          </React.Fragment>
+            </React.Fragment>
+          </FieldHelpContext.Provider>
         )}
       </div>
     </aside>
