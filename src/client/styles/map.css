@@ -1185,6 +1185,50 @@
   overflow-wrap: anywhere;
 }
 
+/* A short field folds the head into one line: the title leads it, truncating instead of wrapping,
+ * and the caption, state, filter and close keep their seats behind it. Without this a landscape
+ * phone spends the panel on the head and the form's first control needs a scroll to reach — the
+ * panel's own reach is the field under the tools, and a cap cannot give the body back enough of
+ * it (a percentage one does not resolve against the panel's grown-to-fit height, a fixed one
+ * starves the first control either way). The whole name is not lost: the title rides the `title`
+ * hover, and the map's readout plate reads it whole while the panel is away. The rule stands
+ * after the head, top, caption and title rules it must lead, so it is the cascade's winner where
+ * it matches. */
+@media (max-height: 480px) {
+  .superworker-page .superworker-inspector-head {
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 16px 9px;
+  }
+
+  .superworker-page .superworker-inspector-title {
+    order: -1;
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    font-size: 15px;
+    line-height: 20px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* The caption yields before the row's hands do: on a very narrow field the label truncates so
+   * the filter and the close stay pressable whole. */
+  .superworker-page .superworker-inspector-top {
+    flex: none;
+    min-width: 0;
+  }
+
+  .superworker-page .superworker-inspector-caption {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
 .superworker-page .superworker-inspector-ro {
   flex: none;
   padding: 1px 7px;

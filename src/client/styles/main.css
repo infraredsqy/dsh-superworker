@@ -53,28 +53,32 @@
 }
 
 /* ---- Header: nameplate · workspace · the settings door · a row of tabs --
- * Two grid rows, structured after DSH's session header (`ConversationRoot`'s `header`): the top
- * row holds the footprint's two ends — nameplate and workspace at left (column one), the settings
- * door at right (column two); the whole second row is the tab row (`grid-column: 1/-1`).
+ * Two lines, structured after DSH's session header (`ConversationRoot`'s `header`): the first line
+ * holds the footprint's two ends — nameplate and workspace at left, the doors at right — and the
+ * tab row wraps below as a full-width line of its own. The line is flex, not a grid, on purpose:
+ * the tabs span both arms, and a spanning item's minimum is what dictates grid tracks — the left
+ * arm's own yield would never be asked. As flex, the left arm takes what the doors leave and the
+ * workspace pill truncates inside it, so the arms' press boxes stay apart however narrow the row.
  *
  * The header's 0.5px bottom edge is the tabs' rail: the `border-l3` tier, with the selected tab's
  * 2px bar pressed onto it (DSH does the same with its header line). With tabs present the header
  * adds no `padding-bottom` of its own; the 9px below is the tabs' own padding. */
 .superworker-page .superworker-head {
   flex: none;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
   column-gap: 32px;
   row-gap: 10px;
-  align-items: start;
   border-bottom: 0.5px solid var(--dsw-alias-border-l3);
 }
 
 .superworker-page .superworker-head-left {
+  flex: 1 1 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  min-width: 0;
 }
 
 /* The nameplate row starts at 26px and gives its height to what is inside: the workspace control
@@ -89,11 +93,10 @@
 /* The nameplate's own voice (brand face, weight, tracking, size, ink) is stated once in
    `tokens.css`, where the nameplate is the same object on every view; this header adds nothing. */
 
-/* The header's right end: the configuration door, alone. It stands in column two against the right
- * edge, on the nameplate row, so the row of words under it is the whole width of the page. */
+/* The header's right end: the configuration door, alone. It stands at the right edge, on the
+ * nameplate line, so the row of words under it is the whole width of the page. */
 .superworker-page .superworker-head-right {
-  grid-column: 2;
-  justify-self: end;
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -140,21 +143,6 @@
   gap: 10px;
 }
 
-/* The workspace control is the one elastic part of that row, and it gives way on its own reading
- * rather than on a number invented here: it takes whatever the nameplate and the doors leave. A
- * name too long for that room is cut inside the closed field, and the open list still prints every
- * workspace in full, so the reader never loses a name — only the tail of the field they are not
- * reading. */
-.superworker-page[data-shell-band] .superworker-head-top .superworker-space {
-  flex: 0 1 auto;
-  min-width: 0;
-}
-
-.superworker-page[data-shell-band] .superworker-head-top .superworker-space-trigger {
-  min-width: 0;
-  max-width: 100%;
-}
-
 /* ---- The workspace selector ------------------------------------------------
  * The nameplate row's second object: the workspace this panel reads, as a pill trigger and the
  * search list it opens. Collapsed it says the picked workspace's name — cut with an ellipsis only
@@ -163,6 +151,11 @@
  * filter, the prominent elevation), and its box is placed by the component's own measure against
  * the page, so the page's height is the room it has — the window's is nobody's business here. */
 .superworker-page .superworker-space {
+  /* The row's one elastic part: it takes whatever the nameplate and the doors leave, and a name
+   * too long for that room is cut inside the closed field — the open list still prints every
+   * workspace in full, so the reader never loses a name, only the tail of the field they are not
+   * reading. */
+  flex: 0 1 auto;
   min-width: 0;
   display: flex;
 }
@@ -570,14 +563,14 @@
   gap: 36px;
 }
 
-/* Where the row itself stands: the grid column it spans, the stacking one step above the panes'
+/* Where the row itself stands: a full-width line of its own, the stacking one step above the panes'
  * pinned heads (the settings page's sticky section head carries z-index 1 and stands later in the
  * tree, so an equal tier would let it slice the folded-views menu open across itself), and the
  * space a DSH heading row leaves under itself. None of these is shared with the strip. */
 .superworker-page .superworker-tabs {
   position: relative;
   z-index: 2;
-  grid-column: 1 / -1;
+  flex: 0 0 100%;
   margin-top: 10px;
 }
 

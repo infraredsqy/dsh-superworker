@@ -42,6 +42,14 @@ const workspaceSnapshot = {
     { workspaceId: 'w-beta', path: ROOT_B, title: 'beta-space', sessionIds: [] },
   ],
 }
+/* 名单外再加一个长名工作区：触发器要在窄行里截短它，而名单与 title 仍给出全名与全路径。 */
+const LONG_PATH = 'C:\\workspaces\\render-lead-map-inspector-workspace-for-long-name-checks'
+const longWorkspaceSnapshot = {
+  items: [
+    { workspaceId: 'w-long', path: LONG_PATH, title: 'render-lead-map-inspector-workspace-for-long-name-checks', sessionIds: [SESSION] },
+    { workspaceId: 'w-alpha', path: ROOT_A, title: 'alpha-space', sessionIds: [] },
+  ],
+}
 const workspaces = {
   getSnapshot: () => workspaceSnapshot,
   subscribe: () => () => undefined,
@@ -94,5 +102,38 @@ test('picking the ungrouped bucket stops the read with the bucket\u2019s own sen
     assert.equal(mounted.container.textContent.includes(sentence), true,
       'the ungrouped pick says why nothing is drawn')
     assert.equal(mounted.container.textContent.includes('甲线'), false, 'the previous workspace\u2019s record is not drawn either')
+  })
+})
+
+test('the workspace cluster and the header doors stay separate hit regions in the header', { skip: bundleSkip }, async () => {
+  await withMountedPanel({ record: recordOf('甲线')({ workspaceRoot: ROOT_A }), workspaces, sessionId: SESSION, workspaceRoot: ROOT_A }, async (mounted) => {
+    const { container } = mounted
+    const left = container.querySelector('.superworker-head-left')
+    const right = container.querySelector('.superworker-head-right')
+    const trigger = container.querySelector('.superworker-space-trigger')
+    assert.ok(left && right && trigger, 'the header carries the two arms and the trigger')
+    assert.equal(left.contains(trigger), true, 'the trigger belongs to the left arm')
+    const doors = [...right.querySelectorAll('button')]
+    assert.ok(doors.length > 0, 'the right arm holds the header tools')
+    for (const door of doors) {
+      assert.equal(door.closest('.superworker-space'), null, 'no door sits inside the workspace cluster')
+      assert.equal(door.contains(trigger), false, 'no door contains the trigger')
+    }
+  })
+})
+
+test('a long name truncates inside the closed trigger while the title and the list keep the whole workspace', { skip: bundleSkip }, async () => {
+  await withMountedPanel({ record: recordOf('甲线')({ workspaceRoot: LONG_PATH }), workspaces: { getSnapshot: () => longWorkspaceSnapshot, subscribe: () => () => undefined }, sessionId: SESSION, workspaceRoot: LONG_PATH }, async (mounted) => {
+    const { container } = mounted
+    const trigger = container.querySelector('.superworker-space-trigger')
+    assert.ok(trigger, 'the trigger stands in the header')
+    assert.equal(trigger.getAttribute('title'), LONG_PATH, 'the closed field carries the whole path on its title')
+    const name = container.querySelector('.superworker-space-name')
+    assert.equal(name?.textContent, 'render-lead-map-inspector-workspace-for-long-name-checks', 'the name element still holds the whole word; the cut is the sheet\u2019s to draw')
+    await press(mounted, trigger)
+    const rows = [...container.querySelectorAll('.superworker-space-row')]
+    const longRow = rows.find((row) => row.textContent.includes('render-lead-map-inspector-workspace-for-long-name-checks'))
+    assert.notEqual(longRow, undefined, 'the open list prints the long workspace')
+    assert.equal(longRow.querySelector('.superworker-space-path')?.textContent, LONG_PATH, 'the open list prints the whole path')
   })
 })
