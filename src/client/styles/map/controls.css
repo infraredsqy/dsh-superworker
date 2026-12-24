@@ -1,0 +1,301 @@
+/* ---- The lens control, at the field's own top-left corner -----------------
+ *
+ * The shared control's face is `tokens.css`'s; this page owns only where it stands — the field's
+ * own corner (scoped to the field, so a view that hosts the same control elsewhere keeps its own
+ * placement) — and the fact that it is a layer of the field's: a wheel, a press or a finger on it
+ * belongs to the list, not to the page under it (the map body's own wheel gate reads the same
+ * class). */
+.superworker-page .superworker-field .superworker-lens {
+  position: absolute;
+  top: var(--superworker-corner);
+  left: var(--superworker-corner);
+  z-index: 3;
+}
+
+/* ---- The two buttons at the top right ------------------------------------ */
+
+.superworker-page .superworker-tools {
+  position: absolute;
+  top: var(--superworker-corner);
+  right: var(--superworker-corner);
+  z-index: 2;
+  display: flex;
+  gap: 4px;
+}
+
+.superworker-page .superworker-tool {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--dsw-alias-label-secondary);
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 88%, transparent);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-xs);
+  cursor: pointer;
+}
+
+.superworker-page .superworker-tool:hover {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-3);
+  border-color: var(--dsw-alias-border-l4);
+}
+
+.superworker-page .superworker-tool[aria-pressed='true'] {
+  color: var(--dsw-alias-label-primary);
+  border-color: var(--dsw-alias-border-l4);
+}
+
+.superworker-page .superworker-tool svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---- The zoom control, at the field's own foot-left corner -----------------
+ *
+ * The camera's scale, said and held in one strip: two hands step it, the reading itself restores
+ * it, and the fit hand at the end goes to the overview or back to the focus — named, and drawn,
+ * for whichever of the two it leads to. The strip is the readout's own standing material (the
+ * theme's elevation carries the hairline), scoped to the field the way the lens above is, and it
+ * is the field's own layer: a press or a wheel on it belongs to the strip, not to the drawing
+ * under it. A hand resting on its own bound stands down (`disabled`) rather than inviting a press
+ * that answers nothing. */
+.superworker-page .superworker-field .superworker-mapzoom {
+  position: absolute;
+  bottom: var(--superworker-corner);
+  left: var(--superworker-corner);
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  padding: 3px;
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: var(--dsw-elevation-panel);
+  border-radius: var(--dsw-radius-sm);
+}
+
+.superworker-page .superworker-field .superworker-mapzoom button {
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 4px;
+  color: var(--dsw-alias-label-secondary);
+  background: none;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  cursor: pointer;
+}
+
+.superworker-page .superworker-field .superworker-mapzoom button:hover:not(:disabled) {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-3);
+}
+
+.superworker-page .superworker-field .superworker-mapzoom button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.superworker-page .superworker-field .superworker-mapzoom button.is-on,
+.superworker-page .superworker-field .superworker-mapzoom button.is-on:hover:not(:disabled) {
+  color: var(--superworker-state-business);
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+.superworker-page .superworker-field .superworker-mapzoom svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The reading: the percent hand prints the scale it restores, so the strip's own digits ride the
+ * numeric face — the same tabular figures every reading on the page wears. */
+.superworker-page .superworker-field .superworker-mapzoom .superworker-mapzoom-scale {
+  min-width: 44px;
+  padding: 0 5px;
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The joint between the camera's numbers and its two named places: the same hairline the shared
+ * stepped box draws between its own hands. */
+.superworker-page .superworker-field .superworker-mapzoom .superworker-mapzoom-sep {
+  height: 15px;
+  margin: 0 4px;
+  border-left: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+/* A coarse pointer takes a wider hand: the same answer the tools' own touch sizes give. */
+@media (pointer: coarse) {
+  .superworker-page .superworker-field .superworker-mapzoom button {
+    min-width: 34px;
+    height: 34px;
+  }
+
+  .superworker-page .superworker-field .superworker-mapzoom .superworker-mapzoom-scale {
+    min-width: 48px;
+  }
+}
+
+/* ---- The focused card's whole title ---------------------------------------
+ *
+ * A card's two lines shorten a long title, and a reader who wants all of it should not have to
+ * guess the rest: the focused card's whole title is read again, at reading size, on a plate at the
+ * field's own foot-right corner — page content, selectable and copyable, not a hover and not a
+ * dialog. It asks for no focus of its own, and it is the drawing's own layer: a wheel, a press or
+ * a finger landing on it belongs to the plate, so dragging or rolling on it never moves the map
+ * (the map body's own gesture gate reads the same class it wears).
+ *
+ * The plate is the theme's soft material standing over the drawing — the elevation carries its
+ * hairline — and it caps itself at the viewport's own measures, so a long title scrolls inside the
+ * plate and a narrow field still keeps the plate clear of the lens at the top-left and the tools at
+ * the top-right. The dot tier is the drawing with every word gone; no plate there, and none without
+ * a focused card either. */
+.superworker-page .superworker-readout {
+  position: absolute;
+  right: var(--superworker-corner);
+  bottom: var(--superworker-corner);
+  z-index: 4;
+  max-width: min(560px, 62%);
+  max-height: 40%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 9px 11px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: var(--dsw-elevation-panel);
+  color: var(--dsw-alias-label-primary);
+  cursor: text;
+  user-select: text;
+}
+
+/* The label is the plate's caption: the one word that says what the text under it is. */
+.superworker-page .superworker-readout-label {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 10px;
+  line-height: 14px;
+  letter-spacing: 0.08em;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* The title itself, at the foot's reading tier, wrapping anywhere a long unbroken string needs. */
+.superworker-page .superworker-readout-title {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+/* A narrow field stands the readout above the strip instead of beside it: the two corners share
+ * the field's foot, and the plate's own width cap is not the thing that yields. The rule stands
+ * after the plate's own, so the media query is the cascade's winner where it matches. */
+@media (max-width: 570px) {
+  .superworker-page .superworker-readout {
+    bottom: calc(var(--superworker-corner) + 40px);
+  }
+}
+
+/* ---- Light override badge on cards with real config.json overrides ------- */
+.superworker-page .superworker-mnode-override {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--superworker-state-run);
+  pointer-events: none;
+}
+
+/* ---- The card's quick config entry ----------------------------------------
+ *
+ * The 「节点配置」 way in that meets the pointer where it already is: a light adjust control below
+ * the state column, standing while a desk pointer (mouse or pen) rests on the card or the keyboard
+ * does, and answering with the selection and the panel in one press. It is the card's sibling —
+ * never a control nested inside the card's own press — and its own press is taken whole, so the
+ * field never reads it as a pan, a hold or a ground press. A touch never shows it: a finger lands
+ * to press, not to hover, and the touch reader's way in stays the fixed entry at the field's
+ * corner. Out of the reading scale it is gone with the words; a press being counted for its hold
+ * and a drag in flight put it down while they run. */
+.superworker-page .superworker-mquick {
+  position: absolute;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 30px;
+  /* The card's own bottom-left corner, from the centre both card and entry are anchored by:
+   * eleven pixels in from the frame's left edge and eight up from its foot. */
+  transform: translate(calc(-50% - 153px), calc(-50% + 29px));
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 0.1s var(--ds-ease-in-out),
+    visibility 0.1s step-end,
+    background-color 0.12s var(--ds-ease-in-out),
+    color 0.12s var(--ds-ease-in-out);
+}
+
+.superworker-page .superworker-mquick.is-shown,
+.superworker-page .superworker-mquick:focus-visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    opacity 0.1s var(--ds-ease-in-out),
+    visibility 0.1s step-start,
+    background-color 0.12s var(--ds-ease-in-out),
+    color 0.12s var(--ds-ease-in-out);
+}
+
+.superworker-page .superworker-mquick:hover {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.superworker-page .superworker-mquick svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+}
+
+/* The gesture the card is in answers over the entry: a hold being counted and a drag in flight put
+ * the quick entry down for their span. */
+.superworker-page .superworker-field.is-panning .superworker-mquick,
+.superworker-page .superworker-mnode.is-held + .superworker-mquick {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* The dot tier is the drawing with every word gone: no entry there either, and none in the tab
+ * order a hidden one would hold. */
+.superworker-page .superworker-field:not(.is-lod-full) .superworker-mquick {
+  display: none;
+}

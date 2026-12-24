@@ -700,7 +700,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
 
   /* The map's dotted ground is the page's own surface while the map drawing is the one in front: the
    * page root wears this state so the stylesheet can let the field take the page's whole footprint to
-   * its edges, the header and the band keeping their own inset (`map.css`). The other views and the
+   * its edges, the header and the band keeping their own inset (`map/drawing.css`). The other views and the
    * board's other two drawings keep the padded footprint. */
   const mapPage = nothing === null && legacy === null && effectiveTab === 'nodes' && nodeMode === 'map' && !noNodes
   /* The 当前页 cockpit's ground, the map page's `is-map` in the other direction: while one of the

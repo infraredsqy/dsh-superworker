@@ -572,7 +572,7 @@
  * border.
  *
  * Where the control stands is the view's own business (the map hangs it on its field corner,
- * `map.css`); the wrapper carries only the pill-and-list shape, and the list hangs `absolute` under
+ * `map/controls.css`); the wrapper carries only the pill-and-list shape, and the list hangs `absolute` under
  * the pill by default — a view that scrolls under the list pins it `fixed` from the component
  * instead, so the page's own scroller cannot clip or carry it away. */
 .superworker-page .superworker-lens {

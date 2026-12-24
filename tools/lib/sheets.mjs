@@ -23,7 +23,14 @@ export const SHEETS = [
   { sheet: 'overview/cockpit.css', root: '.superworker-page' },
   { sheet: 'overview/drawer.css', root: '.superworker-page' },
   { sheet: 'overview/celebration.css', root: '.superworker-page' },
-  { sheet: 'map.css', root: '.superworker-page' },
+  /* The map's sheets, split by artifact and sharing one cascade slot: the drawing itself (field,
+   * wires, cards, the hold ring, the LOD tiers, the delivered end state), then the field's own
+   * controls, the node inspector, and the flow skin — the order below is the order the parts stood
+   * in when they were one sheet. */
+  { sheet: 'map/drawing.css', root: '.superworker-page' },
+  { sheet: 'map/controls.css', root: '.superworker-page' },
+  { sheet: 'map/inspector.css', root: '.superworker-page' },
+  { sheet: 'map/flow.css', root: '.superworker-page' },
   { sheet: 'board.css', root: '.superworker-page' },
   { sheet: 'detail.css', root: '.superworker-page' },
   { sheet: 'notes.css', root: '.superworker-page' },

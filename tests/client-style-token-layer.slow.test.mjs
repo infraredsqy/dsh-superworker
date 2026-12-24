@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url'
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
 const TOKENS = ['src', 'client', 'styles', 'tokens.css']
-const MAP = ['src', 'client', 'styles', 'map.css']
+const MAP = ['src', 'client', 'styles', 'map', 'controls.css']
 
 /** A fresh root with the repo's theme sheet and client sources, nothing else. */
 function stage() {
@@ -98,7 +98,7 @@ body:not([data-ds-dark-theme]) .superworker-page { --superworker-map-probe-neg: 
 `)
     const { code, text } = runCheck(root)
     assert.equal(code, 1, 'every boundary break must fail the check')
-    assert.match(text, /literal colour: src\/client\/styles\/map\.css/, 'the literal in a feature sheet')
+    assert.match(text, /literal colour: src\/client\/styles\/map\/controls\.css/, 'the literal in a feature sheet')
     assert.match(text, /literal colour: src\/client\/styles\/tokens\.css/, 'the literal in a component rule inside the layer')
     assert.match(text, /radius off the shared scale.*14px/, 'the bare non-scale radius')
     assert.match(text, /radius off the shared scale.*--superworker-map-nope-radius/, 'the undeclared radius token')
