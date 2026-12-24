@@ -1310,6 +1310,26 @@ const MODEL_ANTIGRAVITY_CAPTIONS: Readonly<Partial<Record<WordKey, WordKey>>> = 
   'config.node.row.model.caption': 'config.node.row.model.caption.antigravity',
 }
 
+/** The empty word that carries the host's own name, per host: the panel's own default, never another harness's. */
+const MODEL_ANTIGRAVITY_EMPTY_WORDS: Readonly<Partial<Record<WordKey, WordKey>>> = {
+  'config.model.host-default': 'config.model.host-default.antigravity',
+}
+
+/**
+ * The word a scope's empty state reads for one host: the chain below this layer, as that scope
+ * spells it — and where the word carries a host's name, this panel's own. The host comes in as the
+ * plain word it is on the wire (a paired `*_host` value may name any harness); only the known
+ * harness gets a word of its own.
+ */
+export function emptyWordOf(scope: ConfigScope, host: string = LOCAL_HOST): WordKey {
+  const base: WordKey = scope === 'node'
+    ? 'config.node.model.inherit'
+    : scope === 'line'
+      ? 'config.model.inherit'
+      : 'config.model.host-default'
+  return host === 'antigravity' ? MODEL_ANTIGRAVITY_EMPTY_WORDS[base] ?? base : base
+}
+
 const ROW_ANTIGRAVITY_NOTICES: Readonly<Partial<Record<string, WordKey>>> = {
   review_auto: 'config.row.review_auto.host-notice.antigravity',
 }
@@ -1321,43 +1341,6 @@ export function rowCapabilityNote(key: string, host: PanelHost = LOCAL_HOST): Wo
 export function rowWords(t: Translate, row: ConfigRow, host: PanelHost = LOCAL_HOST): { readonly name: string; readonly caption: string } {
   const captionKey = host === 'antigravity' ? (MODEL_ANTIGRAVITY_CAPTIONS[row.caption] ?? row.caption) : row.caption
   return { name: row.name === null ? row.key : t(row.name), caption: t(captionKey) }
-}
-
-/**
- * One provider's routes, in the order the host listed them: what a grouped picker needs, and nothing
- * more. Lives here rather than in the component because it is a reading of the host's answer, and
- * because this file is measurable where no browser is installed.
- *
- * The value is the route as the engine carries it (`provider/model`), the label the provider's own
- * name for the model: an id makes a poor thing to read, and a name makes a poor thing to store.
- */
-export interface RouteGroup {
-  readonly provider: string
-  readonly name: string
-  readonly models: readonly { readonly value: string; readonly name: string }[]
-}
-
-/**
- * Fold the host's flat route list into the groups a picker draws, keeping the host's own order — both
- * the provider order and, inside a provider, the order it advertised its models in. A provider that
- * appears twice in the list keeps one group; the routes are appended, never re-sorted.
- * @param routes - The routes handed in with the read, already de-duplicated by the host.
- */
-export function routeGroupsOf(routes: readonly ModelRoute[]): readonly RouteGroup[] {
-  const groups: RouteGroup[] = []
-  const at = new Map<string, number>()
-  for (const route of routes) {
-    const value = `${route.provider}/${route.model}`
-    const index = at.get(route.provider)
-    if (index === undefined) {
-      at.set(route.provider, groups.length)
-      groups.push({ provider: route.provider, name: route.providerName, models: [{ value, name: route.name }] })
-      continue
-    }
-    const held = groups[index]
-    if (held !== undefined) groups[index] = { ...held, models: [...held.models, { value, name: route.name }] }
-  }
-  return groups
 }
 
 /**
@@ -1388,6 +1371,13 @@ export function routeMapOf(entry: ConfigEntry | undefined, localHost: string = L
   const out: Record<string, string> = {}
   for (const [host, route] of Object.entries(held as Record<string, unknown>)) {
     if (typeof route === 'string' && route.length > 0) out[host] = route
+    else if (route !== null && typeof route === 'object') {
+      /* The bound entry (`{model, effort}`) reads as its model half here: every caller of this
+       * map asks "which model does this host open on", and an effort bound beside it never
+       * changes that answer — the effort has its own reader below. */
+      const model = (route as { model?: unknown }).model
+      if (typeof model === 'string' && model.length > 0) out[host] = model
+    }
   }
   return out
 }
@@ -1459,6 +1449,57 @@ export function withRouteOfHost(host: string, route: string): string {
 }
 
 /**
+ * One host's bound selection: the model, and the thinking effort when one is stated beside it.
+ * The engine binds the pair per host and never carries an effort across a model change, so the
+ * reading hands both back together — a caller that shows "model at level" or writes "model plus
+ * level" asks here, never at the bare-route map.
+ */
+export interface RouteSelection {
+  readonly model: string
+  readonly effort?: string
+}
+
+/** One layer's `model` cell as a host-keyed map of bound selections, the way {@link routeMapOf} reads the bare routes. */
+export function selectionMapOf(entry: ConfigEntry | undefined, localHost: string = LOCAL_HOST): Readonly<Record<string, RouteSelection>> {
+  const held = entry?.value
+  if (held === null || held === undefined) return {}
+  if (typeof held === 'string') {
+    if (held.length === 0 || unstated(held)) return {}
+    return { [localHost]: { model: held } }
+  }
+  if (typeof held !== 'object') return {}
+  const out: Record<string, RouteSelection> = {}
+  for (const [host, route] of Object.entries(held as Record<string, unknown>)) {
+    if (typeof route === 'string') {
+      if (route.length > 0) out[host] = { model: route }
+      continue
+    }
+    if (route === null || typeof route !== 'object') continue
+    const model = (route as { model?: unknown }).model
+    if (typeof model !== 'string' || model.length === 0) continue
+    const effort = (route as { effort?: unknown }).effort
+    out[host] = typeof effort === 'string' && effort.trim().length > 0 ? { model, effort } : { model }
+  }
+  return out
+}
+
+/** One host's bound selection in a `model` cell, or `null` when the cell names that host not at all. */
+export function selectionOfHost(entry: ConfigEntry | undefined, host: string, localHost: string = LOCAL_HOST): RouteSelection | null {
+  return selectionMapOf(entry, localHost)[host] ?? null
+}
+
+/**
+ * The `model` value a bound selection writes as: **this host's entry alone**, model and effort
+ * one landed entry. Writing the bare route stays the "model at its own default effort" spelling
+ * ({@link withRouteOfHost}); this one states the level beside it.
+ */
+export function withSelectionOfHost(host: string, model: string, effort?: string): string {
+  return JSON.stringify({
+    [host]: typeof effort === 'string' && effort.trim().length > 0 ? { model, effort } : { model },
+  })
+}
+
+/**
  * Whether this page may offer a route picker at all: only for the host this panel itself runs on.
  * Another harness's routes are a vocabulary this host does not serve, and a panel that listed them
  * would be guessing at another product's model catalog — so that host's entry is a typed word instead.
@@ -1492,11 +1533,16 @@ export function routeStatedOn(
   const stated = sourceOfHost(entry, host)
   const expected = scope === 'node' ? 'node' : scope === 'line' ? 'cycle' : 'project'
   if (stated !== expected) return false
-  const held = routeOfHost(entry, host, localHost)
-  if (held.length === 0) return false
+  const held = selectionOfHost(entry, host, localHost)
+  if (held === null) return false
   /* The project page's own global rule (`overriddenOn`): an entry identical to the machine layer's is
-   * the machine's word showing through, not this project's, and it carries no reset. */
-  if (scope === 'project' && globalEntry !== undefined && routeOfHost(globalEntry, host, localHost) === held) return false
+   * the machine's word showing through, not this project's, and it carries no reset. Identical is the
+   * bound pair whole — model and effort together: a bare route and the same model bound to a level
+   * pick different levels in force, and only a difference of choice carries the row's reset. */
+  if (scope === 'project' && globalEntry !== undefined) {
+    const machine = selectionOfHost(globalEntry, host, localHost)
+    if (machine !== null && machine.model === held.model && machine.effort === held.effort) return false
+  }
   return true
 }
 
@@ -1518,22 +1564,255 @@ export function rowStatedOn(
 }
 
 /**
- * The route a row's reading names, and whether it stands outside the catalogue: the picker needs both
- * — the value to select, and whether it must add that value as an option of its own.
- *
- * The tool prints an unstated reading as its own dash, and a free-word knob can also hold the empty
- * word; both say "nobody on this layer said anything", which is the picker's "follow the layer below".
+ * The effort suffixes the level-split hosts spell onto one base model's ids (`hydrogen-high`).
+ * The folding is this panel's own interface reading — the record keeps the full id, and only
+ * the picker folds the variants back into one entry with a level list.
  */
-export function routeState(
-  entry: ConfigEntry | undefined,
-  routes: readonly ModelRoute[],
-  host: string = LOCAL_HOST,
-  localHost: string = host,
-): { readonly value: string; readonly unset: boolean; readonly extra: string | null } {
-  const held = routeOfHost(entry, host, localHost)
-  if (held.length === 0) return { value: '', unset: true, extra: null }
-  const offered = routes.some((route) => `${route.provider}/${route.model}` === held)
-  return { value: held, unset: false, extra: offered ? null : held }
+export const MODEL_EFFORT_SUFFIXES: readonly string[] = ['low', 'medium', 'high', 'xhigh']
+
+/** One route id parsed as a level variant of a base model: the base id, and the level word the id carries. */
+export function effortVariantOf(modelId: string): { readonly base: string; readonly effort: string } | null {
+  const at = modelId.lastIndexOf('-')
+  if (at <= 0) return null
+  const effort = modelId.slice(at + 1).toLowerCase()
+  return MODEL_EFFORT_SUFFIXES.includes(effort) ? { base: modelId.slice(0, at), effort } : null
+}
+
+/** One thinking-effort level a folded model offers: the level word, and the full route value the pick lands. */
+export interface PickerLevel {
+  readonly effort: string
+  readonly value: string
+}
+
+/** One model entry the picker draws: a plain catalogue route, or the folded base of the level variants beside it. */
+export interface PickerModel {
+  /** The route value a plain model writes; on a folded model, its bare base route when the host lists one. */
+  readonly value: string
+  readonly name: string
+  /** The levels the registry states for a plain route, in its own order; absent when it states none. */
+  readonly efforts?: readonly string[]
+  /** The level a plain model opens at when none is named; meaningful beside `efforts`. */
+  readonly defaultEffort?: string
+  /** The folded level variants, in the effort table's own order; present only on a folded model. */
+  readonly levels?: readonly PickerLevel[]
+  /** The bare base route beside the variants, when the host lists one: the level-free answer. */
+  readonly defaultValue?: string
+}
+
+/** One provider's picker entries, in the host's own order — {@link routeGroupsOf}'s shape with the folding grown on. */
+export interface PickerGroup {
+  readonly provider: string
+  readonly name: string
+  readonly models: readonly PickerModel[]
+}
+
+/** The canonical order of the known level words; an unknown word ranks after every known one. */
+function effortRankOf(effort: string): number {
+  const at = MODEL_EFFORT_SUFFIXES.indexOf(effort)
+  return at === -1 ? MODEL_EFFORT_SUFFIXES.length : at
+}
+
+/** The folded entry's display name: the bare base route's own name, else a variant's name with the level word stripped, else the base id. */
+function foldedNameOf(bare: ModelRoute | undefined, variants: readonly { readonly route: ModelRoute; readonly effort: string }[], base: string): string {
+  if (bare !== undefined) return bare.name
+  for (const { route, effort } of variants) {
+    if (route.name.length > effort.length && route.name.toLowerCase().endsWith(effort)) {
+      const head = route.name.slice(0, route.name.length - effort.length).replace(/[\s-]+$/u, '')
+      if (head.length > 0) return head
+    }
+  }
+  return base
+}
+
+/** One provider's routes, folded: level-variant ids of one base collapse into a single entry carrying their levels. A lone suffix id with no bare base beside it and no sibling variant stays a plain entry — a name that merely ends in a level word is not proof of a fold. */
+function pickerModelsOf(routes: readonly ModelRoute[]): readonly PickerModel[] {
+  const pools = new Map<string, { bare?: ModelRoute; variants: { route: ModelRoute; effort: string }[] }>()
+  for (const route of routes) {
+    const parsed = effortVariantOf(route.model)
+    if (parsed === null) continue
+    const pool = pools.get(parsed.base) ?? { variants: [] }
+    pools.set(parsed.base, pool)
+    pool.variants.push({ route, effort: parsed.effort })
+  }
+  for (const route of routes) {
+    if (effortVariantOf(route.model) !== null) continue
+    const pool = pools.get(route.model)
+    if (pool !== undefined && pool.bare === undefined) pool.bare = route
+  }
+  const folded = new Map<ModelRoute, PickerModel>()
+  const consumed = new Set<ModelRoute>()
+  for (const [base, pool] of pools) {
+    if (pool.variants.length < 2 && (pool.variants.length < 1 || pool.bare === undefined)) continue
+    const levels = pool.variants
+      .slice()
+      .sort((left, right) => effortRankOf(left.effort) - effortRankOf(right.effort))
+      .map(({ route, effort }) => ({ effort, value: `${route.provider}/${route.model}` }))
+    const bareValue = pool.bare !== undefined ? `${pool.bare.provider}/${pool.bare.model}` : undefined
+    const anchor = pool.bare ?? pool.variants[0]?.route
+    if (anchor === undefined) continue
+    for (const { route } of pool.variants) consumed.add(route)
+    if (pool.bare !== undefined) consumed.add(pool.bare)
+    folded.set(anchor, {
+      value: bareValue ?? levels[0]?.value ?? '',
+      name: foldedNameOf(pool.bare, pool.variants, base),
+      ...(bareValue !== undefined ? { defaultValue: bareValue } : {}),
+      levels,
+    })
+  }
+  const out: PickerModel[] = []
+  for (const route of routes) {
+    const held = folded.get(route)
+    if (held !== undefined) {
+      out.push(held)
+      continue
+    }
+    if (consumed.has(route)) continue
+    out.push({
+      value: `${route.provider}/${route.model}`,
+      name: route.name,
+      ...(route.efforts === undefined ? {} : { efforts: route.efforts }),
+      ...(route.defaultEffort === undefined ? {} : { defaultEffort: route.defaultEffort }),
+    })
+  }
+  return out
+}
+
+/** The host's flat route list, folded into the groups the picker draws: the host's own order, providers and models alike. */
+export function pickerGroupsOf(routes: readonly ModelRoute[]): readonly PickerGroup[] {
+  const groups: { provider: string; name: string; routes: ModelRoute[] }[] = []
+  const at = new Map<string, number>()
+  for (const route of routes) {
+    const index = at.get(route.provider)
+    if (index === undefined) {
+      at.set(route.provider, groups.length)
+      groups.push({ provider: route.provider, name: route.providerName, routes: [route] })
+      continue
+    }
+    const held = groups[index]
+    if (held !== undefined) held.routes.push(route)
+  }
+  return groups.map((group) => ({ provider: group.provider, name: group.name, models: pickerModelsOf(group.routes) }))
+}
+
+/** The picker entry one held route value names, with the folded level it carries when the value names a variant. */
+export interface PickerHit {
+  readonly model: PickerModel
+  /** The folded level the value names; `null` when it names a plain route or a folded model's bare default. */
+  readonly level: PickerLevel | null
+}
+
+/** Which picker entry one route value lands on: a plain model by its value, a folded one by its bare default or one of its levels. */
+export function findPickerModel(groups: readonly PickerGroup[], value: string): PickerHit | null {
+  if (value.length === 0) return null
+  for (const group of groups) {
+    for (const model of group.models) {
+      if (model.levels === undefined) {
+        if (model.value === value) return { model, level: null }
+        continue
+      }
+      if (model.defaultValue === value) return { model, level: null }
+      const level = model.levels.find((one) => one.value === value)
+      if (level !== undefined) return { model, level }
+    }
+  }
+  return null
+}
+
+/** One option of a model's level list: the model's own default, or one stated level — each carrying the entry value its pick lands. */
+export interface EffortOption {
+  readonly kind: 'default' | 'level'
+  /** The level word, absent on the default option. */
+  readonly effort?: string
+  /** The entry value picking this option writes for the host, as the write road takes it. */
+  readonly write: string
+}
+
+/**
+ * The thinking-effort row's own reading, grown from the held selection and the picker entry it
+ * names: `open` when the model's levels are known and more than one answer exists (the folded
+ * variants, or a registry list with more than one level), `unsupported` when a concrete model
+ * names none, `follow-default` when the chain names no model at all. An out-of-catalogue route
+ * is a concrete model whose levels nobody stated — `unsupported`, never an invented list.
+ */
+export type EffortReading =
+  | {
+    readonly kind: 'open'
+    readonly options: readonly EffortOption[]
+    /** The option in force; `null` when the chain states a level nobody listed — nothing wears the check then. */
+    readonly current: EffortOption | null
+    /** The raw default level word the registry states, when no explicit level is bound; display-only. */
+    readonly defaultSaid?: string | undefined
+  }
+  | { readonly kind: 'unsupported' }
+  | { readonly kind: 'follow-default' }
+
+/** The effort row's reading for one host's held selection: the options its list draws, and which one is in force. */
+export function effortReadingOf(
+  selection: RouteSelection | null,
+  found: PickerHit | null,
+  host: string,
+): EffortReading {
+  if (selection === null) return { kind: 'follow-default' }
+  if (found === null) return { kind: 'unsupported' }
+  const model = found.model
+  if (model.levels !== undefined) {
+    const options: EffortOption[] = []
+    if (model.defaultValue !== undefined) options.push({ kind: 'default', write: withRouteOfHost(host, model.defaultValue) })
+    for (const level of model.levels) options.push({ kind: 'level', effort: level.effort, write: withRouteOfHost(host, level.value) })
+    const level = found.level
+    const current = level !== null
+      ? options.find((option) => option.kind === 'level' && option.effort === level.effort) ?? null
+      : model.defaultValue !== undefined && selection.model === model.defaultValue
+        ? options[0] ?? null
+        : null
+    return { kind: 'open', options, current }
+  }
+  const efforts = model.efforts ?? []
+  if (efforts.length < 2) return { kind: 'unsupported' }
+  const options: EffortOption[] = [
+    { kind: 'default', write: withRouteOfHost(host, selection.model) },
+    ...efforts.map((effort) => ({ kind: 'level' as const, effort, write: withSelectionOfHost(host, selection.model, effort) })),
+  ]
+  const current = selection.effort === undefined
+    ? options[0] ?? null
+    : options.find((option) => option.kind === 'level' && option.effort === selection.effort) ?? null
+  return { kind: 'open', options, current, ...(model.defaultEffort === undefined ? {} : { defaultSaid: model.defaultEffort }) }
+}
+
+/** The level words this panel says in the reader's language; a word out of the records that the table does not know prints as it stands. */
+const EFFORT_WORD_KEYS: Readonly<Record<string, WordKey>> = {
+  low: 'config.effort.word.low',
+  medium: 'config.effort.word.medium',
+  high: 'config.effort.word.high',
+  xhigh: 'config.effort.word.xhigh',
+  minimal: 'config.effort.word.minimal',
+}
+
+/** One level word, in the reader's language: the table's entry when it states one, the record's own word otherwise. */
+export function localizedEffortWord(t: Translate, effort: string): string {
+  const key = EFFORT_WORD_KEYS[effort.toLowerCase()]
+  return key === undefined ? effort : t(key)
+}
+
+/**
+ * Which rows a model-list term keeps, in the list's own order: an empty term keeps everything,
+ * and a term survives a row when the model's name, its route value, or its provider group
+ * carries it. Pure, so the open list and the tests judge the same arithmetic.
+ */
+export function routeMatches(
+  rows: ReadonlyArray<{ readonly name: string; readonly value: string | null; readonly group: string | null }>,
+  term: string,
+): number[] {
+  const folded = term.trim().toLowerCase()
+  const hits: number[] = []
+  for (let at = 0; at < rows.length; at += 1) {
+    const row = rows[at]
+    if (row === undefined) continue
+    if (folded.length === 0) hits.push(at)
+    else if (row.name.toLowerCase().includes(folded) || (row.value !== null && row.value.toLowerCase().includes(folded))
+      || (row.group !== null && row.group.toLowerCase().includes(folded))) hits.push(at)
+  }
+  return hits
 }
 
 export interface PickState {

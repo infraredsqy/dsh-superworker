@@ -27,11 +27,11 @@ import type { GatewayCore } from './core.ts'
 import type { RecordOutcome } from '../failure.ts'
 
 /**
- * The `--host` argument guard, spelled once for the three unset doors: a value that is not there,
+ * The `--host` argument guard, spelled once for the four unset doors: a value that is not there,
  * is null, or is the empty string names no host, and the line carries no flag; anything else rides
  * verbatim as `--host <value>` — the words layer judges it, as it judges every other word on the line.
  */
-function hostFlagOf(host: string): readonly string[] {
+function hostFlagOf(host: string | undefined | null): readonly string[] {
   return host === undefined || host === null || host === '' ? [] : ['--host', host]
 }
 
@@ -63,7 +63,7 @@ export function settingsDoors(core: GatewayCore): {
   unsetNodeConfig(sessionId: SessionId, workspaceRoot: string, node: string, key: string, host: string): Promise<RecordOutcome>
   readGlobalConfig(sessionId: SessionId, workspaceRoot: string): Promise<SuperworkerConfigReading>
   setGlobalConfig(sessionId: SessionId, workspaceRoot: string, key: string, value: string, effort?: string): Promise<RecordOutcome>
-  unsetGlobalConfig(sessionId: SessionId, workspaceRoot: string, key: string): Promise<RecordOutcome>
+  unsetGlobalConfig(sessionId: SessionId, workspaceRoot: string, key: string, host?: string): Promise<RecordOutcome>
   applyGlobalPreset(sessionId: SessionId, workspaceRoot: string, preset: string): Promise<RecordOutcome>
   resetGlobalConfig(sessionId: SessionId, workspaceRoot: string): Promise<RecordOutcome>
   backfillProjectPreset(sessionId: SessionId, workspaceRoot: string, preset: string): Promise<RecordOutcome>
@@ -214,11 +214,15 @@ export function settingsDoors(core: GatewayCore): {
       return landOne(core, root, argv)
     },
 
-    /** Take one setting off the machine layer (`config unset --global`). */
-    async unsetGlobalConfig(sessionId, workspaceRoot, key) {
+    /**
+     * Take one setting off the machine layer (`config unset --global`). A host-keyed knob carries the
+     * host, so the words layer's per-host take-off drops that entry alone — the machine layer's cell
+     * is a table every harness writes its own row of, and a whole-cell clear would erase the others'.
+     */
+    async unsetGlobalConfig(sessionId, workspaceRoot, key, host) {
       const root = await rootAt(core.ctx, sessionId, workspaceRoot, 'code', resolvedGlobalRootOf)
       if (typeof root !== 'string') return root
-      const argv = ['config', 'unset', key, '--global']
+      const argv = ['config', 'unset', key, '--global', ...hostFlagOf(host)]
       return landOne(core, root, argv)
     },
 

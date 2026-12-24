@@ -93,8 +93,8 @@ export interface PanelPort {
   readGlobalConfig(sessionId: string, workspaceRoot: string): Promise<SuperworkerConfigReading>
   /** Write one setting onto the machine layer. */
   setGlobalConfig(sessionId: string, workspaceRoot: string, key: string, value: string): Promise<Outcome>
-  /** Take one setting off the machine layer. */
-  unsetGlobalConfig(sessionId: string, workspaceRoot: string, key: string): Promise<Outcome>
+  /** Take one setting off the machine layer; a host-keyed knob names its host's entry alone. */
+  unsetGlobalConfig(sessionId: string, workspaceRoot: string, key: string, host?: string): Promise<Outcome>
   /** Apply a starter preset onto the machine layer against the full declaration. */
   applyGlobalPreset(sessionId: string, workspaceRoot: string, preset: string): Promise<Outcome>
   /** Reset all machine-layer overrides back to factory defaults. */
@@ -314,7 +314,7 @@ export const REMOTE_PARAM_ORDER: Readonly<Record<string, readonly string[]>> = {
   unsetNodeConfig: ['sessionId', 'workspaceRoot', 'node', 'key', 'host'],
   readGlobalConfig: ['sessionId', 'workspaceRoot'],
   setGlobalConfig: ['sessionId', 'workspaceRoot', 'key', 'value'],
-  unsetGlobalConfig: ['sessionId', 'workspaceRoot', 'key'],
+  unsetGlobalConfig: ['sessionId', 'workspaceRoot', 'key', 'host'],
   applyGlobalPreset: ['sessionId', 'workspaceRoot', 'preset'],
   resetGlobalConfig: ['sessionId', 'workspaceRoot'],
   readRoster: ['sessionId', 'workspaceRoot'],
@@ -526,7 +526,7 @@ export const PANEL_FACE = {
   unsetGlobalConfig: {
     endpoint: 'unsetGlobalConfig',
     unfold: 'refuse',
-    args: (sessionId: string, workspaceRoot: string, key: string) => ({ sessionId, workspaceRoot, key }),
+    args: (sessionId: string, workspaceRoot: string, key: string, host?: string) => ({ sessionId, workspaceRoot, key, host }),
   },
   applyGlobalPreset: {
     endpoint: 'applyGlobalPreset',

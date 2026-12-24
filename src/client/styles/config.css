@@ -305,6 +305,10 @@
 
 /* @controls switch root=.superworker-page switch=superworker-cfgswitch thumb=superworker-cfgswthumb */
 
+/* The model row's picker: the trigger and the layer it opens, at the pick's own size so the row's
+   control column keeps one height across every kind of row. */
+/* @controls mdlg root=.superworker-page hover=var(--dsw-alias-interactive-bg-hover) */
+
 /* The starter-preset standing's line, above the project page's rows: one quiet reading of the
  * record, with — where the project states no explicit kit setting — the one press that fills the
  * preset's fields in. The press is the same small button a row's fill wears. */

@@ -318,9 +318,10 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
   /**
    * Take one setting off the machine layer (`config unset --global`).
    * @param workspaceRoot - The workspace root to resolve against; an empty string falls back to the session's root or home directory.
+   * @param host - The host whose entry a host-keyed knob (a model route) takes off; absent clears a cell that names no host.
    */
-  async unsetGlobalConfig(sessionId: SessionId, workspaceRoot: string, key: string): Promise<RecordOutcome> {
-    return this.#settings.unsetGlobalConfig(sessionId, workspaceRoot, key)
+  async unsetGlobalConfig(sessionId: SessionId, workspaceRoot: string, key: string, host?: string): Promise<RecordOutcome> {
+    return this.#settings.unsetGlobalConfig(sessionId, workspaceRoot, key, host)
   }
 
   /**

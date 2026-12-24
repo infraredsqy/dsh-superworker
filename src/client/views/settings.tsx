@@ -76,6 +76,7 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
   const machineEntries = machine.load?.phase === 'ok' && machine.load.reading.ok
     ? machine.load.reading.entries
     : {}
+  const machineRoutes = machine.load?.phase === 'ok' && machine.load.reading.ok ? machine.load.reading.routes ?? [] : []
   const mapStylePending = pref.pending(PANEL_PREF_FIELDS.mapStyle)
   const disabledPluginsPending = pref.pending(PANEL_PREF_FIELDS.disabledPlugins)
   const inboundDoorPending = pref.pending(PANEL_PREF_FIELDS.inboundDoor)
@@ -108,6 +109,7 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
       <ModulesTree
         port={props.port}
         host={props.host}
+        routes={machineRoutes}
         mapStyle={prefs.mapStyle}
         mapStylePending={mapStylePending}
         disabledPlugins={prefs.disabledPlugins}

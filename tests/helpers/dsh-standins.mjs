@@ -148,7 +148,8 @@ export function fakeSlotRoster({ ledger = new Map(), calls = [] } = {}) {
  * The machine half's port stand-in — the five global-config endpoints a settings page talks to,
  * over one object. `reading` is what every `readGlobalConfig` answers: one shared object, so a
  * write's read-back sees what landed. `writes` is the journal a case judges, one entry per call —
- * `['set', key, value]`, `['unset', key]`, `['applyPreset', preset]`, `['resetAll']` — and `reads()`
+ * `['set', key, value]`, `['unset', key]` (a per-host unset carries the host: `['unset', key, host]`),
+ * `['applyPreset', preset]`, `['resetAll']` — and `reads()`
  * says how many read-backs ran. A `set`/`unset` lands in the reading the way the host does (the
  * named cell takes the value; `unset` drops it to the off default) unless the case overrides that
  * road: `onWrite.set(key, value)` answers the write in its place (a held promise for a write in
@@ -176,8 +177,8 @@ export function fakeGlobalConfigPort(reading, { onRead, onWrite } = {}) {
       land(key, value, 'global')
       return { ok: true, text: '' }
     },
-    async unsetGlobalConfig(_session, _root, key) {
-      writes.push(['unset', key])
+    async unsetGlobalConfig(_session, _root, key, host) {
+      writes.push(host === undefined || host === '' ? ['unset', key] : ['unset', key, host])
       if (onWrite?.unset !== undefined) return onWrite.unset(key)
       land(key, 'off', 'default')
       return { ok: true, text: '' }

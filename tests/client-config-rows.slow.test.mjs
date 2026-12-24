@@ -211,3 +211,42 @@ test('a line\'s limit row names the inherited layer in its empty box, while an o
       word('common.unset'), 'an ordinary line number row keeps the dictionary\'s word')
   })
 })
+
+/* ── The plugin model rows: the drilldown picker on the plugin cards ─────────────────────────── */
+
+test('the plugin model rows draw the drilldown picker and read and write their own host-keyed entries', { skip: bundleSkip }, async () => {
+  const routes = [
+    { provider: 'zai', model: 'glm-5.4', name: 'GLM-5.4', providerName: 'Z.ai' },
+    { provider: 'google', model: 'flash', name: 'Flash-Lite Latest (free tier)', providerName: 'Google' },
+  ]
+  const project = {
+    ...projectReading({
+      split_model: entry({ dsh: 'zai/glm-5.4' }, 'project', { sources: { dsh: 'project' }, layers: ['cycle', 'project'] }),
+      test_audit_model: entry({ dsh: 'google/flash' }, 'project', { sources: { dsh: 'project' }, layers: ['cycle', 'project'] }),
+      issue_pool_model: entry('-', 'default', { layers: ['cycle', 'project'] }),
+    }),
+    routes,
+  }
+  await openSettings({ project }, async ({ mounted, writes }) => {
+    const body = await unfold(mounted, 'kit')
+    const said = {
+      split_model: 'GLM-5.4',
+      test_audit_model: 'Flash-Lite Latest (free tier)',
+      issue_pool_model: word('config.model.host-default'),
+    }
+    for (const key of Object.keys(said)) {
+      const trigger = body.querySelector(`.superworker-cfgrow[data-key="${key}"] .superworker-mdlg-trigger`)
+      assert.notEqual(trigger, null, `${key} draws the drilldown picker, not a native select`)
+      assert.equal(trigger.textContent, said[key], `${key}'s trigger reads its own held entry`)
+    }
+
+    const trigger = body.querySelector('.superworker-cfgrow[data-key="split_model"] .superworker-mdlg-trigger')
+    await press(mounted, trigger)
+    const menu = body.querySelector('.superworker-cfgrow[data-key="split_model"] .superworker-mdlg-menu')
+    await press(mounted, menu.querySelector('.superworker-mdlg-entry[data-kind="model"]'))
+    await press(mounted, [...menu.querySelectorAll('.superworker-mdlg-row')].find((row) => row.textContent === 'Flash-Lite Latest (free tier)'))
+    await mounted.settle()
+    assert.deepEqual(writes, [['set', 'split_model', '{"dsh":"google/flash"}']],
+      'the pick writes the plugin model\'s own host-keyed entry, the row key carrying it')
+  })
+})

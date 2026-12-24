@@ -983,3 +983,70 @@ test('the open sentence does not survive its row: the filter holds it out, the f
     await view.unmount()
   }
 })
+
+/* ---- The model + thinking-effort picker rides the inspector's model row ------------------- */
+
+/** A node chain whose model is a concrete, level-serving route inherited from the project layer,
+ * with the catalogue the host answered: the case the inherited-effort write reads. */
+function levelPort(entries) {
+  const port = livePort(entries)
+  const routes = [
+    { provider: 'zai', model: 'glm-5.4', name: 'GLM-5.4', providerName: 'Z.ai', efforts: ['minimal', 'high'], defaultEffort: 'minimal' },
+  ]
+  return {
+    ...port,
+    async readNodeConfig(_sessionId, _workspaceRoot, nodeId) {
+      const answer = await port.readNodeConfig(_sessionId, _workspaceRoot, nodeId)
+      return { ...answer, routes }
+    },
+  }
+}
+
+test('the node model row wears the two-row picker: an inherited concrete model opens its levels, and a level pick lands the bound entry on the node layer', async () => {
+  const entries = inheritedEntries({ model: { value: { dsh: 'zai/glm-5.4' }, layer: 'project', sources: { dsh: 'project' }, layers: ['node', 'cycle', 'project'] } })
+  const port = levelPort(entries)
+  const view = await mountInspector({ ...baseProps(port), node: nodeReading({ id: 'mdl', running: true }) })
+  try {
+    await settle()
+    const aside = view.container.querySelector('aside.superworker-inspector')
+    const trigger = aside.querySelector('[data-key="model"] .superworker-mdlg-trigger')
+    assert.notEqual(trigger, null, 'the model row draws the drilldown picker, not the native select')
+    assert.equal(aside.querySelector('[data-key="model"] select'), null)
+    assert.equal(trigger.textContent, 'GLM-5.4', 'the inherited model reads as the model at its default effort')
+    await React.act(async () => { trigger.click() })
+    const menu = aside.querySelector('.superworker-mdlg-menu')
+    assert.equal(menu.hidden, false)
+    assert.ok(menu.querySelector('.superworker-mdlg-entry[data-kind="model"]') !== null, 'the model row stands')
+    const effort = menu.querySelector('.superworker-mdlg-entry[data-kind="effort"]')
+    assert.equal(effort.getAttribute('aria-disabled'), null, 'an inherited concrete model keeps its effort row open')
+    await React.act(async () => { effort.click() })
+    const rows = [...menu.querySelectorAll('.superworker-mdlg-row')]
+    await React.act(async () => { rows[1].click() })
+    assert.deepEqual(port.calls.set.at(-1),
+      { nodeId: 'mdl', key: 'model', value: '{"dsh":{"model":"zai/glm-5.4","effort":"minimal"}}' },
+      'model and level one landed entry on the node layer')
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('Escape inside the picker never closes the inspector panel', async () => {
+  const entries = inheritedEntries({ model: { value: { dsh: 'zai/glm-5.4' }, layer: 'project', sources: { dsh: 'project' }, layers: ['node', 'cycle', 'project'] } })
+  const port = levelPort(entries)
+  let toggles = 0
+  const view = await mountInspector({ ...baseProps(port), node: nodeReading({ id: 'mdl-esc', running: true }), onToggle: () => { toggles += 1 } })
+  try {
+    await settle()
+    const aside = view.container.querySelector('aside.superworker-inspector')
+    const trigger = aside.querySelector('[data-key="model"] .superworker-mdlg-trigger')
+    await React.act(async () => { trigger.click() })
+    await React.act(async () => {
+      aside.querySelector('.superworker-mdlg-menu')
+        .dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    })
+    assert.equal(toggles, 0, 'the layer took the key, the panel stays')
+    assert.equal(aside.querySelector('.superworker-mdlg-menu').hidden, true, 'the layer folded')
+  } finally {
+    await view.unmount()
+  }
+})

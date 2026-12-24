@@ -91,6 +91,10 @@
 
 /* @controls pick root=.superworker-settings-page pick=superworker-settings-pick hover=var(--dsw-alias-interactive-bg-hover) */
 
+/* The machine model row's picker: the same face the config page's model rows wear, claimed under
+   this tree's own root so the two surfaces cannot grow apart. */
+/* @controls mdlg root=.superworker-settings-page hover=var(--dsw-alias-interactive-bg-hover) */
+
 /* @controls numin root=.superworker-settings-page numin=superworker-settings-numin width=96px */
 
 /* @controls countbox root=.superworker-settings-page */

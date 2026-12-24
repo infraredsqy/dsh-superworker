@@ -409,6 +409,18 @@
   align-self: stretch;
 }
 
+.superworker-page .superworker-inspector-body .superworker-cfgrow[data-wide] .superworker-mdlg {
+  flex: 1 1 auto;
+  align-self: stretch;
+}
+
+.superworker-page .superworker-inspector-body .superworker-cfgrow[data-wide] .superworker-mdlg-trigger {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .superworker-page .superworker-inspector-body .superworker-cfgrow[data-wide] .superworker-pick select,
 .superworker-page .superworker-inspector-body .superworker-cfgrow[data-wide] .superworker-pick input {
   box-sizing: border-box;

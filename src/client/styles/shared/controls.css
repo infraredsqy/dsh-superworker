@@ -233,6 +233,318 @@
   color: var(--dsw-alias-label-primary);
 }
 
+/* @fragment mdlg */
+/* The model + thinking-effort picker: the trigger at the standard control's size — the pick's own
+ * face, with the caret on a reserved lane so a long model name cuts inside the field instead of
+ * pushing it — and the layer it opens, a menu on the shared material placed by the component's
+ * own measure. The two standing rows, the back header over a drill, the search field and the rows
+ * share this one shape across every surface that claims it. */
+{{root}} .superworker-mdlg {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
+{{root}} .superworker-mdlg-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 24px 0 10px;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-bg-layer-1);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-xs);
+  cursor: pointer;
+  text-align: left;
+}
+
+{{root}} .superworker-mdlg-trigger:hover,
+{{root}} .superworker-mdlg-trigger[aria-expanded='true'] {
+  background: {{hover}};
+}
+
+{{root}} .superworker-mdlg-trigger[aria-expanded='true'] {
+  box-shadow: 0 0 0 1px var(--dsw-alias-border-l3);
+}
+
+{{root}} .superworker-mdlg-trigger[aria-disabled='true'] {
+  cursor: progress;
+}
+
+{{root}} .superworker-mdlg-said {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+{{root}} .superworker-mdlg-caret {
+  position: absolute;
+  right: 8px;
+  color: var(--dsw-alias-label-caption);
+  transition: transform 160ms ease;
+}
+
+{{root}} .superworker-mdlg-trigger[aria-expanded='true'] .superworker-mdlg-caret {
+  transform: rotate(-180deg);
+}
+
+/* The open layer: the menu material, placed by the measure. The sheet states no top or left — the
+ * component writes those from the box it measured, whatever element between here and the page is
+ * the positioned one. */
+{{root}} .superworker-mdlg-menu {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  width: 264px;
+  overflow: hidden;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-specific-menu);
+  backdrop-filter: var(--dsw-menu-backdrop-filter);
+  box-shadow: var(--dsw-elevation-prominent);
+}
+
+/* The page's own `[hidden]` rule lives under the panel's page class; a picker standing in another
+ * tree (the settings section) states the fold itself, so the closed layer draws nothing there too. */
+{{root}} .superworker-mdlg-menu[hidden] {
+  display: none;
+}
+
+{{root}} .superworker-mdlg-backhead {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 42px;
+  padding: 0 10px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+{{root}} .superworker-mdlg-back {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  color: var(--dsw-alias-label-tertiary);
+  background: transparent;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  cursor: pointer;
+}
+
+{{root}} .superworker-mdlg-back:hover {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+{{root}} .superworker-mdlg-where {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: var(--dsw-font-xxs-strong-12);
+  color: var(--dsw-alias-label-primary);
+}
+
+/* The two standing rows: the row's word on the left, its state word on the right, and the
+   chevron that says the row opens a drill. */
+{{root}} .superworker-mdlg-entries {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+}
+
+{{root}} .superworker-mdlg-entry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px;
+  border: 0;
+  background: none;
+  border-radius: var(--dsw-radius-xs);
+  cursor: pointer;
+  text-align: left;
+}
+
+{{root}} .superworker-mdlg-entry:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+{{root}} .superworker-mdlg-entryname {
+  flex: none;
+  font: var(--dsw-font-xs-13);
+  color: var(--dsw-alias-label-primary);
+}
+
+{{root}} .superworker-mdlg-state {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-tertiary);
+  text-align: right;
+}
+
+{{root}} .superworker-mdlg-chev {
+  flex: none;
+  color: var(--dsw-alias-label-caption);
+}
+
+{{root}} .superworker-mdlg-entry[aria-disabled='true'] {
+  cursor: not-allowed;
+}
+
+{{root}} .superworker-mdlg-entry[aria-disabled='true'] .superworker-mdlg-state {
+  color: var(--dsw-alias-label-dimmed);
+}
+
+{{root}} .superworker-mdlg-find {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 42px;
+  margin: 0 10px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  color: var(--dsw-alias-label-caption);
+}
+
+{{root}} .superworker-mdlg-query {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  font: var(--dsw-font-xs-13);
+  color: var(--dsw-alias-label-primary);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+}
+
+{{root}} .superworker-mdlg-query:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+}
+
+/* The level list is the walk's own focus stop (the model list's keys live in its search field),
+ * so the ring follows the same shape the field wears. */
+{{root}} .superworker-mdlg-list:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+}
+
+{{root}} .superworker-mdlg-query::placeholder {
+  color: var(--dsw-alias-label-caption);
+}
+
+{{root}} .superworker-mdlg-clear {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  color: var(--dsw-alias-label-tertiary);
+  background: transparent;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  cursor: pointer;
+}
+
+{{root}} .superworker-mdlg-clear:hover {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+{{root}} .superworker-mdlg-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+{{root}} .superworker-mdlg-list:empty {
+  display: none;
+}
+
+{{root}} .superworker-mdlg-group {
+  padding: 8px 10px 4px;
+  font: var(--dsw-font-xxxs-11);
+  color: var(--dsw-alias-label-caption);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* One row: the name with the level beside it where there is one, the check on the row in force,
+   and the drill's chevron on a folded model. The walk's highlight and the pointer's hover share
+   the quiet fill; the picked row keeps its own tint under both. */
+{{root}} .superworker-mdlg-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: var(--dsw-radius-xs);
+  cursor: pointer;
+}
+
+{{root}} .superworker-mdlg-row.is-quiet .superworker-mdlg-name {
+  color: var(--dsw-alias-label-secondary);
+}
+
+{{root}} .superworker-mdlg-row:hover,
+{{root}} .superworker-mdlg-row.is-hot {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+{{root}} .superworker-mdlg-row[aria-selected='true'] {
+  background: color-mix(in srgb, var(--superworker-state-business) 12%, transparent);
+}
+
+{{root}} .superworker-mdlg-row[aria-selected='true'] .superworker-mdlg-name {
+  color: var(--superworker-state-business);
+}
+
+{{root}} .superworker-mdlg-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-primary);
+}
+
+{{root}} .superworker-mdlg-tick {
+  flex: none;
+  color: var(--superworker-state-business);
+}
+
+{{root}} .superworker-mdlg-empty {
+  flex: none;
+  margin: 0;
+  padding: 12px 10px 14px;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-tertiary);
+}
+
 /* @fragment tokenbar */
 /* The token-footprint bar's rail: one track, one success→warn→error fill clipped to the reading,
  * and the level ticks — the same reading drawn on the config band and in the settings section, so

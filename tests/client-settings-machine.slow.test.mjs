@@ -491,3 +491,127 @@ test('settings renders cross-host interop module (default on, experimental, expa
     await mounted.unmount()
   }
 })
+
+/* ---- The machine layer's own model row: the two-row picker on the global layer ------------ */
+
+const levelRoutes = [
+  { provider: 'zai', model: 'glm-5.4', name: 'GLM-5.4', providerName: 'Z.ai', efforts: ['minimal', 'high'], defaultEffort: 'minimal' },
+  { provider: 'zai', model: 'glm-4', name: 'GLM-4', providerName: 'Z.ai' },
+]
+
+/** The machine reading with a `model` cell and the live catalogue beside it. */
+function modelReading(modelEntry, routes = levelRoutes) {
+  return { ...machineReading({ model: modelEntry }), routes }
+}
+
+async function openCoreModel(mounted) {
+  await expandGroups(mounted.holder, mounted.act, mounted.settle, ['general'])
+  const core = moduleByName(mounted.holder, t('settings.core.name'))
+  await mounted.act(async () => { core.querySelector('.superworker-settings-mod-head').click() })
+  await mounted.settle()
+  return core.querySelector('.superworker-mdlg-trigger')
+}
+
+test('the machine model row reads the default states: unset follows the host, and the effort row keeps its place', { skip: bundleSkip }, async () => {
+  const mounted = await mountSettingsSection({
+    source: fakeSource(),
+    port: fakeGlobalConfigPort(modelReading({ value: null, layer: 'default', ...wide })),
+  })
+  const writes = mounted.port.writes
+  try {
+    const trigger = await openCoreModel(mounted)
+    assert.notEqual(trigger, null, 'the model row stands in the core card')
+    assert.equal(trigger.textContent, t('config.model.follow-host'), 'unset is the host\'s own default, not a word about DSH')
+    assert.equal(trigger.getAttribute('aria-describedby'), 'superworker-settings-model-desc', 'the trigger names the row\'s own sentence')
+    assert.notEqual(mounted.holder.querySelector('#superworker-settings-model-desc'), null, 'the named sentence really stands on the page')
+    await mounted.act(async () => { trigger.click() })
+    const menu = mounted.holder.querySelector('.superworker-mdlg-menu')
+    const effort = menu.querySelector('.superworker-mdlg-entry[data-kind="effort"]')
+    assert.equal(effort.getAttribute('aria-disabled'), 'true', 'no model in force: the effort row stands down, in place')
+    assert.ok(menu.textContent.includes(t('config.effort.follow-default')))
+  } finally {
+    await mounted.unmount()
+  }
+})
+
+test('the machine model row writes this host\'s bound entry on the global layer, and the follow choice unsets it', { skip: bundleSkip }, async () => {
+  const mounted = await mountSettingsSection({
+    source: fakeSource(),
+    port: fakeGlobalConfigPort(modelReading({ value: { dsh: 'zai/glm-5.4' }, layer: 'global', sources: { dsh: 'global' }, ...wide })),
+  })
+  const writes = mounted.port.writes
+  try {
+    const trigger = await openCoreModel(mounted)
+    assert.equal(trigger.textContent, 'GLM-5.4', 'the stated model reads as the model at its default effort')
+    await mounted.act(async () => { trigger.click() })
+    const menu = mounted.holder.querySelector('.superworker-mdlg-menu')
+    await mounted.act(async () => { menu.querySelector('.superworker-mdlg-entry[data-kind="effort"]').click() })
+    const rows = [...menu.querySelectorAll('.superworker-mdlg-row')]
+    assert.equal(rows[0].getAttribute('aria-selected'), 'true', 'no level bound: the model default wears the check')
+    await mounted.act(async () => { rows[2].click() })
+    assert.deepEqual(writes, [['set', 'model', '{"dsh":{"model":"zai/glm-5.4","effort":"high"}}']],
+      'model and level one landed entry on the machine layer')
+
+    await mounted.act(async () => { trigger.click() })
+    const menu2 = mounted.holder.querySelector('.superworker-mdlg-menu')
+    await mounted.act(async () => { menu2.querySelector('.superworker-mdlg-entry[data-kind="model"]').click() })
+    await mounted.act(async () => { menu2.querySelector('.superworker-mdlg-row').click() })
+    assert.deepEqual(writes.slice(-1), [['unset', 'model', 'dsh']],
+      'the follow choice takes this host\'s machine-layer entry off, the host named on the wire')
+  } finally {
+    await mounted.unmount()
+  }
+})
+
+test('the machine follow choice is per host: another host\'s entry survives, and a following row takes nothing off', { skip: bundleSkip }, async () => {
+  /* The cell holds both hosts: the clear names this panel's host, so the engine's per-host take-off
+   * drops this entry alone and the other harness's machine default stands. */
+  const both = await mountSettingsSection({
+    source: fakeSource(),
+    port: fakeGlobalConfigPort(modelReading({
+      value: { dsh: 'zai/glm-5.4', antigravity: 'google/flash' },
+      layer: 'global',
+      sources: { dsh: 'global', antigravity: 'global' },
+      ...wide,
+    })),
+  })
+  try {
+    const trigger = await openCoreModel(both)
+    await both.act(async () => { trigger.click() })
+    const menu = both.holder.querySelector('.superworker-mdlg-menu')
+    await both.act(async () => { menu.querySelector('.superworker-mdlg-entry[data-kind="model"]').click() })
+    await both.act(async () => { menu.querySelector('.superworker-mdlg-row').click() })
+    await both.settle()
+    assert.deepEqual(both.port.writes.slice(-1), [['unset', 'model', 'dsh']],
+      'the cell may hold two hosts: the clear is still this host\'s entry alone, never the whole cell')
+  } finally {
+    await both.unmount()
+  }
+
+  /* The cell holds only the other host's entry: this host already follows, the row says so, and the
+   * follow press of a following row takes nothing off — a whole-cell clear here would delete the
+   * other harness's machine default from a panel that never stated it. */
+  const otherOnly = await mountSettingsSection({
+    source: fakeSource(),
+    port: fakeGlobalConfigPort(modelReading({
+      value: { antigravity: 'google/flash' },
+      layer: 'global',
+      sources: { antigravity: 'global' },
+      ...wide,
+    })),
+  })
+  try {
+    const trigger = await openCoreModel(otherOnly)
+    assert.equal(trigger.textContent, t('config.model.follow-host'),
+      'no entry of this host\'s: the row reads the follow word though the cell is not empty')
+    await otherOnly.act(async () => { trigger.click() })
+    const menu = otherOnly.holder.querySelector('.superworker-mdlg-menu')
+    await otherOnly.act(async () => { menu.querySelector('.superworker-mdlg-entry[data-kind="model"]').click() })
+    await otherOnly.act(async () => { menu.querySelector('.superworker-mdlg-row').click() })
+    await otherOnly.settle()
+    assert.deepEqual(otherOnly.port.writes, [],
+      'another host\'s entry is not this row\'s to take off: the follow press of a following row writes nothing')
+  } finally {
+    await otherOnly.unmount()
+  }
+})

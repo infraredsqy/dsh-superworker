@@ -17,10 +17,8 @@ import {
   pickState,
   PLAIN_NUM_KEYS,
   pluginEventsFor,
-  routeGroupsOf,
   routeOfHost,
   rowStatedOn,
-  routeState,
   routesOfferableFor,
   rowCapabilityNote,
   rowWords,
@@ -33,6 +31,7 @@ import {
 import { useT } from '../seams/locale.ts'
 import type { PanelHost } from '../views/notice.tsx'
 import { FaultGlyph } from './marks.tsx'
+import { ModelPicker } from './model-picker.tsx'
 import { ChevronMark, CollapseCard, CommitNumberInput, CountModeInput, wholeCountCommit } from './widgets.tsx'
 
 /**
@@ -743,7 +742,22 @@ function Row(props: {
           : row.kind === 'toggle'
             ? <Toggle row={row} entry={entry} noteId={noteId} pending={pending} write={write} />
             : offerRoutes
-              ? <ModelPick row={row} entry={entry} host={modelHost} localHost={localHost} routes={props.routes} noteId={noteId} scope={scope} overridden={overridden} pending={pending} write={write} />
+              ? (
+                <ModelPicker
+                  label={words.name}
+                  describedBy={noteId}
+                  rowKey={row.key}
+                  idBase={noteId}
+                  entry={entry}
+                  routes={props.routes}
+                  host={modelHost}
+                  localHost={localHost}
+                  scope={scope}
+                  pending={pending}
+                  overridden={overridden}
+                  write={write}
+                />
+              )
               : row.kind === 'model'
                 ? <ModelText row={row} entry={entry} host={modelHost} localHost={localHost} noteId={noteId} overridden={overridden} pending={pending} write={write} />
                 : <TextBox row={row} entry={entry} noteId={noteId} revision={props.revision} overridden={overridden} pending={pending} write={write} />}
@@ -834,59 +848,6 @@ function Pick(props: {
           <option key={option} value={option}>{localizedConfigOption(t, props.row.key, option)}</option>
         ))}
         {pick.extra === null ? null : <option value={pick.extra}>{pick.extra}</option>}
-      </select>
-    </span>
-  )
-}
-
-function ModelPick(props: {
-  readonly row: ConfigRow
-  readonly entry: ConfigEntry | undefined
-  readonly host: string
-  readonly localHost: PanelHost
-  readonly routes: readonly ModelRoute[]
-  readonly noteId: string
-  readonly scope: ConfigScope
-  readonly overridden: boolean
-  readonly pending: boolean
-  readonly write: Write
-}): React.ReactElement {
-  const t = useT()
-  const held = routeState(props.entry, props.routes, props.host, props.localHost)
-  const groups = routeGroupsOf(props.routes)
-  const emptyWord = props.scope === 'node'
-    ? 'config.node.model.inherit'
-    : props.scope === 'line'
-      ? 'config.model.inherit'
-      : 'config.model.host-default'
-  return (
-    <span className="superworker-pick">
-      <select
-        aria-label={rowWords(t, props.row).name}
-        aria-describedby={props.noteId}
-        aria-disabled={props.pending ? true : undefined}
-        aria-busy={props.pending ? true : undefined}
-        value={held.value}
-        onChange={(event) => {
-          if (props.pending) return
-          const next = event.target.value
-          if (next === '') {
-            if (props.overridden) props.write(props.row.key, null, props.host)
-            return
-          }
-          if (next === held.value) return
-          props.write(props.row.key, withRouteOfHost(props.host, next))
-        }}
-      >
-        <option value="">{t(emptyWord)}</option>
-        {held.extra === null ? null : <option value={held.extra}>{held.extra}</option>}
-        {groups.map((group) => (
-          <optgroup key={group.provider} label={group.name}>
-            {group.models.map((model) => (
-              <option key={model.value} value={model.value}>{model.name}</option>
-            ))}
-          </optgroup>
-        ))}
       </select>
     </span>
   )

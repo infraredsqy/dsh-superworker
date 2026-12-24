@@ -20,7 +20,8 @@ import { currentSessionOf } from '../shared/sessions-view.ts'
 import { bridgedSessions, subscribeBridgedSessions } from '../seams/session-bridge.ts'
 import type { PanelPort } from '../seams/data.ts'
 import type { ConfigEntry, SuperworkerConfigReading } from '../../host/project-config.ts'
-import { CONFIG_PLUGINS, CORE_KNOB_ROWS, configText, KNOWN_CONFIG_ROWS, KIT_DEPENDENT_IDS, KIT_KNOB_ROWS, LOCAL_HOST, localizedConfigOption, PLAIN_NUM_KEYS, rowCapabilityNote } from '../shared/config-rows.ts'
+import type { ModelRoute } from '../../host/model-catalog.ts'
+import { CONFIG_PLUGINS, CORE_KNOB_ROWS, configText, KNOWN_CONFIG_ROWS, KIT_DEPENDENT_IDS, KIT_KNOB_ROWS, LOCAL_HOST, localizedConfigOption, PLAIN_NUM_KEYS, rowCapabilityNote, sourceOfHost } from '../shared/config-rows.ts'
 import type { ConfigPlugin, SettingsKnobRow } from '../shared/config-rows.ts'
 import type { PanelHost } from './notice.tsx'
 import { FaultGlyph } from '../shared/marks.tsx'
@@ -32,6 +33,7 @@ import { failureWord } from '../shared/words.ts'
 import { GLOBAL_PRESET_KEYS, PresetPicker, presetSwitchHasCost } from './preset-picker.tsx'
 import { ChevronMark, CollapseCard, CommitNumberInput, CountModeInput, wholeCountCommit } from '../shared/widgets.tsx'
 import { useConfigWriteLoop, type LoopNotes } from '../shared/config-write-loop.ts'
+import { ModelPicker } from '../shared/model-picker.tsx'
 import type { SettingsPrefField } from './settings-prefs.tsx'
 import { ModelRosterCard } from './roster-card.tsx'
 
@@ -43,7 +45,8 @@ export interface MachineLayer {
   /** Keys with a global config write still waiting for its read-back. */
   readonly pending: ReadonlySet<string>
   write(key: string, value: string): void
-  unset(key: string): void
+  /** `host` names one entry of a host-keyed knob (a model route); absent takes the whole cell off. */
+  unset(key: string, host?: string): void
   applyPreset(preset: 'code' | 'general'): void
   resetAll(): void
   refresh(): void
@@ -101,9 +104,9 @@ export function useMachineLayer(port: PanelPort | undefined): MachineLayer {
       if (port === undefined || !connected) return
       run([`g:${key}`], () => port.setGlobalConfig(sessionId, '', key, value))
     },
-    unset: (key: string) => {
+    unset: (key: string, host?: string) => {
       if (port === undefined || !connected) return
-      run([`g:${key}`], () => port.unsetGlobalConfig(sessionId, '', key))
+      run([`g:${key}`], () => port.unsetGlobalConfig(sessionId, '', key, host))
     },
     applyPreset: (preset: 'code' | 'general') => {
       if (port === undefined || !connected) return
@@ -497,6 +500,8 @@ function CollapsibleGroup(props: {
 export function ModulesTree(props: {
   readonly port?: PanelPort | undefined
   readonly host?: PanelHost | undefined
+  /** The live catalogue the machine's model row offers: the reading's own routes, or none while it is unread. */
+  readonly routes: readonly ModelRoute[]
   readonly mapStyle: MapStyle
   readonly mapStylePending: boolean
   readonly disabledPlugins: readonly PluggablePluginId[]
@@ -763,6 +768,13 @@ export function ModulesTree(props: {
           canExpand
           rightControl={<span className="superworker-settings-tag">{t('settings.core.badge')}</span>}
         >
+          <MachineModelRow
+            entry={entries['model']}
+            routes={props.routes}
+            host={props.host ?? LOCAL_HOST}
+            pending={props.machine.pending.has('g:model')}
+            write={(value) => (value === null ? props.machine.unset('model', props.host ?? LOCAL_HOST) : props.machine.write('model', value))}
+          />
           {CORE_KNOB_ROWS.map((spec) => (
             <React.Fragment key={spec.key}>
               {knobRowOf(spec, spec.waitsForNonZero !== undefined && configText(entries[spec.waitsForNonZero]) === '0')}
@@ -894,5 +906,54 @@ export function ModulesTree(props: {
         </div>
       ) : null}
     </div>
+  )
+}
+
+/**
+ * The machine layer's one model row: this machine's default model and thinking effort, written
+ * as this panel host's entry on the global layer — a host-keyed cell like every other model row,
+ * read through the same picker, with "follow the host's own default" as the unset state's word
+ * and the reset that takes the entry off the machine layer.
+ */
+function MachineModelRow(props: {
+  readonly entry: ConfigEntry | undefined
+  readonly routes: readonly ModelRoute[]
+  readonly host: PanelHost
+  readonly pending: boolean
+  readonly write: (value: string | null) => void
+}): React.ReactElement | null {
+  const t = useT()
+  const entry = props.entry
+  if (entry === undefined) return null
+  /* The follow press is this host's road off the layer: the question is per host, like every model
+   * row's — the cell may hold another harness's machine default while stating nothing about this
+   * one, and a follow state there takes nothing off. */
+  const overridden = sourceOfHost(entry, props.host) === 'global'
+  /* The trigger names the row's own sentence, as the config page's pickers do. */
+  const descId = 'superworker-settings-model-desc'
+  return (
+    <SubRow
+      label={t('settings.model.name')}
+      desc={t('settings.model.desc')}
+      descId={descId}
+      pending={props.pending}
+      control={(
+        <ModelPicker
+          label={t('settings.model.name')}
+          describedBy={descId}
+          rowKey="model"
+          idBase="superworker-settings-model"
+          entry={entry}
+          routes={props.routes}
+          host={props.host}
+          localHost={props.host}
+          scope="project"
+          pending={props.pending}
+          overridden={overridden}
+          write={(_key, value) => props.write(value)}
+          emptyWord="config.model.follow-host"
+        />
+      )}
+    />
   )
 }

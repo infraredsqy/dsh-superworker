@@ -33,14 +33,14 @@ import {
   pickState,
   PLUGIN_SWITCH_KEYS,
   pluginEventsFor,
+  pickerGroupsOf,
   projectPageOf,
-  routeGroupsOf,
   routeMapOf,
   routeStatedOn,
-  routeState,
   routesOfferableFor,
   rowCapabilityNote,
   rowWords,
+  selectionOfHost,
   UNLIMITED_VALUE,
 } from '../src/client/shared/config-rows.ts'
 import { createLocalePort } from '../src/client/seams/locale.ts'
@@ -352,14 +352,13 @@ test('when the reading has no value for a dropdown, no option is chosen, and non
 
 /* ── The route row: the host's live catalogue, not a declaration ───────────────────────────── */
 
-test('the route reading: unstated is the empty choice, an advertised route selects itself, an unadvertised one keeps its own option', () => {
-  const routes = [{ provider: 'zai', model: 'glm-5.4', name: 'GLM-5.4', providerName: 'Z.ai' }]
-  assert.deepEqual(routeState({ value: null, layer: 'builtin' }, routes), { value: '', unset: true, extra: null })
-  assert.deepEqual(routeState(undefined, routes), { value: '', unset: true, extra: null })
-  assert.deepEqual(routeState({ value: 'zai/glm-5.4', layer: 'cycle' }, routes),
-    { value: 'zai/glm-5.4', unset: false, extra: null })
-  assert.deepEqual(routeState({ value: 'open-design/retired', layer: 'project' }, routes),
-    { value: 'open-design/retired', unset: false, extra: 'open-design/retired' })
+test('the route reading: unstated names no host, a stated route reads for its host as stored, catalogue or not', () => {
+  assert.equal(selectionOfHost({ value: null, layer: 'builtin' }, 'dsh'), null)
+  assert.equal(selectionOfHost(undefined, 'dsh'), null)
+  assert.deepEqual(routeMapOf({ value: 'zai/glm-5.4', layer: 'cycle' }), { dsh: 'zai/glm-5.4' })
+  assert.deepEqual(routeMapOf({ value: 'open-design/retired', layer: 'project' }), { dsh: 'open-design/retired' },
+    'a route the catalogue dropped reads as it is stored — the picker keeps it a row of its own')
+  assert.deepEqual(selectionOfHost({ value: 'open-design/retired', layer: 'project' }, 'dsh'), { model: 'open-design/retired' })
 })
 
 test('routes fold into one group per provider, in the host\'s own order, and a repeated provider appends', () => {
@@ -368,11 +367,11 @@ test('routes fold into one group per provider, in the host\'s own order, and a r
     { provider: 'google', model: 'flash', name: 'Flash-Lite', providerName: 'Google' },
     { provider: 'zai', model: 'glm-4', name: 'GLM-4', providerName: 'Z.ai' },
   ]
-  assert.deepEqual(routeGroupsOf(routes), [
+  assert.deepEqual(pickerGroupsOf(routes), [
     { provider: 'zai', name: 'Z.ai', models: [{ value: 'zai/glm-5.4', name: 'GLM-5.4' }, { value: 'zai/glm-4', name: 'GLM-4' }] },
     { provider: 'google', name: 'Google', models: [{ value: 'google/flash', name: 'Flash-Lite' }] },
   ])
-  assert.deepEqual(routeGroupsOf([]), [], 'a host with no registry offers no groups, and invents none')
+  assert.deepEqual(pickerGroupsOf([]), [], 'a host with no registry offers no groups, and invents none')
 })
 
 test('model host routing and captions follow the active PanelHost', () => {
@@ -383,11 +382,9 @@ test('model host routing and captions follow the active PanelHost', () => {
   assert.equal(routesOfferableFor('dsh', 'antigravity'), false)
   assert.deepEqual(routeMapOf(entry('google/flash'), 'antigravity'), { antigravity: 'google/flash' })
 
-  const routes = [{ provider: 'google', model: 'flash', name: 'Flash', providerName: 'Google' }]
-  assert.deepEqual(
-    routeState({ value: { antigravity: 'google/flash', dsh: 'zai/glm-5.4' }, layer: 'project' }, routes, 'antigravity', 'antigravity'),
-    { value: 'google/flash', unset: false, extra: null },
-  )
+  const perHost = { antigravity: 'google/flash', dsh: 'zai/glm-5.4' }
+  assert.deepEqual(routeMapOf({ value: perHost, layer: 'project' }), { antigravity: 'google/flash', dsh: 'zai/glm-5.4' })
+  assert.deepEqual(selectionOfHost({ value: perHost, layer: 'project' }, 'antigravity', 'antigravity'), { model: 'google/flash' })
 
   const projectModelWords = rowWords(t, KNOWN_CONFIG_ROWS.model, 'antigravity')
   assert.ok(projectModelWords.caption.includes('Antigravity'))
@@ -614,6 +611,19 @@ test('node scope filters to node-layer keys, tracks node overrides, and resolves
   assert.equal(routeStatedOn(entries.split_model, 'node', 'remote-a', undefined, 'dsh'), false)
   assert.equal(modelHostOf(entries, 'node', 'dsh', 'model'), 'antigravity')
   assert.equal(modelHostOf(entries, 'node', 'dsh', 'split_model'), 'remote-a')
+})
+
+test('routeStatedOn compares the bound pair whole: the same model at different efforts is this layer\'s own statement', () => {
+  const project = entry({ dsh: 'zai/glm-5.4' }, 'project', { sources: { dsh: 'project' }, layers: ['cycle', 'project'] })
+  const machineSameModelOtherEffort = entry({ dsh: { model: 'zai/glm-5.4', effort: 'high' } }, 'global', { sources: { dsh: 'global' }, layers: ['cycle', 'project'] })
+  const machineIdentical = entry({ dsh: { model: 'zai/glm-5.4' } }, 'global', { sources: { dsh: 'global' }, layers: ['cycle', 'project'] })
+  const machineOtherModel = entry({ dsh: 'google/flash' }, 'global', { sources: { dsh: 'global' }, layers: ['cycle', 'project'] })
+  assert.equal(routeStatedOn(project, 'project', 'dsh', machineSameModelOtherEffort, 'dsh'), true,
+    'same model, different bound effort: the two layers pick different levels in force — the override ink stands')
+  assert.equal(routeStatedOn(project, 'project', 'dsh', machineIdentical, 'dsh'), false,
+    'the machine\'s identical word showing through carries no reset')
+  assert.equal(routeStatedOn(project, 'project', 'dsh', machineOtherModel, 'dsh'), true,
+    'the machine naming another model is a real difference of choice')
 })
 
 test('the node page speaks the node: every caption names this node, never the line', () => {

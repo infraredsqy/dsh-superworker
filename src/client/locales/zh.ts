@@ -166,6 +166,8 @@ export const zh = {
   'settings.core.name': '通用核心',
   'settings.core.desc': '所有工作区共享的基础对话与并发行为',
   'settings.core.badge': '始终启用',
+  'settings.model.name': '默认模型与思考强度',
+  'settings.model.desc': '本机各会话默认打开的模型与思考档位，未设置即跟随宿主自身的默认',
   'settings.core.worktree.auto': '按仓库自动（有 .git 时 fork，否则 off）',
   /* The folded drawer's machine defaults: the per-node review's two knobs, named by the same words
    * the project configuration page uses, with a machine-flavored sentence under each. */
@@ -579,7 +581,26 @@ export const zh = {
    * own layer inherits whatever DSH itself opens a session with. */
   'config.model.inherit': '继承项目配置',
   'config.model.host-default': '跟随 DSH 默认模型',
-  'config.model.host-entry.caption': '本机模型只写本机这一格；别的宿主各写自己那一格',
+  'config.model.host-default.antigravity': '跟随 Antigravity 默认模型',
+  /* The model + thinking-effort picker: the floating layer's two standing rows, its drill views,
+   * and the effort row's own three states — the two states a model with no levels and no model at
+   * all say in words, never by hiding the row. */
+  'config.model.menu.aria': '选择模型与思考强度',
+  'config.model.menu.model': '模型',
+  'config.model.menu.effort': '思考强度',
+  'config.model.menu.back': '返回',
+  'config.model.menu.search': '搜索模型',
+  'config.model.menu.search.clear': '清空搜索',
+  'config.model.menu.empty': '没有匹配的模型',
+  'config.model.follow-host': '跟随宿主默认',
+  'config.effort.model-default': '模型默认',
+  'config.effort.unsupported': '不支持',
+  'config.effort.follow-default': '跟随默认',
+  'config.effort.word.low': '低',
+  'config.effort.word.medium': '中',
+  'config.effort.word.high': '高',
+  'config.effort.word.xhigh': '极高',
+  'config.effort.word.minimal': '最小',
   'config.line.row.code.caption': '该管线是否携带代码工程套件，设置后覆盖项目配置',
   'config.line.row.test_tier.caption': '该管线的验证档位，留空则继承项目配置',
   'config.line.row.doc_sync.caption': '该管线节点收尾是否同步文档，留空则继承项目配置',
