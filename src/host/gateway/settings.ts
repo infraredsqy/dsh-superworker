@@ -36,22 +36,33 @@ function hostFlagOf(host: string): readonly string[] {
 }
 
 /**
+ * The `--effort` argument guard, spelled once for the four set doors: an effort is bound to the
+ * model route the value names, and only a non-empty word carries the flag — an absent or empty one
+ * writes the bare route, which reads as the model at its own default effort. The words layer owns
+ * every judgment about the flag (which knobs take it, what a lone effort is worth); this side only
+ * spells it on the line.
+ */
+function effortFlagOf(effort: string | undefined): readonly string[] {
+  return typeof effort === 'string' && effort.trim().length > 0 ? ['--effort', effort.trim()] : []
+}
+
+/**
  * The settings doors of one gateway instance, as one object of methods: the
  * shell class delegates each endpoint here, so a settings change lands in this
  * file and not in the assembly.
  */
 export function settingsDoors(core: GatewayCore): {
   readConfig(sessionId: SessionId, workspaceRoot: string): Promise<SuperworkerConfigReading>
-  setConfig(sessionId: SessionId, workspaceRoot: string, key: string, value: string): Promise<RecordOutcome>
+  setConfig(sessionId: SessionId, workspaceRoot: string, key: string, value: string, effort?: string): Promise<RecordOutcome>
   unsetConfig(sessionId: SessionId, workspaceRoot: string, key: string, host: string): Promise<RecordOutcome>
   readLineConfig(sessionId: SessionId, workspaceRoot: string, cycle: string): Promise<SuperworkerConfigReading>
-  setLineConfig(sessionId: SessionId, workspaceRoot: string, cycle: string, key: string, value: string): Promise<RecordOutcome>
+  setLineConfig(sessionId: SessionId, workspaceRoot: string, cycle: string, key: string, value: string, effort?: string): Promise<RecordOutcome>
   unsetLineConfig(sessionId: SessionId, workspaceRoot: string, cycle: string, key: string, host: string): Promise<RecordOutcome>
   readNodeConfig(sessionId: SessionId, workspaceRoot: string, node: string): Promise<SuperworkerConfigReading>
-  setNodeConfig(sessionId: SessionId, workspaceRoot: string, node: string, key: string, value: string): Promise<RecordOutcome>
+  setNodeConfig(sessionId: SessionId, workspaceRoot: string, node: string, key: string, value: string, effort?: string): Promise<RecordOutcome>
   unsetNodeConfig(sessionId: SessionId, workspaceRoot: string, node: string, key: string, host: string): Promise<RecordOutcome>
   readGlobalConfig(sessionId: SessionId, workspaceRoot: string): Promise<SuperworkerConfigReading>
-  setGlobalConfig(sessionId: SessionId, workspaceRoot: string, key: string, value: string): Promise<RecordOutcome>
+  setGlobalConfig(sessionId: SessionId, workspaceRoot: string, key: string, value: string, effort?: string): Promise<RecordOutcome>
   unsetGlobalConfig(sessionId: SessionId, workspaceRoot: string, key: string): Promise<RecordOutcome>
   applyGlobalPreset(sessionId: SessionId, workspaceRoot: string, preset: string): Promise<RecordOutcome>
   resetGlobalConfig(sessionId: SessionId, workspaceRoot: string): Promise<RecordOutcome>
@@ -100,8 +111,8 @@ export function settingsDoors(core: GatewayCore): {
      * move to the record-bearing tree: the settings column is the one panel door that reads its own
      * boundary, kept as it is by this node's own terms.
      */
-    async setConfig(sessionId, workspaceRoot, key, value) {
-      return writeLine(core, sessionId, workspaceRoot, ['config', 'set', key, value], (root) => root)
+    async setConfig(sessionId, workspaceRoot, key, value, effort) {
+      return writeLine(core, sessionId, workspaceRoot, ['config', 'set', key, value, ...effortFlagOf(effort)], (root) => root)
     },
 
     /**
@@ -128,8 +139,8 @@ export function settingsDoors(core: GatewayCore): {
     },
 
     /** Write one setting onto one line's layer (`config set --cycle`): the line's own policies and the plugin knobs a line may override share this one door. */
-    async setLineConfig(sessionId, workspaceRoot, cycle, key, value) {
-      return writeLine(core, sessionId, workspaceRoot, ['config', 'set', key, value, '--cycle', cycle], (root) => root)
+    async setLineConfig(sessionId, workspaceRoot, cycle, key, value, effort) {
+      return writeLine(core, sessionId, workspaceRoot, ['config', 'set', key, value, '--cycle', cycle, ...effortFlagOf(effort)], (root) => root)
     },
 
     /**
@@ -153,8 +164,8 @@ export function settingsDoors(core: GatewayCore): {
     },
 
     /** Write one setting onto one node's layer (`config set --node`): the node's own overrides and the plugin knobs a node may set share this one door. */
-    async setNodeConfig(sessionId, workspaceRoot, node, key, value) {
-      return writeLine(core, sessionId, workspaceRoot, ['config', 'set', key, value, '--node', node], (root) => root)
+    async setNodeConfig(sessionId, workspaceRoot, node, key, value, effort) {
+      return writeLine(core, sessionId, workspaceRoot, ['config', 'set', key, value, '--node', node, ...effortFlagOf(effort)], (root) => root)
     },
 
     /**
@@ -196,10 +207,10 @@ export function settingsDoors(core: GatewayCore): {
      * the person and the machine. The landing spot is the home directory's own file, judged by the
      * words layer; no project directory is required.
      */
-    async setGlobalConfig(sessionId, workspaceRoot, key, value) {
+    async setGlobalConfig(sessionId, workspaceRoot, key, value, effort) {
       const root = await rootAt(core.ctx, sessionId, workspaceRoot, 'code', resolvedGlobalRootOf)
       if (typeof root !== 'string') return root
-      const argv = ['config', 'set', key, value, '--global']
+      const argv = ['config', 'set', key, value, '--global', ...effortFlagOf(effort)]
       return landOne(core, root, argv)
     },
 

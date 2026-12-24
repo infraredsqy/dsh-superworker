@@ -62,6 +62,18 @@ import type { SuperworkerCycle, SuperworkerNode } from '../model/records.ts'
 /** The identity the shipped review plugin dedupes its rounds by: the node record's `inserted_by`. */
 export const REVIEW_INSERTED_BY = 'review'
 
+/**
+ * The durable selection the forked child's model face takes, read structurally: the complete
+ * provider/model route, with the thinking effort beside it when the selection states one — its
+ * absence is DSH's own "the model's default speaks", and the child resets to it rather than
+ * carrying any inherited effort across.
+ */
+interface ModelSelectionFace {
+  readonly provider: string
+  readonly model: string
+  readonly reasoningEffort?: string
+}
+
 /** One review round's dispatch plan: which round, which node it follows, and whether to compact first. */
 export interface ReviewForkPlan {
   /** Which round this node walks (1 = forked from the routing conversation's anchor). */
@@ -255,6 +267,8 @@ export async function openReviewSession(
   node: string,
   options: {
     readonly model?: string
+    /** The thinking effort bound to `model`, when the selection states one; its absence is the model's own default, never an inherited effort. */
+    readonly effort?: string
     readonly onOpened?: (session: string) => void
   } = {},
 ): Promise<ReviewOpenOutcome> {
@@ -381,25 +395,30 @@ export async function openReviewSession(
   // the standing preset over the inherited route, so the pipeline's own choice rides in as a
   // durable selection. A round that names no route keeps what it inherited; one that names a route
   // it cannot spell completely (a bare model word names no provider) or a child that answers no
-  // model face keeps the inherited route too — one line says so, and the round goes on.
+  // model face keeps the inherited route too — one line says so, and the round goes on. The
+  // selection is atomic either way: the effort rides only when the selection states one, and a
+  // route named without one resets to the new model's own default — no old effort is carried
+  // across, DSH's own semantics for a replaced selection.
   const named = options.model?.trim()
   if (named !== undefined && named !== '') {
     const route = fullRouteOf(named)
     if (route === undefined) {
       logLineOf(ctx, 'warn', `review round ${plan.round} of ${cycle}/${node} keeps the route it inherited: the named route is no complete provider/model selection`)
     } else {
+      const effort = options.effort?.trim()
+      const selection = { ...route, ...(effort === undefined || effort === '' ? {} : { reasoningEffort: effort }) }
       const model = childAgent !== undefined
         ? (childAgent as { model?: { select?: unknown } }).model
         : undefined
       const select =
         model !== null && typeof model === 'object' && typeof (model as { select?: unknown }).select === 'function'
-          ? (model as { select: (selection: { readonly provider: string; readonly model: string }) => void }).select.bind(model)
+          ? (model as { select: (selection: ModelSelectionFace) => void }).select.bind(model)
           : undefined
       if (select === undefined) {
         logLineOf(ctx, 'warn', `review round ${plan.round} of ${cycle}/${node} keeps the route it inherited: the forked session answers no model selection`)
       } else {
         try {
-          select(route)
+          select(selection)
         } catch (error) {
           logLineOf(ctx, 'warn', `review round ${plan.round} of ${cycle}/${node} keeps the route it inherited: ${messageOf(error)}`)
         }

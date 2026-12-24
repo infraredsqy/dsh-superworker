@@ -108,11 +108,17 @@ function candidateOf(
 
 /**
  * The one reader of a default-model field: a bare word is the id itself (the label falls back to
- * it), and an object is read for its `id` and `label` (a missing label reads as the id). Anything
- * else — an array, a number, an object without an id — states no default. The `/health` probe and
- * the `/models` reading both ask it, so the field cannot read two ways.
+ * it), and an object is read for its `id` and `label` (a missing label reads as the id), with the
+ * object form's optional default effort beside them. Anything else — an array, a number, an object
+ * without an id — states no default. The `/health` probe and the `/models` reading both ask it, so
+ * the field cannot read two ways.
  */
-function defaultModelOf(value: unknown): { readonly id: string; readonly label: string } | null {
+function defaultModelOf(value: unknown): {
+  readonly id: string
+  readonly label: string
+  readonly efforts?: readonly string[]
+  readonly defaultEffort?: string
+} | null {
   if (value === null || value === undefined) return null
   if (typeof value === 'string') {
     const id = nonEmptyString(value)
@@ -122,17 +128,37 @@ function defaultModelOf(value: unknown): { readonly id: string; readonly label: 
   const held = value
   const id = nonEmptyString(held['id'])
   if (id === null) return null
-  return { id, label: nonEmptyString(held['label']) ?? id }
+  return {
+    id,
+    label: nonEmptyString(held['label']) ?? id,
+    ...effortsOf(held['efforts']),
+    ...defaultEffortOf(held['defaultEffort']),
+  }
+}
+
+/** The reasoning-level words one metadata cell states, in the order it states them; absent when the cell is not a list of non-empty words. */
+function effortsOf(value: unknown): { readonly efforts?: readonly string[] } {
+  if (!Array.isArray(value)) return {}
+  const efforts = value.map(nonEmptyString).filter((word): word is string => word !== null)
+  return efforts.length > 0 ? { efforts } : {}
+}
+
+/** The one default-effort word a metadata cell states; absent when it is not a non-empty word. */
+function defaultEffortOf(value: unknown): { readonly defaultEffort?: string } {
+  const effort = nonEmptyString(value)
+  return effort === null ? {} : { defaultEffort: effort }
 }
 
 /**
- * One probed host with the label its default model rode in on: `/health` may answer the
- * default-model field as `{ id, label }`, and the degraded `/models` reading owes that label back —
- * not the id twice. The engine's `ProbedHost` carries the id alone (it is what the words layer
- * prints), so the label travels beside the capability, and only this half's degraded reading asks
- * for it.
+ * One probed host with the label (and the default effort, when /health states one) its default
+ * model rode in on: `/health` may answer the default-model field as `{ id, label, defaultEffort }`,
+ * or as the bare route id with the effort named beside it at the body's top level, and the degraded
+ * `/models` reading owes that metadata back — not the id twice, and not a default effort dropped on
+ * the way. The engine's `ProbedHost` carries the id alone (it is what the words layer prints), so
+ * the label and the effort travel beside the capability, and only this half's degraded reading asks
+ * for them.
  */
-type LabeledProbedHost = ProbedHost & { readonly defaultModelLabel?: string }
+type LabeledProbedHost = ProbedHost & { readonly defaultModelLabel?: string; readonly defaultModelEffort?: string }
 
 async function probeCandidate(candidate: DoorCandidate): Promise<LabeledProbedHost | null> {
   if (!pidIsAlive(candidate.pid)) return null
@@ -152,8 +178,15 @@ async function probeCandidate(candidate: DoorCandidate): Promise<LabeledProbedHo
   const host = nonEmptyString(body['host']) ?? candidate.namedHost
   if (host === null) return null
   // The one default-model reader (`defaultModelOf`): the id is what the capability carries, and
-  // the label rides beside the probed host (`LabeledProbedHost`) for the degraded /models reading.
+  // the label (and the stated default effort) ride beside the probed host (`LabeledProbedHost`)
+  // for the degraded /models reading.
   const defaultModel = defaultModelOf(body['defaultModel'])
+  /* The effort rides beside its model in either wire spelling: the object form names it inside the
+   * cell, the bare-id form at the body's top level — the cell's own word wins, the loose one is
+   * read only when the cell named none, and a body that names no model carries no effort at all. */
+  const defaultModelEffort =
+    defaultModel?.defaultEffort ??
+    (defaultModel === null ? undefined : defaultEffortOf(body['defaultEffort']).defaultEffort)
   const capabilities = Array.isArray(body['capabilities'])
     ? (body['capabilities'] as unknown[]).map(nonEmptyString).filter((word): word is string => word !== null)
     : []
@@ -170,6 +203,7 @@ async function probeCandidate(candidate: DoorCandidate): Promise<LabeledProbedHo
       requireExplicitModel,
     },
     ...(defaultModel === null ? {} : { defaultModelLabel: defaultModel.label }),
+    ...(defaultModelEffort === undefined ? {} : { defaultModelEffort }),
     token: candidate.token,
     address: candidate.address,
     startedAt: candidate.startedAt,
@@ -275,6 +309,8 @@ function modelsOf(value: unknown): HostModel[] {
       id,
       label: nonEmptyString(held['label']) ?? id,
       ...(group === null ? {} : { group }),
+      ...effortsOf(held['efforts']),
+      ...defaultEffortOf(held['defaultEffort']),
     })
   }
   return out
@@ -287,16 +323,21 @@ function modelsOf(value: unknown): HostModel[] {
  */
 export async function fetchHostModels(host: ProbedHost, timeoutMs: number = MODELS_TIMEOUT_MS): Promise<HostModelsReading> {
   const capability = host.capability
-  /* The label the probe stored beside the id (see {@link LabeledProbedHost}): the degraded answer
-   * carries what /health said about this model, not the id twice. */
-  const label = (host as LabeledProbedHost).defaultModelLabel
+  /* The label and the stated default effort the probe stored beside the id (see
+   * {@link LabeledProbedHost}): the degraded answer carries what /health said about this model,
+   * not the id twice and not an effort dropped on the way. */
+  const labeled = host as LabeledProbedHost
   const degraded = (detail: string): HostModelsReading => ({
     host: capability.host,
     supported: false,
     defaultModel:
       capability.defaultModel === null
         ? null
-        : { id: capability.defaultModel, label: label ?? capability.defaultModel },
+        : {
+            id: capability.defaultModel,
+            label: labeled.defaultModelLabel ?? capability.defaultModel,
+            ...(labeled.defaultModelEffort === undefined ? {} : { defaultEffort: labeled.defaultModelEffort }),
+          },
     models: [],
     complete: false,
     modelFormat: capability.modelFormat,

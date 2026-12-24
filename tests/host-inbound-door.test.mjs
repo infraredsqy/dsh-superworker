@@ -32,6 +32,7 @@ import {
 } from '../src/host/seams.ts'
 import { inboundDoorEnabledOf, requireExplicitModelOf } from '../src/host/settings-readers.ts'
 import { PANEL_PREF_FIELDS } from '../src/host/settings-fields.ts'
+import { discoverProbedHosts } from '../src/host/hosts-probe.ts'
 import { RECORD_DIR_NAME } from 'superworker-core'
 import { fakeAgents } from './helpers/agents-registry.mjs'
 import { pinHome } from './helpers/env.mjs'
@@ -457,6 +458,71 @@ test('open mints a session in the named workspace: attached, carrying the prompt
   }
 })
 
+test('open carries the named effort into the session beside its route', async () => {
+  const rig = doorContext({ profile: 'web' })
+  const { door, file, port } = await armedDoor(rig.ctx, { [PANEL_PREF_FIELDS.inboundDoor]: true })
+  const workspace = rigWorkspace()
+  try {
+    const token = discoveryOf(file).token
+    const answer = await knock(port, '/open', { token, method: 'POST', body: { cwd: workspace.real, prompt: 'first instruction', model: 'prov/model-x', effort: 'high' } })
+    assert.equal(answer.status, 200)
+    assert.equal(envelopeOf(answer).ok, true)
+    assert.deepEqual(
+      rig.agents.created[0].options.agentOptions,
+      { provider: 'prov', model: 'model-x', reasoningEffort: 'high' },
+      'the effort rides into the create beside the route it is bound to',
+    )
+    /* A blank effort word names nothing: the route opens at its own default. */
+    const blank = await knock(port, '/open', { token, method: 'POST', body: { cwd: workspace.real, prompt: 'second instruction', model: 'prov/model-x', effort: '   ' } })
+    assert.equal(envelopeOf(blank).ok, true)
+    assert.deepEqual(
+      rig.agents.created[1].options.agentOptions,
+      { provider: 'prov', model: 'model-x' },
+      'an effort that is all spaces names none — the selection stays atomic, the model\'s default speaks',
+    )
+    await disarmDoor(door, file)
+  } finally {
+    door.dispose()
+    workspace.cleanup()
+  }
+})
+
+test('an effort that named no route never opens on the strength alone, gated or not', async () => {
+  let requireOn = true
+  const config = {
+    [PANEL_PREF_FIELDS.inboundDoor]: true,
+    [PANEL_PREF_FIELDS.requireExplicitModel]: { get: () => requireOn },
+  }
+  const rig = doorContext({
+    services: { agentDefaultModel: { currentSelection: () => ({ provider: 'deepseek', model: 'chat', reasoningEffort: 'high' }) } },
+  })
+  const { door, file, port } = await armedDoor(rig.ctx, config)
+  const workspace = rigWorkspace()
+  try {
+    const token = discoveryOf(file).token
+    /* Gate on: an effort-only open is refused by the model's own code — the effort satisfies nothing. */
+    const gated = await knock(port, '/open', { token, method: 'POST', body: { cwd: workspace.real, prompt: 'x', effort: 'high' } })
+    assert.equal(envelopeOf(gated).ok, false)
+    assert.equal(envelopeOf(gated).code, 'model_required', 'the gate stays the model\'s own: a bare effort is no model')
+    assert.equal(rig.agents.created.length, 0)
+
+    /* Gate off: the open falls through to the host default, whole — the orphan effort is dropped,
+     * not merged onto the followed route, and the default's own effort stands. */
+    requireOn = false
+    const passed = envelopeOf(await knock(port, '/open', { token, method: 'POST', body: { cwd: workspace.real, prompt: 'x', effort: 'minimal' } }))
+    assert.equal(passed.ok, true)
+    assert.deepEqual(
+      rig.agents.created[0].options.agentOptions,
+      { provider: 'deepseek', model: 'chat', reasoningEffort: 'high' },
+      'an effort bound to no model names nothing: the followed default keeps its own effort',
+    )
+    await disarmDoor(door, file)
+  } finally {
+    door.dispose()
+    workspace.cleanup()
+  }
+})
+
 test('open refuses a workspace that holds no record directory, and opens nothing', async () => {
   const rig = doorContext()
   const { door, file, port } = await armedDoor(rig.ctx, { [PANEL_PREF_FIELDS.inboundDoor]: true })
@@ -607,6 +673,112 @@ test('GET /models reads every provider concurrently and answers defaultModel, mo
     assert.equal(envelope.complete, true, 'both providers started before either finished')
     assert.equal(started, 2)
     await disarmDoor(door, file)
+  } finally {
+    door.dispose()
+  }
+})
+
+test('GET /models carries the reasoning levels the host states, and the default route with its own', async () => {
+  const llm = {
+    listProviders: () => [{ id: 'zai', name: 'Z.ai' }],
+    listModels: async () => [{ id: 'glm-5.4', name: 'GLM-5.4' }],
+    resolveModelInfo: async () => ({
+      reasoning: {
+        efforts: [{ id: 'minimal', name: 'Minimal' }, { id: 'high', name: 'High' }],
+        defaultEffort: 'minimal',
+      },
+    }),
+  }
+  const agentDefaultModel = { currentSelection: () => ({ provider: 'zai', model: 'glm-5.4', reasoningEffort: 'high' }) }
+  const rig = doorContext({ services: { llm, agentDefaultModel } })
+  const { door, file, port } = await armedDoor(rig.ctx, { [PANEL_PREF_FIELDS.inboundDoor]: true }, { modelsTimeoutMs: 500 })
+  try {
+    const token = discoveryOf(file).token
+    const envelope = envelopeOf(await knock(port, '/models', { token, method: 'GET' }))
+    assert.equal(envelope.ok, true)
+    assert.deepEqual(envelope.models, [
+      { id: 'zai/glm-5.4', label: 'GLM-5.4', group: 'Z.ai', efforts: ['minimal', 'high'], defaultEffort: 'minimal' },
+    ], 'the levels ride the /models entries exactly as the registry stated them')
+    assert.deepEqual(envelope.defaultModel, {
+      id: 'zai/glm-5.4',
+      label: 'GLM-5.4',
+      efforts: ['minimal', 'high'],
+      defaultEffort: 'high',
+    }, 'the default route answers the deployment\'s own named effort, with the model\'s levels beside it')
+    await disarmDoor(door, file)
+  } finally {
+    door.dispose()
+  }
+})
+
+test('GET /health keeps the deployment default whole: the route id, and its effort when one is named', async () => {
+  const rig = doorContext({
+    services: { agentDefaultModel: { currentSelection: () => ({ provider: 'zai', model: 'glm-5.4', reasoningEffort: 'high' }) } },
+  })
+  const { door, file, port } = await armedDoor(rig.ctx, { [PANEL_PREF_FIELDS.inboundDoor]: true })
+  try {
+    const token = discoveryOf(file).token
+    const envelope = envelopeOf(await knock(port, '/health', { token, method: 'GET' }))
+    assert.equal(envelope.ok, true)
+    assert.equal(envelope.defaultModel, 'zai/glm-5.4', 'the route id keeps the wire shape every reader parses today')
+    assert.equal(envelope.defaultEffort, 'high', 'the deployment\'s own effort rides beside its route')
+    await disarmDoor(door, file)
+  } finally {
+    door.dispose()
+  }
+})
+
+test('GET /health names no effort cell when the deployment states none', async () => {
+  const rig = doorContext({
+    services: { agentDefaultModel: { currentSelection: () => ({ provider: 'zai', model: 'glm-5.4' }) } },
+  })
+  const { door, file, port } = await armedDoor(rig.ctx, { [PANEL_PREF_FIELDS.inboundDoor]: true })
+  try {
+    const token = discoveryOf(file).token
+    const envelope = envelopeOf(await knock(port, '/health', { token, method: 'GET' }))
+    assert.equal(envelope.defaultModel, 'zai/glm-5.4')
+    assert.equal('defaultEffort' in envelope, false, 'nothing is invented: no effort in the deployment, no cell in the answer')
+    await disarmDoor(door, file)
+  } finally {
+    door.dispose()
+  }
+})
+
+/* ── the probe loopback: this door's /health read the way the machine's own scan reads it ── */
+
+test('The discovery probe reads this door\'s /health whole: the route id, and the effort named beside it', async () => {
+  const rig = doorContext({
+    services: { agentDefaultModel: { currentSelection: () => ({ provider: 'zai', model: 'glm-5.4', reasoningEffort: 'high' }) } },
+  })
+  const { door, file } = await armedDoor(rig.ctx, { [PANEL_PREF_FIELDS.inboundDoor]: true })
+  try {
+    /* The real loopback: the door's own discovery record under the pinned home goes through the
+     * host half's real probe — the same scan-and-knock a foreign harness's sidecar makes. The door
+     * answers the default model as the bare route id with its effort beside it, and the probe must
+     * keep the whole cell, not the id alone. */
+    const probed = await discoverProbedHosts(pinned.home)
+    const own = probed.find((host) => host.capability.host === DOOR_HOST_NAME)
+    assert.ok(own !== undefined, 'the door\'s own discovery record is found and probed')
+    assert.equal(own.capability.defaultModel, 'zai/glm-5.4', 'the bare-id /health spelling reads as the route id')
+    assert.equal(own.defaultModelLabel, 'zai/glm-5.4', 'the string form\'s label is the id itself, the reading it always fell back to')
+    assert.equal(own.defaultModelEffort, 'high', 'the effort the door named at the body\'s top level rides beside the probed host, where the degraded /models reading takes it back')
+    await disarmDoor(door, file)
+
+    /* The second life names no effort: the probe invents none. */
+    const bare = doorContext({
+      services: { agentDefaultModel: { currentSelection: () => ({ provider: 'zai', model: 'glm-5.4' }) } },
+    })
+    const armed = await armedDoor(bare.ctx, { [PANEL_PREF_FIELDS.inboundDoor]: true })
+    try {
+      const again = await discoverProbedHosts(pinned.home)
+      const bareOwn = again.find((host) => host.capability.host === DOOR_HOST_NAME)
+      assert.ok(bareOwn !== undefined, 'the re-armed door is found again')
+      assert.equal(bareOwn.capability.defaultModel, 'zai/glm-5.4')
+      assert.equal('defaultModelEffort' in bareOwn, false, 'no effort in the deployment, none in the probe\'s reading')
+      await disarmDoor(armed.door, armed.file)
+    } finally {
+      armed.door.dispose()
+    }
   } finally {
     door.dispose()
   }

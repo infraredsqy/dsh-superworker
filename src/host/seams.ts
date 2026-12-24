@@ -29,6 +29,7 @@ import { projectRootOf } from 'superworker-core'
 /* The declaration merges for these services live on the package entries; type-only, nothing enters the runtime. */
 import type {} from '@deepseek-ai/dsh-agent'
 import type { AgentOptions, AgentRegistry } from '@deepseek-ai/dsh-agent'
+import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { AgentToolSource } from './agent-tools.ts'
 
@@ -224,31 +225,56 @@ export function workspaceRegistryOf(ctx: Context): WorkspaceRegistryPort | undef
 }
 
 /**
- * The model selection a fresh session opens with: the route the dispatch named when it named one, else
- * the deployment's current choice (the same one a session opened through the host's own surface gets).
- * The service that knows the default is asked for by name on the spot, structurally — a host without
- * it (or one whose answer cannot be read) omits the selection and the loop's own defaults apply.
+ * The model selection a fresh session opens with: the route the dispatch named when it named one,
+ * else the deployment's current choice (the same one a session opened through the host's own surface
+ * gets). The service that knows the default is asked for by name on the spot, structurally — a host
+ * without it (or one whose answer cannot be read) omits the selection and the loop's own defaults apply.
+ *
+ * The thinking effort rides the same two ways DSH's own selection does: a route the dispatch named
+ * carries only the effort that came bound to it (an effort that named no route is dropped — it names
+ * nothing on its own), and a session that follows the host's default carries that default's own
+ * effort complete — model and effort travel together, the way the deployment's picker wrote them.
+ * An effort is never invented: whatever is absent stays absent, and DSH's own atomic semantics put
+ * the adapter default back in charge of a selection that names no effort.
  */
-export function modelSelectionOf(ctx: Context, named?: string): AgentOptions | undefined {
+export function modelSelectionOf(ctx: Context, named?: string, effort?: string): AgentOptions | undefined {
+  const asked = routeOf(named)
+  if (asked !== undefined) return withReasoningEffortOf(asked, effort)
   const source = ctx.get('agentDefaultModel') as { currentSelection?: () => unknown } | undefined
-  if (source === undefined || typeof source.currentSelection !== 'function') return routeOf(named)
+  if (source === undefined || typeof source.currentSelection !== 'function') return undefined
   let picked: unknown
   try {
     picked = source.currentSelection()
   } catch {
-    return routeOf(named)
+    return undefined
   }
-  const asked = routeOf(named)
-  if (asked !== undefined) return asked
   if (picked === null || typeof picked !== 'object') return undefined
-  const held = picked as { provider?: unknown; model?: unknown }
+  const held = picked as { provider?: unknown; model?: unknown; reasoningEffort?: unknown }
   const provider = nonEmpty(held.provider)
   const model = nonEmpty(held.model)
   if (provider === undefined && model === undefined) return undefined
+  const effortWord = nonEmpty(held.reasoningEffort)
   return {
     ...(provider === undefined ? {} : { provider }),
     ...(model === undefined ? {} : { model }),
+    ...(effortWord === undefined ? {} : { reasoningEffort: reasoningEffortOf(effortWord) }),
   }
+}
+
+/**
+ * The effort one named route opens with, as DSH's AgentOptions carry it: only an effort the caller
+ * actually named rides beside its route, and an empty word names none — the selection stays atomic,
+ * the adapter default answering for it. This is the one place a wire word becomes the host's branded
+ * effort id; nothing here judges which words a model serves.
+ */
+function withReasoningEffortOf(route: AgentOptions, effort: string | undefined): AgentOptions {
+  const word = nonEmptyTrimmed(effort)
+  return word === undefined ? route : { ...route, reasoningEffort: reasoningEffortOf(word) }
+}
+
+/** The wire word as DSH's own branded effort id: the host's one spelling of the cast, no validation. */
+function reasoningEffortOf(word: string): ReasoningEffortId {
+  return word as ReasoningEffortId
 }
 
 /**

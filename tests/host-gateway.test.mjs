@@ -13,7 +13,7 @@
  */
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { SuperworkerRecordsGateway } from '../src/host/gateway.ts'
 import { RecordsPump } from '../src/host/pump.ts'
@@ -852,6 +852,91 @@ test('A landed global config write reaches the entry too: the code write forward
     assert.equal(knob.ok, true, knob.detail)
     assert.deepEqual(landed, [['config', 'set', 'code', 'off', '--global']], 'a non-code global write reached the entry')
   })
+})
+
+test('The model write carries its effort on every layer door: bound beside the route, or the bare route alone', async () => {
+  /* The four set doors forward an effort as `--effort` on the same one-host entry the route lands
+   * on — the words layer owns every judgment about the flag, this side only spells it. The bound
+   * shape is read back off each layer's own file, so the reading and the write describe one config. */
+  await withStage(await project(), async (stage) => {
+    /* The routes cell is read off the live registry, so the context carries a stand-in `llm`:
+     * one provider, one route, and the precise resolve stating that route's levels — the same
+     * face `modelRoutesOf` fetches by the `llm` service name in production. */
+    const llm = {
+      listProviders: () => [{ id: 'zai', name: 'Z.ai' }],
+      listModels: async () => [{ id: 'glm-5.4', name: 'GLM-5.4' }],
+      resolveModelInfo: async () => ({
+        reasoning: {
+          efforts: [{ id: 'minimal', name: 'Minimal' }, { id: 'high', name: 'High' }],
+          defaultEffort: 'minimal',
+        },
+      }),
+    }
+    const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root, services: { llm } }).ctx)
+
+    /* The project layer: the bound entry lands whole, and the read-back carries it. */
+    const bound = await gateway.setConfig('s1', '', 'model', 'zai/glm-5.4', 'high')
+    assert.equal(bound.ok, true, bound.detail)
+    assert.deepEqual(configOnDisk(stage.root).model, { dsh: { model: 'zai/glm-5.4', effort: 'high' } }, 'the effort landed bound to its route')
+    const readBack = await gateway.readConfig('s1', '')
+    assert.equal(readBack.ok, true, String(readBack.refusal?.detail ?? ''))
+    assert.deepEqual(
+      readBack.entries['model']?.value,
+      { dsh: { model: 'zai/glm-5.4', effort: 'high' } },
+      'the latest read-back carries the bound selection the write landed',
+    )
+    /* The routes cell the panel reads beside the values: the live registry, efforts included —
+     * deep-equal whole, so a read-back that loses the levels or the default goes red here. */
+    assert.deepEqual(
+      readBack.routes,
+      [
+        {
+          provider: 'zai',
+          model: 'glm-5.4',
+          name: 'GLM-5.4',
+          providerName: 'Z.ai',
+          efforts: ['minimal', 'high'],
+          defaultEffort: 'minimal',
+        },
+      ],
+      'the read-back routes carry the registry\'s own levels and default beside the values',
+    )
+
+    /* No effort named: the bare route lands, and the engine stores it in the older bare-string
+     * spelling — the same legal shape an old record carries, read as the model at its own default. */
+    const bare = await gateway.setConfig('s1', '', 'model', 'zai/glm-5.4', '')
+    assert.equal(bare.ok, true, bare.detail)
+    assert.deepEqual(configOnDisk(stage.root).model, { dsh: 'zai/glm-5.4' }, 'an empty effort writes the bare route — the binding resets')
+
+    /* The machine layer: the global spelling with the flag beside it. */
+    const global = await gateway.setGlobalConfig('s1', '', 'model', 'zai/glm-5.4', 'high')
+    assert.equal(global.ok, true, global.detail)
+    const machine = JSON.parse(readFileSync(join(pinned.home, '.superworker', 'config.json'), 'utf8'))
+    assert.deepEqual(machine.model, { dsh: { model: 'zai/glm-5.4', effort: 'high' } }, 'the machine layer landed the bound entry too')
+
+    /* A scalar knob takes no effort: the words layer refuses the flag, and the refusal surfaces
+     * as the door's own outcome — nothing is filtered on this side. */
+    const refused = await gateway.setConfig('s1', '', 'test_tier', 'minimal', 'high')
+    assert.equal(refused.ok, false, 'a scalar knob takes no effort: the engine refuses the line')
+    assert.match(String(refused.detail ?? ''), /--effort/)
+  })
+
+  /* The line and node doors share the same flag spelling, over a record that holds a line and a node:
+   * the line layer is the cycle record's own policies slot, the node layer the node directory's file. */
+  const tree = recordTree('model-effort')
+  try {
+    const gateway = new SuperworkerRecordsGateway(fakeContext({ root: tree }).ctx)
+    const line = await gateway.setLineConfig('s1', '', 'c-1', 'model', 'zai/glm-5.4', 'minimal')
+    assert.equal(line.ok, true, line.detail)
+    const state = JSON.parse(readFileSync(join(tree, '.superworker', 'state.json'), 'utf8'))
+    assert.deepEqual(state.cycles[0].policies?.model, { dsh: { model: 'zai/glm-5.4', effort: 'minimal' } }, 'the line layer landed its own bound entry')
+    const node = await gateway.setNodeConfig('s1', '', 'n-1', 'model', 'zai/glm-5.4', 'low')
+    assert.equal(node.ok, true, node.detail)
+    const nodeConfig = JSON.parse(readFileSync(join(tree, '.superworker', 'nodes', 'n-1', 'config.json'), 'utf8'))
+    assert.deepEqual(nodeConfig.model, { dsh: { model: 'zai/glm-5.4', effort: 'low' } }, 'the node layer landed its own bound entry')
+  } finally {
+    rmSync(tree, { recursive: true, force: true })
+  }
 })
 
 test('A landed preset backfill reaches the entry: the preset\'s code line forwards, its other fields stay silent', async () => {

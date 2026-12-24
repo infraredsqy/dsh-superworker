@@ -27,7 +27,8 @@
  *
  * The door carries three interfaces only — `GET /health`, `GET /models` and `POST /open` — the
  * same open/health/models set the external route keeps, with no completion callback. `/open`
- * carries `{ cwd, prompt, model? }` and requires the record tree: a workspace without
+ * carries `{ cwd, prompt, model?, effort? }` — the thinking effort riding only beside the model it
+ * is bound to — and requires the record tree: a workspace without
  * `.superworker/` is refused by name, the same gate the sidecar's own executor applies before it
  * opens anything. Answers share one envelope: `200 { ok: true, protocolVersion, … }` for what a
  * call carried — the open answer names the session it created — and
@@ -328,7 +329,8 @@ async function doorOpen(handle: DoorHandle, body: Record<string, unknown>): Prom
   const cwd = fieldOf(body, 'cwd')
   const prompt = fieldOf(body, 'prompt')
   const model = body['model']
-  if (cwd === undefined || prompt === undefined || (model !== undefined && typeof model !== 'string')) {
+  const effort = body['effort']
+  if (cwd === undefined || prompt === undefined || (model !== undefined && typeof model !== 'string') || (effort !== undefined && typeof effort !== 'string')) {
     return badRequest('invalid_body')
   }
   /* The shape is valid, the policy comes next and the workspace is checked last: a host whose
@@ -336,7 +338,9 @@ async function doorOpen(handle: DoorHandle, body: Record<string, unknown>): Prom
    * session is minted. On is the factory (`settings-fields.ts`), the same factory that opens this
    * door — so an external open that names no model is refused rather than spending this host's
    * quota on whichever default happens to be configured, and turning it off is a deployment's own
-   * decision to let unnamed opens through. */
+   * decision to let unnamed opens through. The gate stays the model's own: an effort names nothing
+   * without the route it is bound to, so an effort-only request is refused the same way and never
+   * opens on the strength alone. */
   if (requireExplicitModelOf(handle.config) && (typeof model !== 'string' || model.trim().length === 0)) {
     return refusedAnswer(
       'model_required',
@@ -353,7 +357,7 @@ async function doorOpen(handle: DoorHandle, body: Record<string, unknown>): Prom
   if (recordDir === undefined || !recordDir.isDirectory()) {
     return refusedAnswer('no_record_directory', `the workspace at ${root} holds no ${RECORD_DIR_NAME}/ directory to open a session in`)
   }
-  const opened = await openDispatchSession(handle.ctx, root, prompt, model)
+  const opened = await openDispatchSession(handle.ctx, root, prompt, model, effort)
   if (!opened.ok) {
     return refusedAnswer('open_failed', `${opened.code}${opened.detail === undefined ? '' : `: ${opened.detail}`}`)
   }
@@ -383,11 +387,15 @@ async function handleDoorCall(
     }
     const sel = modelSelectionOf(handle.ctx)
     const defaultModel = routeIdOf(sel?.provider, sel?.model)
+    const defaultEffort = nonEmpty(sel?.reasoningEffort)
     return carried({
       kind: DOOR_KIND,
       host: DOOR_HOST_NAME,
       modelFormat: '<provider>/<model>',
       ...(defaultModel === undefined ? {} : { defaultModel }),
+      /* The deployment's own default effort rides beside its route, so a caller that follows the
+       * host default can follow the whole selection; absent when the deployment named none. */
+      ...(defaultEffort === undefined ? {} : { defaultEffort }),
       capabilities: [...DOOR_CAPABILITIES],
       requireExplicitModel: requireExplicitModelOf(handle.config),
       pid: process.pid,

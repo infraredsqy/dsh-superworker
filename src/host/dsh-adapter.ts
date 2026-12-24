@@ -91,6 +91,12 @@ export interface SessionOpenOptions {
    */
   readonly model?: string
   /**
+   * The thinking effort bound to `model` (a host's own reasoning-level word): it opens only beside
+   * the route that named it, and its absence is the model's own default — no old effort is ever
+   * carried onto a selection that names none (DSH's atomic selection semantics).
+   */
+  readonly effort?: string
+  /**
    * Runs once the session is minted and alive, before its first instruction
    * goes in — the earliest point a caller can start watching it, ahead of
    * every event the round will emit. Best effort: a throwing hook does not
@@ -333,7 +339,7 @@ export async function openNodeSession(
   if ('code' in preset) return preset
 
   const opened = mintSessionId()
-  const selection = modelSelectionOf(ctx, options?.model)
+  const selection = modelSelectionOf(ctx, options?.model, options?.effort)
 
   /* The workspace-touching stretch, queued: create the session under the root, join it to that one
    * workspace, arm the watch point, hand the prompt over, then note the session. */
@@ -370,12 +376,16 @@ export async function openNodeSession(
  * @param cwd - The workspace root the caller named, verbatim; the canonical spelling is taken here.
  * @param prompt - The first instruction, verbatim; a blank one refuses.
  * @param model - The route this session opens with, when the caller named one.
+ * @param effort - The thinking effort bound to that route, when the caller named one; it opens only
+ *   beside a named route, and an effort that arrived without one names nothing on its own — the
+ *   host default then speaks whole, as it always does.
  */
 export async function openDispatchSession(
   ctx: Context,
   cwd: string,
   prompt: string,
   model?: string,
+  effort?: string,
 ): Promise<SessionOpenOutcome> {
   const side = sessionSideOf(ctx)
   if ('code' in side) return side
@@ -389,7 +399,7 @@ export async function openDispatchSession(
   const preset = await presetSideOf(ctx)
   if ('code' in preset) return preset
   const opened = mintSessionId()
-  const selection = modelSelectionOf(ctx, model)
+  const selection = modelSelectionOf(ctx, model, effort)
   try {
     const agent = await inLine(root, () =>
       openSessionSides(ctx, side, root, 'the session a foreign harness opened through the inbound door', opened, prompt, preset, selection),
@@ -443,6 +453,7 @@ export function dshAdapterOf(
       if (request.inserted_by === REVIEW_INSERTED_BY) {
         const review = await openReviewSession(ctx, sessionId, workspaceRoot, cycle, node, {
           ...(request.model === undefined ? {} : { model: request.model }),
+          ...(request.effort === undefined ? {} : { effort: request.effort }),
           ...(onOpened === undefined ? {} : { onOpened: (session) => onOpened(session, cycle) }),
         })
         if (!review.ok) {
@@ -469,6 +480,7 @@ export function dshAdapterOf(
       const outcome = await openNodeSession(ctx, sessionId, workspaceRoot, cycle, node, {
         ...(onOpened === undefined ? {} : { onOpened: (session) => onOpened(session, cycle) }),
         ...(request.model === undefined ? {} : { model: request.model }),
+        ...(request.effort === undefined ? {} : { effort: request.effort }),
       })
       /* The refusal travels with its code, not only its detail: `prompt-missing` carries the cell
        * (`cycle/node`) as its detail, and that sentence alone cannot be told apart from the other

@@ -229,6 +229,30 @@ test('the pipeline model route lands on the forked child before the task goes in
   assert.deepEqual(scene.warnings, [])
 })
 
+test('the dispatch\'s effort rides the durable selection beside its route', async () => {
+  const scene = rig({ rounds: 1 })
+  const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1', { model: 'deepseek/deepseek-chat', effort: 'high' })
+  assert.equal(outcome.ok, true)
+  assert.deepEqual(
+    scene.calls.selection,
+    [{ provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'high' }],
+    'the effort is bound to the route it came with, on the child\'s durable selection',
+  )
+  assert.deepEqual(scene.warnings, [])
+})
+
+test('a route named without an effort selects atomically: the selection states none, so the new model\'s default speaks', async () => {
+  const scene = rig({ rounds: 1 })
+  const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1', { model: 'deepseek/deepseek-chat', effort: '   ' })
+  assert.equal(outcome.ok, true)
+  assert.deepEqual(
+    scene.calls.selection,
+    [{ provider: 'deepseek', model: 'deepseek-chat' }],
+    'no effort stated on the selection: the child resets to the model\'s own default instead of inheriting any old effort',
+  )
+  assert.deepEqual(scene.warnings, [])
+})
+
 test('a bare model word names no complete selection: the child keeps the inherited route, one line says so', async () => {
   const scene = rig({})
   const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1', { model: 'big-model' })

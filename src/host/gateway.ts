@@ -222,9 +222,11 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * Write one project setting. Always changes the project layer: no `--global`, since that layer
    * follows the user, while this panel cell edits what belongs to this workspace.
    * @param workspaceRoot - The workspace root to write; an empty string means this session's own root.
+   * @param effort - The thinking effort bound to the model route the value names, when one is
+   *   written; the words layer judges the flag, and a bare route writes as the model's own default.
    */
-  async setConfig(sessionId: SessionId, workspaceRoot: string, key: string, value: string): Promise<RecordOutcome> {
-    return this.#settings.setConfig(sessionId, workspaceRoot, key, value)
+  async setConfig(sessionId: SessionId, workspaceRoot: string, key: string, value: string, effort?: string): Promise<RecordOutcome> {
+    return this.#settings.setConfig(sessionId, workspaceRoot, key, value, effort)
   }
 
   /**
@@ -249,9 +251,10 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * Write one setting onto one line's layer (`config set --cycle`).
    * @param workspaceRoot - The workspace root to write; an empty string means this session's own root.
    * @param cycle - Which line to write, by line id.
+   * @param effort - The thinking effort bound to the model route the value names, when one is written.
    */
-  async setLineConfig(sessionId: SessionId, workspaceRoot: string, cycle: string, key: string, value: string): Promise<RecordOutcome> {
-    return this.#settings.setLineConfig(sessionId, workspaceRoot, cycle, key, value)
+  async setLineConfig(sessionId: SessionId, workspaceRoot: string, cycle: string, key: string, value: string, effort?: string): Promise<RecordOutcome> {
+    return this.#settings.setLineConfig(sessionId, workspaceRoot, cycle, key, value, effort)
   }
 
   /**
@@ -277,9 +280,10 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * Write one setting onto one node's layer (`config set --node`).
    * @param workspaceRoot - The workspace root to write; an empty string means this session's own root.
    * @param node - Which node to write, by node id.
+   * @param effort - The thinking effort bound to the model route the value names, when one is written.
    */
-  async setNodeConfig(sessionId: SessionId, workspaceRoot: string, node: string, key: string, value: string): Promise<RecordOutcome> {
-    return this.#settings.setNodeConfig(sessionId, workspaceRoot, node, key, value)
+  async setNodeConfig(sessionId: SessionId, workspaceRoot: string, node: string, key: string, value: string, effort?: string): Promise<RecordOutcome> {
+    return this.#settings.setNodeConfig(sessionId, workspaceRoot, node, key, value, effort)
   }
 
   /**
@@ -305,9 +309,10 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * Write one setting onto the machine layer (`config set --global`): the layer that travels with
    * the person and the machine.
    * @param workspaceRoot - The workspace root to resolve against; an empty string falls back to the session's root or home directory.
+   * @param effort - The thinking effort bound to the model route the value names, when one is written.
    */
-  async setGlobalConfig(sessionId: SessionId, workspaceRoot: string, key: string, value: string): Promise<RecordOutcome> {
-    return this.#settings.setGlobalConfig(sessionId, workspaceRoot, key, value)
+  async setGlobalConfig(sessionId: SessionId, workspaceRoot: string, key: string, value: string, effort?: string): Promise<RecordOutcome> {
+    return this.#settings.setGlobalConfig(sessionId, workspaceRoot, key, value, effort)
   }
 
   /**

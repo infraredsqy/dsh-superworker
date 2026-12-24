@@ -111,8 +111,10 @@ export interface SuperworkerConfigReading {
    *
    * It rides on the reading for the same reason the candidate words do: the side that draws a control
    * spells no vocabulary of its own. This one is not a declaration though — it is the live registry, so
-   * it is read at the same moment as the values and goes stale exactly when they do. Absent means this
-   * host carries no model registry; the row then offers nothing and still takes a typed route.
+   * it is read at the same moment as the values and goes stale exactly when they do. Each route carries
+   * the reasoning levels its model serves, and the level it opens at when none is named, exactly as the
+   * host's own registry states them; absent means this host carries no model registry, or states no
+   * levels for that model — the row then offers nothing and still takes a typed route.
    */
   readonly routes?: readonly ModelRoute[]
   /**

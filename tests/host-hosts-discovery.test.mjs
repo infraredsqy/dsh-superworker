@@ -358,6 +358,78 @@ test('the degraded /models reading carries the label the /health default model r
   }
 })
 
+test('the /models reasoning levels ride the targeted reading, and the degraded one keeps /health\'s default effort', async () => {
+  const fakeHome = join(tmpdir(), `sw-hosts-effort-test-${Date.now()}-${Math.random().toString(16).slice(2)}`)
+  const restoreEnv = pinDiscoveryEnv(fakeHome)
+  const doorsDir = globalDoorsDir(fakeHome)
+  mkdirSync(doorsDir, { recursive: true })
+
+  const servingToken = 'serving-token-1234567890abcde'
+  const degradedToken = 'degraded-token-1234567890abc'
+  const serving = await startHost('serving', {
+    token: servingToken,
+    defaultModel: 'zhipu/glm-5.3-flash',
+    modelFormat: '<provider>/<model>',
+    capabilities: ['models'],
+    models: {
+      body: {
+        ok: true,
+        protocolVersion: '1',
+        host: 'serving',
+        defaultModel: { id: 'zhipu/glm-5.3-flash', label: 'GLM-5.3 Flash', efforts: ['minimal', 'high'], defaultEffort: 'high' },
+        models: [
+          { id: 'zhipu/glm-5.3-flash', label: 'GLM-5.3 Flash', group: 'Zhipu', efforts: ['minimal', 'high'], defaultEffort: 'high' },
+          { id: 'zhipu/glm-5.3', label: 'GLM-5.3', group: 'Zhipu' },
+        ],
+        complete: true,
+      },
+    },
+  })
+  /* A host that serves no /models but states the default effort beside its route on /health: the
+   * degraded reading owes that effort back the same way it owes the label. */
+  const degraded = await startHost('degraded', {
+    token: degradedToken,
+    defaultModel: { id: 'zhipu/glm-5.3-flash', label: 'GLM-5.3 Flash', defaultEffort: 'high' },
+    modelFormat: '<provider>/<model>',
+    models: { status: 404 },
+  })
+
+  try {
+    writeDoor(join(doorsDir, `serving-${process.pid}.json`), doorRecord('serving', serving.port, servingToken))
+    writeDoor(join(doorsDir, `degraded-${process.pid}.json`), doorRecord('degraded', degraded.port, degradedToken))
+
+    const served = await answer(['hosts', '--models', 'serving', '--json'], hostsIO(fakeHome))
+    assert.equal(served.code, 0)
+    assert.deepEqual(JSON.parse(served.stdout).models, {
+      host: 'serving',
+      supported: true,
+      defaultModel: { id: 'zhipu/glm-5.3-flash', label: 'GLM-5.3 Flash', efforts: ['minimal', 'high'], defaultEffort: 'high' },
+      models: [
+        { id: 'zhipu/glm-5.3-flash', label: 'GLM-5.3 Flash', group: 'Zhipu', efforts: ['minimal', 'high'], defaultEffort: 'high' },
+        { id: 'zhipu/glm-5.3', label: 'GLM-5.3', group: 'Zhipu' },
+      ],
+      complete: true,
+      modelFormat: '<provider>/<model>',
+      requireExplicitModel: null,
+    }, 'the levels ride each entry exactly as the host stated them; a model without them stays without')
+
+    const fallen = await answer(['hosts', '--models', 'degraded', '--json'], hostsIO(fakeHome))
+    assert.equal(fallen.code, 0)
+    const fallenModels = JSON.parse(fallen.stdout).models
+    assert.equal(fallenModels.supported, false)
+    assert.deepEqual(
+      fallenModels.defaultModel,
+      { id: 'zhipu/glm-5.3-flash', label: 'GLM-5.3 Flash', defaultEffort: 'high' },
+      'the degraded answer carries /health\'s default effort beside the label',
+    )
+  } finally {
+    serving.server.close()
+    degraded.server.close()
+    restoreEnv()
+    rmSync(fakeHome, { recursive: true, force: true })
+  }
+})
+
 test('GET /models distinguishes invalid JSON from a non-object JSON body', async () => {
   const fakeHome = join(tmpdir(), `sw-hosts-bad-models-${Date.now()}-${Math.random().toString(16).slice(2)}`)
   const restoreEnv = pinDiscoveryEnv(fakeHome)

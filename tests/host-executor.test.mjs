@@ -23,6 +23,7 @@ import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { executorOf, openConsultSession, openConductSession, openInitSession, openNodeSession, openRouteSession, openUnassignedSession } from '../src/host/executor.ts'
+import { openDispatchSession } from '../src/host/dsh-adapter.ts'
 import { UNASSIGNED_PROMPT } from 'superworker-core'
 import { PER_ROOT_STATE_CAP } from '../src/host/bounded-map.ts'
 import { canonicalRootOf } from '../src/host/seams.ts'
@@ -619,6 +620,67 @@ test('No default model selection in the deployment: no agentOptions, the loop\'s
   await opened(rigging.agents.created)
   await pending
   assert.equal(rigging.agents.created[0].options.agentOptions, undefined)
+})
+
+test('The deployment\'s default selection carries its effort whole: model and effort open together', async () => {
+  const rigging = await rig({ defaultModel: { currentSelection: () => ({ provider: 'deepseek', model: 'chat', reasoningEffort: 'high' }) } })
+  const pending = openNodeSession(rigging.ctx, 's1', rigging.root, rigging.cycle, rigging.node)
+  await opened(rigging.agents.created)
+  await pending
+  assert.deepEqual(
+    rigging.agents.created[0].options.agentOptions,
+    { provider: 'deepseek', model: 'chat', reasoningEffort: 'high' },
+    'following the host default keeps the effort the deployment named — it is never dropped on the way in',
+  )
+})
+
+test('A default selection that names no effort opens without one: the model\'s own default speaks', async () => {
+  const rigging = await rig({ defaultModel: { currentSelection: () => ({ provider: 'deepseek', model: 'chat' }) } })
+  const pending = openNodeSession(rigging.ctx, 's1', rigging.root, rigging.cycle, rigging.node)
+  await opened(rigging.agents.created)
+  await pending
+  assert.deepEqual(
+    rigging.agents.created[0].options.agentOptions,
+    { provider: 'deepseek', model: 'chat' },
+    'nothing is invented: no effort in the deployment, no effort on the session',
+  )
+})
+
+test('A dispatch that names a route and its effort opens with both', async () => {
+  const rigging = await rig({ defaultModel: { currentSelection: () => ({ provider: 'deepseek', model: 'chat', reasoningEffort: 'high' }) } })
+  const pending = openNodeSession(rigging.ctx, 's1', rigging.root, rigging.cycle, rigging.node, { model: 'zai/glm-5.4', effort: 'minimal' })
+  await opened(rigging.agents.created)
+  await pending
+  assert.deepEqual(
+    rigging.agents.created[0].options.agentOptions,
+    { provider: 'zai', model: 'glm-5.4', reasoningEffort: 'minimal' },
+    'the named route wins, and its own named effort rides beside it — no default effort leaks in',
+  )
+})
+
+test('A dispatch that names a route without an effort resets to the model\'s default: no old effort is carried across', async () => {
+  const rigging = await rig({ defaultModel: { currentSelection: () => ({ provider: 'deepseek', model: 'chat', reasoningEffort: 'high' }) } })
+  const pending = openNodeSession(rigging.ctx, 's1', rigging.root, rigging.cycle, rigging.node, { model: 'zai/glm-5.4' })
+  await opened(rigging.agents.created)
+  await pending
+  assert.deepEqual(
+    rigging.agents.created[0].options.agentOptions,
+    { provider: 'zai', model: 'glm-5.4' },
+    'the selection is atomic: a route named without an effort opens at that model\'s own default, never the deployment\'s old effort',
+  )
+})
+
+test('An effort that named no route is not a selection: the host default speaks whole, the orphan effort is dropped', async () => {
+  const rigging = await rig({ defaultModel: { currentSelection: () => ({ provider: 'deepseek', model: 'chat', reasoningEffort: 'high' }) } })
+  const pending = openDispatchSession(rigging.ctx, rigging.root, 'the caller\'s own instruction', undefined, 'minimal')
+  await opened(rigging.agents.created)
+  const outcome = await pending
+  assert.equal(outcome.ok, true, JSON.stringify(outcome))
+  assert.deepEqual(
+    rigging.agents.created[0].options.agentOptions,
+    { provider: 'deepseek', model: 'chat', reasoningEffort: 'high' },
+    'an effort is bound to its model: without a route it names nothing, and the followed default keeps its own effort',
+  )
 })
 
 /* ---- the standing preset the open composes through ---- */
