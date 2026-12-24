@@ -372,6 +372,11 @@
   color: var(--dsw-alias-label-primary);
 }
 .superworker-page .superworker-oplate-n {
+  /* The name is a span inside the title block, not a flex item of its own, and clipping does not
+   * reach an inline box: without a block display a long name paints straight through the clock at
+   * the plate's right end. Plain's own section below re-grids this same span into its two-line
+   * form. */
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -850,8 +855,10 @@
 .superworker-page .superworker-overview.is-plain .superworker-obadge.is-done {
   color: var(--dsw-alias-label-primary);
 }
-/* The plate becomes a grid of the same children: the badge one column, the name across the rest of
- * its row, the clock at the row's end, the readings under the name. */
+/* The plate becomes a grid of the same children: the badge one column, the name in the flexible
+ * column that follows it, the clock at the row's end, the readings under the name. The name is kept
+ * out of the clock's own column: the two share the first row, and a name spanning to the row's end
+ * would paint under the clock standing there. */
 .superworker-page .superworker-overview.is-plain .superworker-oplate {
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr) auto;
@@ -871,7 +878,7 @@
 }
 .superworker-page .superworker-overview.is-plain .superworker-oplate-t {
   grid-row: 1;
-  grid-column: 2 / -1;
+  grid-column: 2;
 }
 .superworker-page .superworker-overview.is-plain .superworker-oplate-n {
   display: -webkit-box;
