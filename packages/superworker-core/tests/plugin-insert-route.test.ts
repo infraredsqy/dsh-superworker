@@ -158,6 +158,48 @@ describe('the resolution priority of an inserted node', () => {
       model: { 'remote-a': 'g/remote-a' },
     });
   });
+
+  it('a bound selection travels whole: the effort lands beside its model, and never crosses a model change', async () => {
+    // The plugin map binds an effort to the model it names: the landing writes the bound entry, and
+    // an effortless generic answer underneath stays effortless.
+    const bound = await keep(await scene('superworker-route-model-bound-', trioDecl()));
+    projectConfig(bound.lab.root, {
+      plugin_host: 'remote-a',
+      plugin_model: { 'remote-a': { model: 'p/remote-a', effort: 'high' } },
+    });
+    linePolicies(bound.lab.root, bound.closed, { model: { 'remote-a': { model: 'g/remote-a', effort: 'low' } } });
+    await bound.superworker.conductor.close({ cycle: 'c1', node: bound.closed });
+    expect((await insertedOf(bound.superworker)).config).toEqual({
+      host: 'remote-a',
+      model: { 'remote-a': { model: 'p/remote-a', effort: 'high' } },
+    });
+
+    // The generic pair carries the only bound entry: the plugin map silent, the effort still bound.
+    const genericBound = await keep(await scene('superworker-route-model-bound-generic-', trioDecl()));
+    projectConfig(genericBound.lab.root, { plugin_host: 'remote-a' });
+    linePolicies(genericBound.lab.root, genericBound.closed, {
+      model: { 'remote-a': { model: 'g/remote-a', effort: 'low' } },
+    });
+    await genericBound.superworker.conductor.close({ cycle: 'c1', node: genericBound.closed });
+    expect((await insertedOf(genericBound.superworker)).config).toEqual({
+      host: 'remote-a',
+      model: { 'remote-a': { model: 'g/remote-a', effort: 'low' } },
+    });
+
+    // Fallback re-resolves for the driving host: its own bound entry, never the offline host's
+    // model or effort.
+    const offlineBound = await keep(await scene('superworker-route-model-bound-fallback-', trioDecl(), probeOf('down')));
+    projectConfig(offlineBound.lab.root, {
+      plugin_host: 'remote-a',
+      plugin_on_offline: 'fallback',
+      plugin_model: { 'remote-a': { model: 'p/remote-a', effort: 'high' }, dsh: 'p/dsh' },
+    });
+    await offlineBound.superworker.conductor.close({ cycle: 'c1', node: offlineBound.closed });
+    const fallbackConfig = (await insertedOf(offlineBound.superworker)).config;
+    expect(fallbackConfig).toEqual({ host: 'dsh', model: { dsh: 'p/dsh' } });
+    expect(JSON.stringify(fallbackConfig)).not.toContain('p/remote-a');
+    expect(JSON.stringify(fallbackConfig)).not.toContain('effort');
+  });
 });
 
 describe('the three offline answers', () => {

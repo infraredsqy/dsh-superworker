@@ -9,7 +9,7 @@ import { assertLedgerInitialized } from './initledger.ts';
 import { withLedgerLock } from './ledgerlock.ts';
 import { DEFAULT_STARTER_PRESET, STARTER_PRESET_KNOB, STARTER_PRESET_NAMES } from './presets.ts';
 import { globalConfigPath, globalHomeDir, nodeConfigPath, RECORD_DIR_NAME, recordPaths, type RecordPaths } from './paths.ts';
-import type { CyclePolicies, CycleRecord } from './types.ts';
+import type { CyclePolicies, CycleRecord, ModelRouteMap, ModelSelectionEntry } from './types.ts';
 
 /**
  * Settings: reading and writing along one resolution chain — the same set of knobs is written on the
@@ -91,16 +91,26 @@ import type { CyclePolicies, CycleRecord } from './types.ts';
  */
 
 /**
- * One host's model routes, keyed by the host that owns them: `{ dsh: "zhipu/glm-5.3-flash",
- * antigravity: "hydrogen" }`.
+ * One host's bound model selection, keyed by the host that owns it: `{ dsh: "zhipu/glm-5.3-flash",
+ * antigravity: { model: "hydrogen", effort: "high" } }`.
  *
  * A route is a name only the host that serves it can read — DSH spells one `provider/model`, another
  * harness spells one its own way — so a single route cannot stand for "the model of this project":
  * inheriting one blanket value across hosts hands a harness a word it cannot resolve. The key is the
- * host, the value is that host's own opaque route, and a host with no key here reads as "this host's
- * own default", which is the only answer one host may give about another.
+ * host, and the value is that host's own **bound selection**: the route plus, where one is stated,
+ * the thinking effort bound to it (`ModelSelectionEntry`). The binding is the rule — an effort never
+ * lands without the model it belongs to — so a narrower layer restating a host's model without an
+ * effort *is* the statement "this model, at its own default effort": the wider layer's effort is
+ * never carried onto the newly named model, because silently moving a strong (expensive) effort onto
+ * a different model is exactly the bill the binding exists to prevent. An entry without an effort,
+ * and an older record's bare route string, read the same way: the model, at its default. A host
+ * with no key here reads as "this host's own default (model and effort)", the only answer one host
+ * may give about another.
  */
-export type ConfigRouteMap = Readonly<Record<string, string>>;
+export type ConfigRouteMap = Readonly<ModelRouteMap>;
+
+/** The bound selection one host's entry resolves to: the model, and the effort when one is stated. */
+export type ConfigSelection = ModelSelectionEntry;
 
 /**
  * A setting value: word, number, true/false, or a host-keyed route map (the one `routes` kind).
@@ -161,13 +171,21 @@ export interface ConfigNamespace {
   /** Take one setting off exactly the named layer, so the next layer shows through. */
   unset(key: string, at: ConfigLayer, dir?: string): Promise<void>;
   /**
-   * Lay one host's route onto exactly the named layer's `routes` cell, keeping the other hosts'
+   * Lay one host's selection onto exactly the named layer's `routes` cell, keeping the other hosts'
    * entries: the layer's own cell is read, that one key is laid on and the cell is written back —
    * read, merge and write inside the same lock `set` holds, so two calls each naming one host queue
-   * behind one another and both entries land. A cell that states nothing (or a legacy bare word)
-   * merges over an empty map, and a knob that takes no map is refused at the door.
+   * behind one another and both entries land. The route is the older bare spelling (the model at
+   * its default effort) or the bound entry object carrying its effort; a cell that states nothing
+   * (or a legacy bare word) merges over an empty map, and a knob that takes no map is refused at
+   * the door.
    */
-  setRoute(key: string, host: string, route: string, at: ConfigLayer, dir?: string): Promise<void>;
+  setRoute(
+    key: string,
+    host: string,
+    route: string | ModelSelectionEntry,
+    at: ConfigLayer,
+    dir?: string,
+  ): Promise<void>;
   /**
    * Take one host's entry off exactly the named layer's `routes` cell, keeping the others, under the
    * same lock `unset` holds. When the last entry goes the cell itself comes off the layer (an empty
@@ -307,11 +325,12 @@ export const BUILTIN_KNOBS: Readonly<Record<string, KnobSpec>> = {
   },
   model: {
     kind: 'routes',
-    // No factory value: the call that opens the session decides when neither the node, the line,
-    // nor the project states a route. A free-word cell has no vocabulary to fall back into (`assertDefault`).
+    // No factory value: the call that opens the session decides when no layer — node, line, project
+    // or machine — states a route. A free-word cell has no vocabulary to fall back into
+    // (`assertDefault`).
     default: null,
-    layers: ['node', 'cycle', 'project'],
-    summary: "which model the sessions this node or line opens use, per host: a map of host name to that host's own route, so a project naming both a local model and a remote one never hands one host the other's word. The map is laid on host by host (node > cycle > project): a narrower layer stating one host leaves every other host on the wider layer's entry, so stating a model for one harness never silences the inherited default for another. Only a host no layer names opens on that host's own default, which is the only thing one host may say about another; a call's own --model wins over the whole chain",
+    layers: CHAIN_LAYERS,
+    summary: "which model the sessions this node, line or workspace opens use, per host: a map of host name to that host's own bound selection — the route, with an optional thinking effort beside it (`{\"dsh\": {\"model\": \"provider/model\", \"effort\": \"high\"}}`; a bare route string reads as the model at its default effort). The map is laid on host by host (node > cycle > project > global): a narrower layer stating one host leaves every other host on the wider layer's entry, and restating a host's model without an effort resets that host to the new model's default effort — an effort is bound to its model and never carried across a model change. Only a host no layer names opens on that host's own default, which is the only thing one host may say about another; a call's own --model wins over the whole chain",
   },
   host: {
     kind: 'word',
@@ -564,24 +583,41 @@ export function parseConfigValue(
  * One host-keyed route map, moved into the knob's own domain; `null` when it does not move.
  *
  * The shape is the whole rule this gate enforces, and it is deliberately the *only* rule: a plain
- * object whose every key is a non-empty host name and every value a non-empty route. Nothing here
- * judges what a route looks like — `provider/model` is one harness's spelling and another's is a bare
- * alias — because a word only its own host can resolve is exactly the fact this kind exists to keep.
- *
+ * object whose every key is a non-empty host name and every value that host's own entry — a
+ * non-empty route (the older spelling, the model at its default effort), or the bound entry object
+ * `{"model": route, "effort": effort}` where the model is required and the effort optional. Nothing
+ * here judges what a route or an effort looks like — `provider/model` is one harness's spelling and
+ * another's is a bare alias, and the effort is that harness's own reasoning-level word — because a
+ * word only its own host can resolve is exactly the fact this kind exists to keep. The one thing
+ * judged about the binding is its shape: an entry carrying an effort without a model is refused,
+ * whole, exactly as the write side refuses it.
  * An empty map is refused rather than read as "nothing stated": a layer that wants to say nothing
  * leaves the key out (`unset`), so `{}` on disk is a hand edit with no meaning to honour. The one
  * string form taken is the legacy one (`parseRouteMap` never sees it) — see {@link legacyRouteOf}.
  */
 function parseRouteMap(value: unknown): ConfigRouteMap | null {
   if (!isJsonObject(value)) return null;
-  const out: Record<string, string> = {};
+  const out: Record<string, string | ModelSelectionEntry> = {};
   const keys = Object.keys(value as Record<string, unknown>);
   if (keys.length === 0) return null;
   for (const key of keys) {
-    const route = (value as Record<string, unknown>)[key];
     if (typeof key !== 'string' || key.trim().length === 0) return null;
-    if (typeof route !== 'string' || route.trim().length === 0) return null;
-    out[key] = route;
+    const entry = (value as Record<string, unknown>)[key];
+    // The older entry spelling: the route alone, which reads as the model at its default effort.
+    if (typeof entry === 'string') {
+      if (entry.trim().length === 0) return null;
+      out[key] = entry;
+      continue;
+    }
+    // The bound entry: the model is required, the effort may ride beside it — and an effort
+    // without a model is refused here exactly as the write side refuses it, because an orphan
+    // effort has nothing to be bound to.
+    if (!isJsonObject(entry)) return null;
+    const model = entry['model'];
+    const effort = entry['effort'];
+    if (typeof model !== 'string' || model.trim().length === 0) return null;
+    if (effort !== undefined && (typeof effort !== 'string' || effort.trim().length === 0)) return null;
+    out[key] = effort === undefined ? { model } : { model, effort };
   }
   return out;
 }
@@ -601,23 +637,48 @@ function parseRouteMap(value: unknown): ConfigRouteMap | null {
  *   leak this kind removes; doctor names the file so the person can rewrite it once.
  *
  * Neither shape is judged for what a route looks like: only the serving host knows that.
+ *
+ * The route is the model half of the host's **bound selection**: the entry object may carry a
+ * thinking effort beside the model, and this reader hands both back (`selectionForHostOf`) so a
+ * caller that spells selections can carry the effort with it. An effort an entry states without a
+ * model never gets this far — the map gate refuses the whole cell first.
+ */
+export function selectionForHostOf(
+  value: ConfigValue | null | undefined,
+  host: string | undefined,
+  drivingHost: string | undefined,
+): ConfigSelection | undefined {
+  if (value === null || value === undefined) return undefined;
+  if (typeof value === 'string') {
+    const word = value.trim();
+    if (word.length === 0) return undefined;
+    if (host === undefined || drivingHost === undefined) return undefined;
+    return host === drivingHost ? { model: word } : undefined;
+  }
+  if (typeof value !== 'object') return undefined;
+  if (host === undefined) return undefined;
+  const held = (value as ConfigRouteMap)[host];
+  if (typeof held === 'string') return held.trim().length > 0 ? { model: held } : undefined;
+  if (isJsonObject(held)) {
+    const model = held['model'];
+    if (typeof model !== 'string' || model.trim().length === 0) return undefined;
+    const effort = held['effort'];
+    return effort === undefined ? { model } : { model, effort };
+  }
+  return undefined;
+}
+
+/**
+ * The one model route a `routes` value states for one host, or `undefined` when it states none for
+ * it — the model half of the bound selection (`selectionForHostOf`), for every caller that only
+ * speaks in routes and never judges an effort.
  */
 export function routeForHostOf(
   value: ConfigValue | null | undefined,
   host: string | undefined,
   drivingHost: string | undefined,
 ): string | undefined {
-  if (value === null || value === undefined) return undefined;
-  if (typeof value === 'string') {
-    const word = value.trim();
-    if (word.length === 0) return undefined;
-    if (host === undefined || drivingHost === undefined) return undefined;
-    return host === drivingHost ? word : undefined;
-  }
-  if (typeof value !== 'object') return undefined;
-  if (host === undefined) return undefined;
-  const held = (value as ConfigRouteMap)[host];
-  return typeof held === 'string' && held.trim().length > 0 ? held : undefined;
+  return selectionForHostOf(value, host, drivingHost)?.model;
 }
 
 /**
@@ -665,7 +726,10 @@ function defaultOf(spec: KnobSpec, root: string): ConfigValue | null {
  * expectation with these words, so the sentence cannot drift apart between the two gates.
  */
 export function routesExpectation(): string {
-  return 'a map of host name to that host\'s own model route (for example {"dsh": "provider/model"})';
+  return (
+    'a map of host name to that host\'s own model route (for example {"dsh": "provider/model"} or ' +
+    '{"dsh": {"model": "provider/model", "effort": "high"}}; an effort never lands without its model)'
+  );
 }
 
 /** The refusal sentence of the write side: it names the key and what this kind takes (a knob with a vocabulary names the vocabulary along with it, and a count with its own floor names the floor). */
@@ -1047,14 +1111,20 @@ async function chainValues(
 }
 
 /**
- * One `routes` layer laid onto the reading beneath it: the narrower layer's cell wins **host by host**,
- * and every host it does not name keeps the route — and the source layer — it already had.
+ * One `routes` layer laid onto the reading beneath it: the narrower layer's cell wins **host by
+ * host**, and every host it does not name keeps the entry — and the source layer — it already had.
  *
  * This is what keying a cell by host is for. A line that routes its sessions to another harness says
  * nothing about the harness it did not name, so reading its whole cell as one unit would silently drop
  * the project's entry for this one. `source` and `sources` therefore move together: `sources` maps each
  * host to the layer that stated **that host's** entry, and `source` stays the layer that spoke most
  * recently, which is a true statement about the cell rather than about any one host.
+ *
+ * An entry travels **whole**: the narrower layer's selection for a host replaces the wider layer's
+ * entry for that host, model and effort together. That is the binding kept honest — a narrower layer
+ * that restates a host's model without an effort lands as "the new model at its default effort", not
+ * as the old model's effort carried across the model change; and an effort alone can never travel,
+ * because the gate refuses an entry that carries one without a model.
  *
  * A legacy bare word is not a map and cannot be keyed for a host it never named, so it travels whole
  * and leaves no per-host source behind: that shape belongs to the host reading the record
@@ -1319,10 +1389,11 @@ function refuseNotARouteCell(key: string, spec: KnobSpec, shown: unknown, host: 
  * read through the knob gate (`parseKnobValue`), a well-formed map is the map the merge lays onto,
  * and anything else it answers (a cell that states nothing, the legacy bare word, a broken shape)
  * merges over an empty map — the same preparatory reading `layerValuesOf` gives the words layer.
- * The merge lays one key on (`route`) or takes one off (`null`); a map emptied by the merge lands as
- * "no cell" (`null`), because an empty map on disk is a hand edit with no meaning to honour
- * (`parseRouteMap`). The merged value goes back through the knob gate: a map that does not parse is
- * a refusal naming the key, thrown inside the caller's lock.
+ * The merge lays one key on (`route`: the older bare route string, or the bound entry object with
+ * its effort) or takes one off (`null`); a map emptied by the merge lands as "no cell" (`null`),
+ * because an empty map on disk is a hand edit with no meaning to honour (`parseRouteMap`). The
+ * merged value goes back through the knob gate: a map that does not parse — an orphan effort
+ * included — is a refusal naming the key, thrown inside the caller's lock.
  */
 function mergedRouteCell(
   spec: KnobSpec,
@@ -1330,10 +1401,10 @@ function mergedRouteCell(
   path: string,
   raw: unknown,
   host: string,
-  route: string | null,
+  route: string | ModelSelectionEntry | null,
 ): ConfigValue | null {
   const parsed = parseKnobValue(spec, raw);
-  const map: Record<string, string> = parsed !== null && typeof parsed === 'object'
+  const map: Record<string, string | ModelSelectionEntry> = parsed !== null && typeof parsed === 'object'
     ? { ...(parsed as ConfigRouteMap) }
     : {};
   if (route === null) delete map[host];
@@ -1359,7 +1430,7 @@ async function landRouteWrite(
   key: string,
   spec: KnobSpec,
   host: string,
-  route: string | null,
+  route: string | ModelSelectionEntry | null,
   options: ConfigNamespaceOptions,
 ): Promise<void> {
   if (point.layer === 'cycle') {
@@ -1496,7 +1567,7 @@ export function createConfigNamespace(
       await landWrite(paths, point!, key, null, options);
     },
 
-    setRoute: async (key: string, host: string, route: string, at: ConfigLayer, dir?: string) => {
+    setRoute: async (key: string, host: string, route: string | ModelSelectionEntry, at: ConfigLayer, dir?: string) => {
       const { point, rootHere, specs, paths } = await scopeOf(at, dir, 'set', false);
       const { spec } = await validated(rootHere, key, null, point!, specs);
       refuseNotARouteCell(key, spec, route, host, paths.configJson);

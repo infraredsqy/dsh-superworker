@@ -24,6 +24,13 @@ export interface DispatchRequest {
    */
   readonly model?: string;
   /**
+   * The thinking effort bound to `model` (a host's own reasoning-level word), carried only when the
+   * winning selection states one: an absent effort means the model's own default speaks, and the
+   * field never appears without a model, because the selection is bound — an effort that named no
+   * model is refused at the settings gate. A caller that only reads `model` keeps working unchanged.
+   */
+  readonly effort?: string;
+  /**
    * Which harness opens this session (e.g. `dsh`, `antigravity`). Resolved in order: call override >
    * node layer > cycle layer > project layer; absent when unset everywhere so the driving host uses
    * its own default.

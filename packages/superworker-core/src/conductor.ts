@@ -42,23 +42,30 @@ export type {
 } from './plan-types';
 
 /**
- * What one dispatch names on the call itself: the line, the node and the model route. The route
- * resolves the most specific answer first: the call's own name beats the line's `model` knob, which
- * beats the project's, which beats the machine's switch (`DSH_CONDUCT_MODEL`); left out, the executor's
- * own default opens the session. The model is the ecosystem's route spelling (`provider/model`),
- * carried whole.
+ * What one dispatch names on the call itself: the line, the node, and the bound selection — the model
+ * route with the thinking effort beside it. The route resolves the most specific answer first: the
+ * call's own names beat the line's `model` knob, which beats the project's, the machine layer and the
+ * machine's switch (`DSH_CONDUCT_MODEL`); left out, the executor's own default opens the session. The
+ * effort travels only beside the model it is bound to — naming it without a model is refused at the
+ * words layer, and naming a model without an effort leaves that model's own default in charge. The
+ * model is the ecosystem's route spelling (`provider/model`), carried whole.
  */
 export interface ConductorDispatchInput extends ConductorTarget {
   model?: string;
+  /** The thinking effort bound to the named model (a host's own reasoning-level word); meaningful only beside `model`. */
+  effort?: string;
   host?: string;
 }
 
 /**
- * What one advance names on the call itself: which line, and — handed down to every session it opens — the
- * model route and optional host override. The line defaults to the one active line, as every verb of this namespace does.
+ * What one advance names on the call itself: which line, and — handed down to every session it opens —
+ * the bound selection (model, its optional effort) and optional host override. The line defaults to
+ * the one active line, as every verb of this namespace does.
  */
 export interface ConductorAdvanceInput extends ConductorTarget {
   model?: string;
+  /** The thinking effort bound to the named model; meaningful only beside `model`. */
+  effort?: string;
   host?: string;
   /**
    * Whether this step opens sessions. `false` claims the free slots and lands their material only —
@@ -129,6 +136,8 @@ export interface DispatchPreview {
   readonly prompt_text: string;
   readonly material: 'on_disk' | 'to_land';
   readonly model?: string;
+  /** The thinking effort bound to the model in this cell, when the selection states one. */
+  readonly effort?: string;
   readonly host?: string;
   readonly blocked: readonly string[];
   readonly warnings: readonly string[];

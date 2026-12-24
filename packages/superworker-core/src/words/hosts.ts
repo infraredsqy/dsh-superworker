@@ -1,3 +1,4 @@
+import { resolveConfig, selectionForHostOf } from '../config';
 import type { DiscoveredHost, HostModel, HostModelsReading } from '../hosts/types';
 import { pyIndented, run } from './out';
 
@@ -12,6 +13,49 @@ function hostLines(host: DiscoveredHost, lines: string[], indent: string): void 
 
 function modelLabelOf(model: HostModel | { readonly id: string; readonly label: string }): string {
   return model.label === model.id ? model.id : `${model.label} (${model.id})`;
+}
+
+/** The efforts one model lists in a catalog reading, or `undefined` when the host names none for it. */
+function effortsOf(reading: HostModelsReading, modelId: string): readonly string[] | undefined {
+  const listed = reading.models.find((entry) => entry.id === modelId);
+  if (listed?.efforts !== undefined) return listed.efforts;
+  if (reading.defaultModel?.id === modelId && reading.defaultModel.efforts !== undefined) {
+    return reading.defaultModel.efforts;
+  }
+  return undefined;
+}
+
+/**
+ * The configured bound selections this project states for one host, judged against the catalog the
+ * host just served — one line per effort the catalog contradicts, and silence everywhere else: no
+ * project readable here (the word also runs with no record directory under it), no selection stated,
+ * no effort bound, no efforts list for that model in the catalog. The check never invents a failure
+ * out of a missing catalog, which is exactly the false alarm the listing must not raise.
+ */
+async function configuredEffortWarnings(
+  root: string | undefined,
+  homeDir: string | undefined,
+  drivingHost: string | undefined,
+  host: string,
+  reading: HostModelsReading,
+): Promise<string[]> {
+  if (root === undefined || root === '') return [];
+  const warnings: string[] = [];
+  try {
+    const value = (await resolveConfig(root, { ...(homeDir === undefined ? {} : { homeDir }) }))['model']?.value;
+    const selection = selectionForHostOf(value, host, drivingHost);
+    if (selection?.effort === undefined) return warnings;
+    const efforts = effortsOf(reading, selection.model);
+    if (efforts === undefined || efforts.includes(selection.effort)) return warnings;
+    warnings.push(
+      `  configured effort ${JSON.stringify(selection.effort)} for "${selection.model}" is not one this host ` +
+        `lists (its catalog lists: ${efforts.join(', ')})`,
+    );
+  } catch {
+    // An unreadable chain is this listing's business to skip, not to fail on: the answer stays the
+    // catalog itself, and the config verbs own the refusal of a broken layer file.
+  }
+  return warnings;
 }
 
 export const hostsVerb = run('hosts', async (call) => {
@@ -31,7 +75,14 @@ export const hostsVerb = run('hosts', async (call) => {
     }
     const reading: HostModelsReading = await io.hostsProbe!.fetchModels(target);
     if (values.json === true) {
-      return { stdout: pyIndented({ hosts: [target.capability], models: reading }) };
+      const effortWarnings = await configuredEffortWarnings(io.root, io.homeDir, io.drivingHost, target.capability.host, reading);
+      return {
+        stdout: pyIndented({
+          hosts: [target.capability],
+          models: reading,
+          ...(effortWarnings.length === 0 ? {} : { effort_warnings: effortWarnings.map((line) => line.trim()) }),
+        }),
+      };
     }
     const lines: string[] = [`Online host ${target.capability.host} (pid ${target.capability.pid}, port ${target.capability.port}):`];
     hostLines(target.capability, lines, '  ');
@@ -49,6 +100,7 @@ export const hostsVerb = run('hosts', async (call) => {
       if (reading.defaultModel !== null) lines.push(`  defaultModel: ${modelLabelOf(reading.defaultModel)}`);
       if (reading.modelFormat !== null) lines.push(`  modelFormat: ${reading.modelFormat}`);
     }
+    lines.push(...(await configuredEffortWarnings(io.root, io.homeDir, io.drivingHost, target.capability.host, reading)));
     return { stdout: lines.join('\n') };
   }
 

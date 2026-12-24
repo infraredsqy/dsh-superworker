@@ -23,6 +23,7 @@
 
 - **门牌目录**：各宿主监听环回端口时在 `<home>/.superworker/doors/`（可通过环境变量覆盖）写入 `<host>-<pid>.json`，退出删除；过渡期读者同时兼容旧版 DSH 门牌与 Sidecar 发现文件。
 - **自描述与模型探测**：门牌通过 `GET /health` 声明自身 `host`、`modelFormat`、`defaultModel`、`capabilities` 与 `requireExplicitModel`；支持动态列表的宿主（声明 `capabilities: ["models"]`）再通过 `GET /models` 返回可用模型与 `complete` 完整度标记，不支持 `/models` 时退回 `/health` 的默认模型提示。
+- **思考强度元数据与宽松兼容**：模型清单条目可附带思考强度元数据（该模型可用的强度档与默认档）；消费方只在目录提供元数据时校验已配置强度的合法性，目录未提供时保持宽松、不误报。
 - **显式模型门禁**：当接收方宿主开启 `requireExplicitModel`（默认开启）时，外部 `POST /open` 若未携带非空 `model` 会被直接拒绝（`model_required`），不回退默认模型；宿主本地派发不受此开关限制。
 
 ## 本地校验

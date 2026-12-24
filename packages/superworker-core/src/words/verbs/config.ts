@@ -8,7 +8,8 @@ import {
   knobInForce,
   knobSpecs,
   mootOf,
-  routeForHostOf,
+  routesExpectation,
+  selectionForHostOf,
   type ConfigLayer,
   type ConfigLayerName,
   type ConfigRouteMap,
@@ -79,9 +80,13 @@ const shownValue = (value: unknown): string => {
  * when the word is not one.
  *
  * One host's route is also a legal word and may contain slashes and spaces, so the test is narrow on
- * purpose: only text that starts with `{` and parses to an object of non-empty string routes is a
- * map. Everything else is one host's route, which is what `--host` names. This is the road a caller
- * takes when it already holds a whole map — the shape `config get model` prints without `--host`.
+ * purpose: only text that starts with `{` and parses to an object of well-formed entries is a map —
+ * an entry is that host's bare route (the model at its default effort) or the bound entry object
+ * `{"model": ..., "effort": ...}` with the model required. Everything else is one host's route, which
+ * is what `--host` names. A word that *parses* as an object but carries a broken entry (an effort
+ * without its model, an empty route) is refused rather than stored as a route string: an
+ * object-shaped value is plainly meant as a map, and silently filing it under one host's route would
+ * bury the mistake in the record.
  */
 function routeMapText(raw: string): ConfigRouteMap | null {
   const text = raw.trim();
@@ -93,11 +98,20 @@ function routeMapText(raw: string): ConfigRouteMap | null {
     return null;
   }
   if (!isJsonObject(parsed)) return null;
-  const out: Record<string, string> = {};
-  for (const [host, route] of Object.entries(parsed as Record<string, unknown>)) {
-    if (typeof route !== 'string' || route.trim().length === 0) return null;
+  const out: Record<string, string | { model: string; effort?: string }> = {};
+  for (const [host, entry] of Object.entries(parsed as Record<string, unknown>)) {
     if (host.trim().length === 0) return null;
-    out[host] = route;
+    if (typeof entry === 'string') {
+      if (entry.trim().length === 0) return null;
+      out[host] = entry;
+      continue;
+    }
+    if (!isJsonObject(entry)) return null;
+    const model = entry['model'];
+    const effort = entry['effort'];
+    if (typeof model !== 'string' || model.trim().length === 0) return null;
+    if (effort !== undefined && (typeof effort !== 'string' || effort.trim().length === 0)) return null;
+    out[host] = effort === undefined ? { model } : { model, effort };
   }
   return Object.keys(out).length === 0 ? null : out;
 }
@@ -142,7 +156,9 @@ function valueLines(
   return hosts.map(([host, route], index) => {
     const lead = index === 0 ? '  value: ' : '         ';
     const layer = layerLabel(sources[host] ?? reading?.source ?? 'builtin', cycle, node);
-    return `${lead}${host.padEnd(width)} = ${pyScalar(route)} (from ${layer})`;
+    // A bare route string keeps the scalar spelling; a bound entry (model beside its effort) keeps
+    // the compact JSON, the shape a reader can hand back to `config set` as a map.
+    return `${lead}${host.padEnd(width)} = ${typeof route === 'string' ? pyScalar(route) : pyCompact(route)} (from ${layer})`;
   });
 }
 
@@ -198,17 +214,46 @@ function refuseHostOnScalar(key: string, kind: string | undefined, values: Recor
   );
 }
 
+/**
+ * Refuse `--effort` everywhere it cannot travel: on a verb other than `config set` (a read answers
+ * the entry whole, and an unset drops the entry whole — neither has an effort of its own to name),
+ * and on a knob that is not a routes cell (an effort is bound to a model route, and a scalar has
+ * none to bind to). The bound spelling is refused with the routes expectation, the same sentence
+ * the engine's own write gate answers with.
+ */
+function refuseEffort(key: string, kind: string | undefined, values: Record<string, any>, verb: string): void {
+  const named = typeof values.effort === 'string' && values.effort !== '' ? values.effort : '';
+  if (named === '') return;
+  if (verb !== 'set') {
+    throw new Error(
+      `config ${verb} ${key} took --effort ${named}, but only \`config set\` states an effort: a read answers ` +
+        'the entry whole and an unset drops the entry whole, so there is no effort of its own to name here. Drop --effort.',
+    );
+  }
+  if (kind === undefined || kind === 'routes') return;
+  throw new Error(
+    `config set ${key} took --effort ${named}, but ${key} wants ${routesExpectation()}: an effort is bound to a ` +
+      'model route and never lands alone. Drop --effort.',
+  );
+}
+
 export const configGetVerb = run("config get", async (call) => {
   const { values, io, superworker, root } = call;
   const key = call.at(0)!;
   const reading = await superworker.config.get(key, readLayerOf(values));
-  /* A host-keyed knob answers for one host: with `--host` the route that host would open on, which is
-   * the question a caller really has ("what will this cost me over there?"). Without it the map is
-   * printed whole, because a route in the abstract says nothing about whose it is. */
+  /* A host-keyed knob answers for one host: with `--host` the selection that host would open on,
+   * which is the question a caller really has ("what will this cost me over there?"). Without it the
+   * map is printed whole, because a route in the abstract says nothing about whose it is. An entry
+   * that states no effort prints as the bare route (the reading every older caller parses); one that
+   * binds an effort prints the bound entry as JSON, because flattening it into one word would be a
+   * spelling no gate accepts back. */
   if (typeof values.host === 'string' && values.host !== '') {
-    refuseHostOnScalar(key, await knobKindOf(root, io, key), values, 'get');
-    const route = routeForHostOf(reading.value, values.host, io.drivingHost);
-    return { stdout: route === undefined ? '-' : route };
+    const kind = await knobKindOf(root, io, key);
+    refuseHostOnScalar(key, kind, values, 'get');
+    refuseEffort(key, kind, values, 'get');
+    const selection = selectionForHostOf(reading.value, values.host, io.drivingHost);
+    if (selection === undefined) return { stdout: '-' };
+    return { stdout: selection.effort === undefined ? selection.model : pyCompact(selection) };
   }
   return { stdout: shownValue(reading.value) };
 });
@@ -233,22 +278,27 @@ export const configSetVerb = run("config set", async (call) => {
   const { values, positionals, io, superworker, root } = call;
   const [key, raw] = positionals.map((words) => words[0]);
   const target = targetLayer(values);
-  /* A `routes` knob is a map of host to route, so one write states one host's entry: the named host,
-   * or the harness running this command. The other hosts' entries are kept — the engine lays the one
-   * key on inside its write lock (`config.setRoute`) — so two calls (one per host) build the whole
-   * map without either overwriting the other, and neither races a third call on a read made outside
-   * that lock (the merge used to live here, in the words layer, where two callers could both read
-   * the cell before either wrote and the later write dropped the earlier host's route). */
+  /* A `routes` knob is a map of host to bound selection, so one write states one host's entry: the
+   * named host, or the harness running this command. The other hosts' entries are kept — the engine
+   * lays the one key on inside its write lock (`config.setRoute`) — so two calls (one per host) build
+   * the whole map without either overwriting the other, and neither races a third call on a read made
+   * outside that lock (the merge used to live here, in the words layer, where two callers could both
+   * read the cell before either wrote and the later write dropped the earlier host's route). The
+   * effort (`--effort`) rides on the same one-host entry: it lands bound to the model, and the words
+   * layer refuses it anywhere it cannot travel. */
   const host = typeof values.host === 'string' && values.host !== '' ? values.host : io.drivingHost;
+  const effort = typeof values.effort === 'string' && values.effort !== '' ? values.effort : '';
   const kind = await knobKindOf(root, io, key);
   refuseHostOnScalar(key, kind, values, 'set');
+  refuseEffort(key, kind, values, 'set');
   if (kind === 'routes') {
     /* The value may arrive two ways, and they mean the same thing:
      *
-     * - one host's route — `config set model zhipu/glm-5.3-flash --host dsh` — laid onto the map the
-     *   layer already states;
-     * - a whole map as JSON — `{"dsh":"a/b","antigravity":"hydrogen"}` — for a caller that holds the
-     *   map already (the shape `config get model` prints, and the road a hand edit takes).
+     * - one host's selection — `config set model zhipu/glm-5.3-flash --host dsh [--effort high]` —
+     *   laid onto the map the layer already states;
+     * - a whole map as JSON — `{"dsh":"a/b"}` or `{"dsh":{"model":"a/b","effort":"high"}}` — for a
+     *   caller that holds the map already (the shape `config get model` prints, and the road a hand
+     *   edit takes).
      *
      * The read is the *layer's own* cell (`layerValuesOf`), never the chain's reading: taking the chain
      * here would copy the project's whole map onto the line, and the line would stop following a
@@ -265,6 +315,13 @@ export const configSetVerb = run("config set", async (call) => {
             'hosts, so the flag has nothing left to say. Drop one of the two.',
         );
       }
+      if (effort !== '') {
+        throw new Error(
+          `config set ${key} took a whole map and --effort ${effort} together: a map already names each ` +
+            'host\'s effort beside its model, so the flag has nothing left to say. Put the effort in the ' +
+            'map, or drop it.',
+        );
+      }
       await superworker.config.set(key, whole, target.at);
       const reading = await superworker.config.get(key, target.at);
       return {
@@ -273,17 +330,26 @@ export const configSetVerb = run("config set", async (call) => {
           `CONFIG: effective ${key} = ${shownValue(reading.value)} (from ${sourceText(reading, values.cycle, values.node)})`,
       };
     }
+    // An object-shaped value that is not a well-formed map is refused, never filed under one host's
+    // route: the mistake would land in the record and read as a (broken) route there.
+    if (raw.trim().startsWith('{')) {
+      throw new Error(
+        `config set ${key} read a JSON object that is not a well-formed route map: ${key} wants ` +
+          `${routesExpectation()}, but read ${JSON.stringify(raw)}`,
+      );
+    }
     if (host === undefined || host === '') {
       throw new Error(
         `config set ${key} needs the host this route belongs to: pass --host <name> ` +
           '(a route is a word only the host that serves it can read, so one value cannot stand for every host)',
       );
     }
-    await superworker.config.setRoute(key, host, raw, target.at);
+    const stated = effort === '' ? raw : { model: raw, effort };
+    await superworker.config.setRoute(key, host, stated, target.at);
     const reading = await superworker.config.get(key, target.at);
     return {
       stdout:
-        `CONFIG: ${key}[${host}] = ${pyScalar(raw)} (written to ${layerLabel(target.layer, values.cycle, values.node)})\n` +
+        `CONFIG: ${key}[${host}] = ${typeof stated === 'string' ? pyScalar(stated) : pyCompact(stated)} (written to ${layerLabel(target.layer, values.cycle, values.node)})\n` +
         `CONFIG: effective ${key} = ${shownValue(reading.value)} (from ${sourceText(reading, values.cycle, values.node)})`,
     };
   }
@@ -308,10 +374,14 @@ export const configUnsetVerb = run("config unset", async (call) => {
    * silently unroute the rest. The engine's own locked take-off (`config.unsetRoute`) rewrites the
    * layer's own cell with that one entry gone; with no `--host` (and nothing but this harness
    * standing in, which is not a statement) the whole cell goes, which is what "take this setting off
-   * this layer" means for a cell that names no host. */
+   * this layer" means for a cell that names no host. An entry carries its effort beside it, so one
+   * take-off drops model and effort together — `--effort` has nothing to name here and is refused. */
   const namedHost = typeof values.host === 'string' && values.host !== '' ? values.host : '';
-  const kind = namedHost === '' ? undefined : await knobKindOf(root, io, key);
+  const kind = namedHost === '' && (values.effort === undefined || values.effort === '')
+    ? undefined
+    : await knobKindOf(root, io, key);
   if (namedHost !== '') refuseHostOnScalar(key, kind, values, 'unset');
+  refuseEffort(key, kind, values, 'unset');
   if (namedHost !== '' && kind === 'routes') {
     /* The last host's entry going leaves an empty cell, and an empty map is a hand edit with no
      * meaning to honour — the engine takes the cell itself off the layer in that case, and treats a

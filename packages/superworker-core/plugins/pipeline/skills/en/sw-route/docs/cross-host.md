@@ -11,9 +11,10 @@
 ## Host-Keyed Merging and Gate Rules
 
 - `model` is a map keyed by host: a line that runs on two hosts states two entries, and each entry belongs to that host alone—never write a string into a host's key that the host does not resolve.
-- **Host-by-host merging**: a narrow layer that states one host leaves every other host on the wider layer's entry, so writing one host's line never wipes the default a project set for another. Only a host no layer mentions opens on that host's own default.
+- **Host-by-host merging**: a narrow layer that states one host leaves every other host on the wider layer's entry, so writing one host's line never wipes the default a project set for another. Only a host no layer mentions opens on that host's own default (model and default effort together).
+- **Model and effort travel bound**: a cell may carry a thinking effort beside its model (`config set model <model> --host <host> --effort <effort>`); a narrow layer restating the model without an effort *is* "the new model at its own default effort" — an older cell's effort never crosses a model change.
 - **Explicit-model gate**: receiving hosts require an explicit model by default; a cross-host open without a model is refused with `model_required`. Write every host's model into the map unless the user has explicitly disabled that gate.
-- `config get model --host <host>` reads the merged route a host will actually open on.
+- `config get model --host <host>` reads the merged route a host will actually open on (a cell bound to an effort prints as its bound-entry JSON).
 
 ## Explicit Approval Gate for Off-Host Execution
 

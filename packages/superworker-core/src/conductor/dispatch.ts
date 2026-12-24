@@ -106,7 +106,7 @@ export function conductorDispatchVerbs(ctx: ConductorContext): DispatchVerbs {
         material = slot;
       }
       const host = await ctx.hostOf(cycle, nodeId, input?.host);
-      const model = await ctx.modelOf(cycle, nodeId, input?.model, host);
+      const selection = await ctx.selectionOf(cycle, nodeId, input?.model, input?.effort, host);
       const dryRun = envSpawnDryRun();
       const request: DispatchRequest = {
         cycle: cycleId,
@@ -116,7 +116,10 @@ export function conductorDispatchVerbs(ctx: ConductorContext): DispatchVerbs {
         // tell a plugin-inserted step from a person's reads it here, not off the records again.
         ...(known.inserted_by === undefined ? {} : { inserted_by: known.inserted_by }),
         prompt: material.prompt_text,
-        ...(model === undefined ? {} : { model }),
+        ...(selection.model === undefined ? {} : { model: selection.model }),
+        // The effort travels only bound to its model: nothing stated here leaves the model's own
+        // default effort in charge, and an executor that only reads `model` never sees a change.
+        ...(selection.effort === undefined ? {} : { effort: selection.effort }),
         ...(host === undefined ? {} : { host }),
         ...(dryRun ? { dryRun: true } : {}),
       };
@@ -198,7 +201,7 @@ export function conductorDispatchVerbs(ctx: ConductorContext): DispatchVerbs {
       const blocked = await collectGates('dispatch', pluginContextValue, folders, warnings, true, assembly);
       const prompt = launchPromptPath(paths, cycleId, nodeId);
       const host = await ctx.hostOf(cycle, nodeId, input?.host);
-      const model = await ctx.modelOf(cycle, nodeId, input?.model, host);
+      const selection = await ctx.selectionOf(cycle, nodeId, input?.model, input?.effort, host);
       return {
         action: 'dispatch' as const,
         dry_run: true as const,
@@ -208,7 +211,8 @@ export function conductorDispatchVerbs(ctx: ConductorContext): DispatchVerbs {
         prompt,
         prompt_text: promptTextOf(nodeId),
         material: (cell.prompt_on_disk ? 'on_disk' : 'to_land') as 'on_disk' | 'to_land',
-        ...(model === undefined ? {} : { model }),
+        ...(selection.model === undefined ? {} : { model: selection.model }),
+        ...(selection.effort === undefined ? {} : { effort: selection.effort }),
         ...(host === undefined ? {} : { host }),
         blocked,
         warnings,

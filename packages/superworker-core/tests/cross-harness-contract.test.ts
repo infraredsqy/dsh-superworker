@@ -210,6 +210,18 @@ describe('records the engine writes validate against the fixture', () => {
     expect(validate(readJson(SCHEMA('cycle-record')), line)).toEqual([]);
   });
 
+  it('the line record carrying a bound model selection: the effort beside its model, or the bare route', async () => {
+    const node = await superworker.ledger.dag.add({ title: 'Routed node' });
+    await superworker.ledger.cycles.start({ id: 'demo', title: 'Demo line', nodes: [node.id] });
+    // The engine's own writes land both entry spellings: the bare route (the model at its default
+    // effort) and the bound entry object (the effort beside its model).
+    await superworker.ledger.cycles.setPolicy('demo', 'model', { dsh: 'zhipu/glm-5.3-flash', antigravity: { model: 'hydrogen', effort: 'high' } });
+    const { json } = written(join(root, '.superworker', 'state.json'));
+    const line = json.cycles.find((entry: { id: string }) => entry.id === 'demo');
+    expect(line.policies.model).toEqual({ dsh: 'zhipu/glm-5.3-flash', antigravity: { model: 'hydrogen', effort: 'high' } });
+    expect(validate(readJson(SCHEMA('cycle-record')), line)).toEqual([]);
+  });
+
   it('the handoff ticket (signals/<cycle>/<node>.json)', async () => {
     const node = await superworker.ledger.dag.add({ title: 'Ticketed node' });
     await superworker.ledger.cycles.start({ id: 'demo', title: 'Demo line', nodes: [node.id] });

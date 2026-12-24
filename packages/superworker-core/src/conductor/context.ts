@@ -43,7 +43,7 @@ import {
   cycleDrainReady,
   cycleHoldingIds,
   cycleHost,
-  cycleModel,
+  cycleSelection,
   cycleRecordOrRefuse,
   cycleScheduleBlock,
   cycleSinkIds,
@@ -257,24 +257,30 @@ export interface ConductorContext {
     onSettledNode?: (nodeId: string) => void,
   ): Promise<CycleRecord>;
   /**
-   * Which model route this dispatch opens with, **for one host**: the call's own name > the chain's
-   * `model` map read for `host`, then nothing — and nothing leaves the target host's own default in
-   * charge.
+   * The **bound selection** this dispatch opens with, **for one host**: the model route and its
+   * thinking effort travel together. The call's own names (`named` model, `namedEffort`) win
+   * outright — the person saying "this one, now" is an instruction rather than an inheritance — and
+   * an effort named beside a model is the only way an effort beats the chain. Otherwise the chain's
+   * `model` map is read for `host` (`cycleSelection`): the winning entry hands back model and
+   * effort together, or neither — nothing leaves the target host's own default (model and default
+   * effort) in charge.
    *
    * `host` is not a detail of the reading, it is its subject: the `model` cell is a map of host to
-   * route, and a route one harness spells one way is a word another may not resolve. So the host is
-   * resolved **first** (`hostOf`) and handed in here; a reading that named no host would be answering
-   * for no host, which is the leak this shape closes.
+   * bound selection, and a route one harness spells one way is a word another may not resolve. So
+   * the host is resolved **first** (`hostOf`) and handed in here; a reading that named no host would
+   * be answering for no host, which is the leak this shape closes.
    *
-   * `named` (the call's own `--model`) still wins outright: it is the person saying "this one, now",
-   * and that is an instruction rather than an inheritance.
+   * The machine's own default fills the driving host's key and no other: one env value cannot name
+   * a route for a harness it was never written for, and it names no effort — a bare word has no
+   * effort bound to it.
    */
-  modelOf(
+  selectionOf(
     line: CycleRecord,
     nodeId: string,
     named: string | undefined,
+    namedEffort: string | undefined,
     host: string | undefined,
-  ): Promise<string | undefined>;
+  ): Promise<{ readonly model?: string; readonly effort?: string }>;
   /** Which harness opens this cell: call override > node > cycle > project; absent leaves the driving host in charge. */
   hostOf(line: CycleRecord, nodeId: string, named: string | undefined): Promise<string | undefined>;
   /**
@@ -567,29 +573,36 @@ export function createConductorContext(
     });
   };
 
-  async function modelOf(
+  async function selectionOf(
     line: CycleRecord,
     nodeId: string,
     named: string | undefined,
+    namedEffort: string | undefined,
     host: string | undefined,
-  ): Promise<string | undefined> {
-    if (named !== undefined && named !== '') return named;
+  ): Promise<{ readonly model?: string; readonly effort?: string }> {
+    if (named !== undefined && named !== '') {
+      // The call's own names: an effort named beside a model is the one effort that beats the chain,
+      // and it can only exist beside a model — the words layer refuses one without the other.
+      return { model: named, ...(namedEffort === undefined || namedEffort === '' ? {} : { effort: namedEffort }) };
+    }
     const target = host ?? options.drivingHost;
-    const policy = await cycleModel(root, {
+    const bound = await cycleSelection(root, {
       homeDir: options.homeDir,
       cycle: String(line.id ?? ''),
       node: nodeId,
       ...(target === undefined ? {} : { host: target }),
       ...(options.drivingHost === undefined ? {} : { drivingHost: options.drivingHost }),
     });
-    if (policy !== undefined) return policy;
+    if (bound !== undefined) {
+      return { model: bound.model, ...(bound.effort === undefined ? {} : { effort: bound.effort }) };
+    }
     // The machine's own default fills the driving host's key and no other: one env value cannot name a
-    // route for a harness it was never written for.
+    // route for a harness it was never written for, and a bare env word carries no effort.
     const fromEnv = envModel();
-    if (fromEnv === undefined) return undefined;
+    if (fromEnv === undefined) return {};
     return target === undefined || options.drivingHost === undefined || target === options.drivingHost
-      ? fromEnv
-      : undefined;
+      ? { model: fromEnv }
+      : {};
   }
 
   async function hostOf(line: CycleRecord, nodeId: string, named: string | undefined): Promise<string | undefined> {
@@ -658,7 +671,7 @@ export function createConductorContext(
     prepareOptions,
     landOffers,
     settleNode,
-    modelOf,
+    selectionOf,
     hostOf,
     applySteps,
   };

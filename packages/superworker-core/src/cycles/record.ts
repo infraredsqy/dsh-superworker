@@ -5,8 +5,9 @@ import {
   resolveConfig,
   routeForHostOf,
   routesExpectation,
+  selectionForHostOf,
 } from '../config.ts';
-import type { ConfigReading, ConfigValue, ConfigRouteMap } from '../config.ts';
+import type { ConfigReading, ConfigValue, ConfigRouteMap, ConfigSelection } from '../config.ts';
 import { nowSeconds } from '../clock.ts';
 import { RecordError } from '../errors.ts';
 import { isJsonObject } from '../fs-helpers.ts';
@@ -440,6 +441,27 @@ export async function cycleModel(
     ...(options.node === undefined ? {} : { node: options.node }),
   });
   return routeForHostOf(readings['model']?.value, options.host, options.drivingHost);
+}
+
+/**
+ * The **bound selection** one line's or node's sessions open with for one host: the model route and,
+ * when the winning entry states one, the thinking effort bound to it. The resolution is `cycleModel`'s
+ * own — the chain's `model` cell read for the host this session will really run on — and the effort
+ * travels only while it stays bound: a narrower layer that restated the model without an effort has
+ * already reset it to the new model's default (the effort is absent here), and an effort can never
+ * appear without the model, because no gate lets one land alone. The empty answer (neither field) is
+ * the host's own default speaking, model and effort alike.
+ */
+export async function cycleSelection(
+  root: string,
+  options: CycleChainOptions & { cycle?: string; node?: string; host?: string; drivingHost?: string } = {},
+): Promise<ConfigSelection | undefined> {
+  const readings = await resolveConfig(root, {
+    homeDir: options.homeDir,
+    cycle: options.cycle,
+    ...(options.node === undefined ? {} : { node: options.node }),
+  });
+  return selectionForHostOf(readings['model']?.value, options.host, options.drivingHost);
 }
 
 /**

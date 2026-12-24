@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { knobInForce, resolveConfig, routeForHostOf, withNodeLayer } from './config';
+import { knobInForce, resolveConfig, selectionForHostOf, withNodeLayer } from './config';
 import type { ConfigReading } from './config';
 import type { ConductorTarget } from './plan-types';
 import { cycleHoldingIds, cyclePolicy, cycleViewFromLedger, readStateLedger } from './cycles';
@@ -272,6 +272,8 @@ function buildRunDoc(input: {
   readonly whenShelved: 'stop' | 'continue';
   /** The route the chain answered for this node's own host; the Policy line spells it beside the width, and its absence there means the host's own default decides. */
   readonly model: string | undefined;
+  /** The thinking effort bound to that model, when the winning selection states one; its absence means the model's own default effort. */
+  readonly effort: string | undefined;
 }): string {
   const { cycle, node, nodeId, specPath, method } = input;
   const title = typeof node?.title === 'string' ? node.title : '';
@@ -285,7 +287,9 @@ function buildRunDoc(input: {
     ...cyclePolicy(cycle),
     when_shelved: input.whenShelved,
     parallel: input.parallel,
-    ...(input.model === undefined ? {} : { model: input.model }),
+    ...(input.model === undefined
+      ? {}
+      : { model: input.model, ...(input.effort === undefined ? {} : { model_effort: input.effort }) }),
   })
     .map(([key, value]) => `${key}=${String(value)}`)
     .join(', ');
@@ -394,6 +398,16 @@ export async function prepareDispatch(
       declaredKnobs,
       node: entry.node_id,
     });
+    // The selection is the one this node's own host serves: the cell is a host-keyed map of bound
+    // selections, so the line is read for that host and says nothing when the map names none for it.
+    // The effort rides only while bound — an entry without one spells the model's default.
+    const selection = selectionForHostOf(
+      nodeChain['model']?.value,
+      typeof nodeChain['host']?.value === 'string' && nodeChain['host']!.value !== ''
+        ? (nodeChain['host']!.value as string)
+        : options.drivingHost,
+      options.drivingHost,
+    );
     const doc = buildRunDoc({
       cycle,
       node: record,
@@ -402,15 +416,8 @@ export async function prepareDispatch(
       method,
       whenShelved: nodeChain['when_shelved']?.value === 'continue' ? 'continue' : 'stop',
       parallel: typeof nodeChain['parallel']?.value === 'number' ? nodeChain['parallel']!.value : 1,
-      // The route is the one this node's own host serves: the cell is a host-keyed map, so the line
-      // is read for that host and says nothing when the map names none for it.
-      model: routeForHostOf(
-        nodeChain['model']?.value,
-        typeof nodeChain['host']?.value === 'string' && nodeChain['host']!.value !== ''
-          ? (nodeChain['host']!.value as string)
-          : options.drivingHost,
-        options.drivingHost,
-      ),
+      model: selection?.model,
+      effort: selection?.effort,
     });
     // The run doc: exclusive creation — the first preparation lands it whole; one already on disk
     // (the session is writing into it) is refused with Node's own EEXIST and stays as it is, not

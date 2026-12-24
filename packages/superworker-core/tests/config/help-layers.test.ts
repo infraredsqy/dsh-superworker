@@ -78,11 +78,12 @@ describe('config help layer semantics', () => {
       expect(stdout).toContain('--cycle');
     }
 
-    // `--global` write: includes `starter_preset`, excludes `model` and `host`.
+    // `--global` write: includes `starter_preset` and (since the global layer opened) `model`;
+    // `host` stays narrow-only — a host choice is never a machine-wide default.
     const setGlobal = helpKeyChoices(await runHelp(io, ['config', 'set', '--global', '--help']));
     expect(setGlobal).toContain('starter_preset');
     expect(setGlobal).toContain('max_agents');
-    expect(setGlobal).not.toContain('model');
+    expect(setGlobal).toContain('model');
     expect(setGlobal).not.toContain('host');
 
     // `--cycle` write (space and `=` forms): excludes wide-only and global-only knobs.
@@ -190,7 +191,7 @@ describe('config help layer semantics', () => {
     for (const key of Object.keys(BUILTIN_KNOBS)) {
       expect(stdout).toContain(key);
     }
-    expect(stdout).toContain('`model` takes `node`, `cycle`, `project`');
+    expect(stdout).toContain('`model` takes all four (`node`, `cycle`, `project`, `global`');
     expect(stdout).toContain('`host` takes only the two narrow layers');
   });
 });

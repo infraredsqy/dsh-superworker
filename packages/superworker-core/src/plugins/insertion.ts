@@ -75,8 +75,10 @@ export interface ApplyInsertionOptions {
 
 /**
  * The config.json cells one route spells: the host as the plain word, the model as the one-host map
- * it was resolved for. A cell that resolved to nothing writes nothing — this is the "only a non-empty
- * override lands" half of the rule, kept beside the writer so the two cannot drift.
+ * it was resolved for — the bound entry object when the selection states an effort, the bare route
+ * string when it does not (the model at its default effort, the shape every older reader takes). A
+ * cell that resolved to nothing writes nothing — this is the "only a non-empty override lands" half
+ * of the rule, kept beside the writer so the two cannot drift.
  */
 function routeCellsOf(route: InsertRouteOverrides | undefined): Record<string, unknown> {
   if (route === undefined) return {};
@@ -86,7 +88,12 @@ function routeCellsOf(route: InsertRouteOverrides | undefined): Record<string, u
     route.model !== undefined && route.model !== '' &&
     route.modelHost !== undefined && route.modelHost !== ''
   ) {
-    cells['model'] = { [route.modelHost]: route.model };
+    cells['model'] = {
+      [route.modelHost]:
+        route.modelEffort === undefined || route.modelEffort === ''
+          ? route.model
+          : { model: route.model, effort: route.modelEffort },
+    };
   }
   return cells;
 }

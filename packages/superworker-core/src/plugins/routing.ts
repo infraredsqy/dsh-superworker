@@ -1,5 +1,5 @@
-import { resolveConfig, routeForHostOf } from '../config';
-import type { ConfigValue, KnobSpec } from '../config';
+import { resolveConfig, selectionForHostOf } from '../config';
+import type { ConfigValue, ConfigSelection, KnobSpec } from '../config';
 import type { HostPreflightProbe } from '../preflight';
 import { cellOf, declOf, group, wordsCell } from './cells';
 import { warnLine } from './doors';
@@ -96,10 +96,12 @@ export function routeKnobsOf(folder: PluginFolder): PluginRouteKnobs | null {
 export interface InsertRouteOverrides {
   /** The host the node opens on; absent leaves the chain to answer. */
   readonly host?: string;
-  /** The host the model route was resolved for (the key it lands under). */
+  /** The host the model selection was resolved for (the key it lands under). */
   readonly modelHost?: string;
   /** The model route itself; absent leaves that host's own default. */
   readonly model?: string;
+  /** The thinking effort bound to that model, when the winning selection states one; absent is the model's own default, and it never lands without the model. */
+  readonly modelEffort?: string;
 }
 
 /** What one offer's routing decided: land as ever, land on written overrides, land on the driving host, or not at all. */
@@ -146,13 +148,13 @@ function policyOf(value: ConfigValue | null | undefined, key: string): { policy:
   return { policy, key };
 }
 
-/** The model one map states for one host, or undefined. */
-function modelFor(
+/** The bound selection one map states for one host — the model, and the effort bound to it — or undefined when it states none for it. */
+function selectionFor(
   map: ConfigValue | null | undefined,
   host: string | undefined,
   drivingHost: string | undefined,
-): string | undefined {
-  return routeForHostOf(map, host, drivingHost);
+): ConfigSelection | undefined {
+  return selectionForHostOf(map, host, drivingHost);
 }
 
 /**
@@ -181,10 +183,14 @@ export async function resolveInsertRoute(input: InsertRouteInput): Promise<Inser
 
   const target = pluginHost ?? genericHost;
   const modelHost = target ?? drivingHost;
-  const model =
+  // The bound selection for the host this node really opens on: the plugin's own map first, then the
+  // generic one. Model and effort come back together — an effort travels only while bound to its
+  // model, and a model restated without one lands at the new model's own default.
+  const selection =
     modelHost === undefined
       ? undefined
-      : (modelFor(pluginModel, modelHost, drivingHost) ?? modelFor(genericModel, modelHost, drivingHost));
+      : (selectionFor(pluginModel, modelHost, drivingHost) ?? selectionFor(genericModel, modelHost, drivingHost));
+  const model = selection?.model;
 
   const foreign = target !== undefined && target !== drivingHost;
   if (foreign && probe !== undefined) {
@@ -195,20 +201,24 @@ export async function resolveInsertRoute(input: InsertRouteInput): Promise<Inser
       }
       if (offline.policy === 'fallback') {
         // Re-resolve for the driving host alone: the plugin's map first, then the generic one, then
-        // nothing — the driving host's own default. The offline host's route never crosses over.
-        const fallbackModel =
+        // nothing — the driving host's own default. The offline host's selection never crosses over.
+        const fallbackSelection =
           drivingHost === undefined
             ? undefined
-            : (modelFor(pluginModel, drivingHost, drivingHost) ?? modelFor(genericModel, drivingHost, drivingHost));
+            : (selectionFor(pluginModel, drivingHost, drivingHost) ?? selectionFor(genericModel, drivingHost, drivingHost));
         return {
           kind: 'fallback',
           target,
           key: offline.key,
           route: {
             ...(drivingHost === undefined ? {} : { host: drivingHost }),
-            ...(fallbackModel === undefined || drivingHost === undefined
+            ...(fallbackSelection === undefined || drivingHost === undefined
               ? {}
-              : { modelHost: drivingHost, model: fallbackModel }),
+              : {
+                  modelHost: drivingHost,
+                  model: fallbackSelection.model,
+                  ...(fallbackSelection.effort === undefined ? {} : { modelEffort: fallbackSelection.effort }),
+                }),
           },
         };
       }
@@ -218,7 +228,13 @@ export async function resolveInsertRoute(input: InsertRouteInput): Promise<Inser
 
   const route: InsertRouteOverrides = {
     ...(target === undefined ? {} : { host: target }),
-    ...(model === undefined || modelHost === undefined ? {} : { modelHost, model }),
+    ...(selection === undefined || modelHost === undefined
+      ? {}
+      : {
+          modelHost,
+          model: selection.model,
+          ...(selection.effort === undefined ? {} : { modelEffort: selection.effort }),
+        }),
   };
   if (route.host === undefined && route.model === undefined) return { kind: 'none' };
   return { kind: 'apply', route };

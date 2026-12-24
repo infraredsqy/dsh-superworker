@@ -21,11 +21,19 @@ export interface DiscoveredHost {
   readonly requireExplicitModel: boolean | null;
 }
 
-/** One model route a host lists for its `/models` query. */
+/** One model route a host lists for its `/models` query, with its optional effort metadata. */
 export interface HostModel {
   readonly id: string;
   readonly label: string;
   readonly group?: string;
+  /**
+   * The reasoning levels (thinking efforts) this model serves, when the host names them; absent
+   * means the host states none and a caller that configured an effort is judged by no list — the
+   * lenient reading. A model that names the list judges a configured effort against it.
+   */
+  readonly efforts?: readonly string[];
+  /** The level this model opens at when none is named; meaningful beside `efforts`, judged by no one when absent. */
+  readonly defaultEffort?: string;
 }
 
 /** The answer of one targeted `GET /models` query, or its graceful fallback when the host lacks it. */
@@ -33,7 +41,12 @@ export interface HostModelsReading {
   readonly host: string;
   /** Whether the host served `/models`; `false` is the degraded reading built off `/health`. */
   readonly supported: boolean;
-  readonly defaultModel: { readonly id: string; readonly label: string } | null;
+  readonly defaultModel: {
+    readonly id: string;
+    readonly label: string;
+    readonly efforts?: readonly string[];
+    readonly defaultEffort?: string;
+  } | null;
   readonly models: readonly HostModel[];
   readonly complete: boolean;
   readonly modelFormat: string | null;

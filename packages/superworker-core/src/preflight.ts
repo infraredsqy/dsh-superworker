@@ -1,5 +1,6 @@
-import { resolveConfig, type KnobSpec } from './config';
-import { cycleHost, cycleModel } from './cycles';
+import { resolveConfig, selectionForHostOf, type KnobSpec } from './config';
+import type { HostModelsReading } from './hosts/types';
+import { cycleHost } from './cycles';
 import { isJsonObject, messageOf } from './fs-helpers';
 import { readGraphSnapshot } from './graph';
 import { readJsonFile } from './jsonio';
@@ -20,6 +21,13 @@ export interface HostPreflightInput {
   readonly host: string;
   readonly workspaceRoot: string;
   readonly models: readonly string[];
+  /**
+   * The bound selections behind `models` — the model with the thinking effort bound to it, when one
+   * is — deduped in first-seen order. Absent means no node of this group states a bound effort; a
+   * probe that judges efforts against its host's catalog reads them here, and one that only knows
+   * models keeps reading `models` and never sees a change.
+   */
+  readonly selections?: readonly { readonly model: string; readonly effort?: string }[];
   readonly nodeIds: readonly string[];
 }
 
@@ -44,6 +52,15 @@ export interface CyclePreflightOptions {
   readonly homeDir?: string;
   readonly drivingHost?: string;
   readonly preflightHost?: HostPreflightProbe;
+  /**
+   * The host model catalog seam, when the caller holds one: asked once per host, it answers the
+   * `/models` reading (or `null` when that host has no catalog here). Wired, a configured thinking
+   * effort is judged against the catalog — a model that names its `efforts` list and does not
+   * include the configured one is a `warn` check naming both. Unwired, or answered without the
+   * catalog, the effort list, or the model itself, nothing is judged: the lenient reading that
+   * never turns a missing catalog into a false alarm.
+   */
+  readonly modelsCatalog?: (host: string) => Promise<HostModelsReading | null>;
   readonly pluginsDir?: string;
   readonly disabledPlugins?: readonly string[];
   readonly declaredKnobs?: Readonly<Record<string, KnobSpec>>;
@@ -106,28 +123,34 @@ export async function preflightCycle(
   const chainOpts = { homeDir: options.homeDir, cycle: cycleId };
   const fallbackHost = options.drivingHost ?? 'default';
 
-  const groups = new Map<string, { nodeIds: string[]; models: Set<string> }>();
+  const groups = new Map<
+    string,
+    { nodeIds: string[]; models: Set<string>; selections: Map<string, { model: string; effort?: string }> }
+  >();
   for (const nodeId of cycle.nodes ?? []) {
     const node = graph.nodes[nodeId];
     if (node === undefined) continue;
     if (node.status === 'completed' || node.status === 'shelved') continue;
 
     const host = (await cycleHost(root, { ...chainOpts, node: nodeId })) ?? fallbackHost;
-    const model = await cycleModel(root, {
-      ...chainOpts,
-      node: nodeId,
+    // The bound selection the chain answers for this node's own host: the model with the effort
+    // bound to it, when one is — the same reading a dispatch resolves its request from.
+    const selection = selectionForHostOf(
+      (await resolveConfig(root, { ...chainOpts, node: nodeId }))['model']?.value,
       host,
-      ...(options.drivingHost === undefined ? {} : { drivingHost: options.drivingHost }),
-    });
+      options.drivingHost,
+    );
 
     let group = groups.get(host);
     if (group === undefined) {
-      group = { nodeIds: [], models: new Set<string>() };
+      group = { nodeIds: [], models: new Set<string>(), selections: new Map() };
       groups.set(host, group);
     }
     group.nodeIds.push(nodeId);
-    if (model !== undefined && model !== '') {
-      group.models.add(model);
+    if (selection !== undefined) {
+      group.models.add(selection.model);
+      const key = `${selection.model}\u0000${selection.effort ?? ''}`;
+      if (!group.selections.has(key)) group.selections.set(key, selection);
     }
   }
 
@@ -139,6 +162,7 @@ export async function preflightCycle(
   }> = [];
   for (const [host, group] of groups) {
     const models = [...group.models];
+    const selections = [...group.selections.values()];
     const checks: HostPreflightCheck[] = [];
 
     if (options.preflightHost !== undefined) {
@@ -147,6 +171,7 @@ export async function preflightCycle(
           host,
           workspaceRoot: root,
           models,
+          ...(selections.length === 0 ? {} : { selections }),
           nodeIds: group.nodeIds,
         });
         checks.push(...probed);
@@ -170,6 +195,43 @@ export async function preflightCycle(
         severity: 'ok',
         summary: `static check passed for "${host}" (${group.nodeIds.length} unfinished node(s))`,
       });
+    }
+
+    // The catalog judgement, when the caller wired the seam: one fetch per host, and a configured
+    // effort is judged only where the catalog itself speaks (the model found, its `efforts` list
+    // stated). Every other shape — no seam, no catalog, no list, no effort configured — is silent.
+    if (options.modelsCatalog !== undefined && selections.length > 0) {
+      let catalog: HostModelsReading | null = null;
+      try {
+        catalog = await options.modelsCatalog(host);
+      } catch {
+        catalog = null;
+      }
+      if (catalog !== null) {
+        const effortsOf = (modelId: string): readonly string[] | undefined => {
+          const listed = catalog.models.find((entry) => entry.id === modelId);
+          if (listed?.efforts !== undefined) return listed.efforts;
+          if (catalog.defaultModel?.id === modelId && catalog.defaultModel.efforts !== undefined) {
+            return catalog.defaultModel.efforts;
+          }
+          return undefined;
+        };
+        for (const selection of selections) {
+          if (selection.effort === undefined) continue;
+          const efforts = effortsOf(selection.model);
+          if (efforts === undefined || efforts.includes(selection.effort)) continue;
+          checks.push({
+            check: 'model-effort-unknown',
+            severity: 'warn',
+            summary:
+              `host "${host}" serves "${selection.model}" without the configured effort ` +
+              `${JSON.stringify(selection.effort)} (its catalog lists: ${efforts.join(', ')})`,
+            remediation:
+              'Set the model without an effort to open at the model\'s own default, or pick one of ' +
+              'the levels the catalog lists (`config set model ... --host ... --effort ...`).',
+          });
+        }
+      }
     }
 
     hosts.push({

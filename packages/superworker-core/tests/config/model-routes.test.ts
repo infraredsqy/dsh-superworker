@@ -66,10 +66,12 @@ describe('the routes kind', () => {
 });
 
 describe('the model setting takes the layers its two jobs need', () => {
-  it('model keeps node / cycle / project; host takes node / cycle and never the project file', () => {
+  it('model takes the whole chain, global included; host takes node / cycle and never a wide layer', () => {
     // A route map is the one setting that must be able to answer for several hosts at once, so it
-    // takes the wide layer a project file is — that is where "this project's own routes" live.
-    expect(acceptedLayers(BUILTIN_KNOBS['model']!)).toEqual(['node', 'cycle', 'project']);
+    // takes the wide layer a project file is — that is where "this project's own routes" live — and
+    // the machine layer under it: a person's own fallback that no project overrides into silence
+    // (`node > cycle > project > global`, and unset everywhere follows the host's own default).
+    expect(acceptedLayers(BUILTIN_KNOBS['model']!)).toEqual(['node', 'cycle', 'project', 'global']);
     // A host choice is this machine's and this person's: the project file travels into machines that
     // may not run that harness, so a project-layer host would be a decision made for somebody else.
     expect(acceptedLayers(BUILTIN_KNOBS['host']!)).toEqual(['node', 'cycle']);

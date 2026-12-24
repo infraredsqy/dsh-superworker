@@ -108,7 +108,7 @@ cycle 的身份、当前持有节点与执行路径全部保存在同一条 cycl
 - **写入仅两条命令**：`config set` 仅写入单个层级，`config unset` 移除该层配置使更宽层级生效；写入不允许的层级会被拒绝并提示合法层级。开关的 `off` 是显式值而 `unset` 为清除覆盖；`count` 旋钮的 `0`（不触发）与 `unlimited`（无上限）均为 `set` 写入的显式值，`unset` 才移除该层。未指定层级旗标时默认写入项目层；cycle 层配置落盘在 cycle 记录上。
 - **严格报错**：文件层出现无法解析的值时立即报错退出，绝不静默回退到出厂默认（否则会误导用户以为从未配置）。唯一例外是 cycle 层：作为状态记录采用宽容读取，无法解析的值视作未配置。
 - **default 必写**：插件阈值的 `default` 键必须显式写出——写具体数值即为出厂阈值（安装即生效，交接票表单随之索取对应读数），写 `null` 表示无出厂值（未配置时不问也不判）。缺 `default` 键按声明问题处理，整个插件不参与管线。判定逻辑与表单索取读取同一数据源。
-- **cycle 策略继承宽层**：`when_shelved` 与 `parallel` 按「线层 → 项目层 → 全局层」继承；`model`（`provider/model` 路由）按「线层 → 项目层」继承。用 `config set/get/unset <键> --cycle <cycle>` 读写线层，用 `config describe --cycle <cycle>` 一次查看该线可见的所有旋钮与来源；`config list` 供解析器读取整份 JSON，技能不读它。
+- **cycle 策略继承宽层**：`when_shelved` 与 `parallel` 按「线层 → 项目层 → 全局层」继承；`model` 按「线层 → 项目层 → 全局层」继承，链上未落值的宿主跟随宿主自身默认（含默认强度）——每一格是「模型 + 可选思考强度」的绑定选型，旧纯串写法读作该模型默认强度。用 `config set/get/unset <键> --cycle <cycle>` 读写线层，用 `config describe --cycle <cycle>` 一次查看该线可见的所有旋钮与来源；`config list` 供解析器读取整份 JSON，技能不读它。
 
 ## 9. 插件（Plugin）与维护通道
 

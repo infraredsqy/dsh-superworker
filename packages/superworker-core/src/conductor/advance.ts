@@ -18,6 +18,7 @@ export function createAdvanceVerb(
     const cycleId = String(cycle.id ?? '');
     const shared = {
       ...(input?.model === undefined ? {} : { model: input.model }),
+      ...(input?.effort === undefined ? {} : { effort: input.effort }),
       ...(input?.host === undefined ? {} : { host: input.host }),
     };
     return ctx.applySteps(cycleId, {

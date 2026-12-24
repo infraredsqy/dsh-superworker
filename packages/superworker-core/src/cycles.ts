@@ -45,6 +45,7 @@ export {
   cycleParallel,
   cycleWhenShelved,
   cycleModel,
+  cycleSelection,
   cycleHost,
   canonicalCycleRecord,
   cycleWalkedIn,

@@ -75,14 +75,30 @@ export interface CyclePathStep {
 /** The line state words a reading derives; on disk there is none of it (see `CycleRecord`). */
 export type CycleStateWord = 'running' | 'waiting' | 'paused' | 'archived' | 'idle';
 
+/**
+ * One host's bound model selection, as the records and the settings chain spell it: that host's own
+ * route, plus the thinking effort bound to it. The two travel together — an effort never lands
+ * without the model it belongs to — and an entry without one reads as "this model at its own
+ * default effort", which is also what an older record's bare route string spells.
+ */
+export interface ModelSelectionEntry {
+  /** The model route, in the serving host's own spelling (`provider/model`, or a bare alias). */
+  model: string;
+  /** The thinking effort bound to this model (a host's own reasoning-level word); absent reads as the model's own default. */
+  effort?: string;
+}
+
+/** One routes cell's map: keyed by the host that owns each entry, whose value is that host's bound selection — the older bare route string, or the entry object with its effort. */
+export type ModelRouteMap = Record<string, string | ModelSelectionEntry>;
+
 /** The policy layer a line declares itself; besides the core keys these are knobs a plugin declares, which land on this layer under the same name. */
 export interface CyclePolicies {
   /** When a node is put down without being delivered: stop the line and wait for someone, or record it as shelved and keep picking. Defaults to stop. */
   when_shelved?: 'stop' | 'continue';
   /** How many nodes this line claims at once and how many sessions it opens. It is a ceiling: whether they can run in parallel is up to the graph. A line that states none inherits the chain (project layer, machine layer, factory 1). */
   parallel?: number;
-  /** The model route the sessions this line opens use, as `provider/model`. A line that states none inherits the project layer, then the call's own `--model`, the machine's `DSH_CONDUCT_MODEL` and the host's default. */
-  model?: string;
+  /** The bound model selection the sessions this line opens use, keyed by the host that owns each entry (a bare string is the older whole-cell shape). A line that states none inherits the project layer, then the machine layer, the call's own `--model`, and the host's default. */
+  model?: string | ModelRouteMap;
   /** The harness that opens sessions for this line (e.g. `dsh`, `antigravity`). A line that states none inherits the project layer, and unset everywhere leaves the driving host in charge. */
   host?: string;
   /** Knobs a plugin declares and that are allowed to be declared on the line layer. */

@@ -460,11 +460,16 @@ async function modelCellOfFile(path: string): Promise<Record<string, unknown> | 
   }
 }
 
-/** The host names one `model` map states, in the order the file lists them. */
+/** The host names one `model` map states, in the order the file lists them: a bare route string or a bound entry object (model, optional effort) both count — an entry the map gate would read is an entry this check-up sees. */
 function routeHostsOf(value: unknown): string[] {
   if (!isJsonObject(value)) return [];
   return Object.entries(value as Record<string, unknown>)
-    .filter(([, route]) => typeof route === 'string')
+    .filter(([, route]) => {
+      if (typeof route === 'string') return route.trim().length > 0;
+      if (!isJsonObject(route)) return false;
+      const model = route['model'];
+      return typeof model === 'string' && model.trim().length > 0;
+    })
     .map(([host]) => host);
 }
 
