@@ -148,6 +148,8 @@ export interface WordsIO {
   readonly language?: string;
   /** Optional read-only host preflight probe for `cycle preflight`. */
   readonly preflightHost?: HostPreflightProbe;
+  /** Optional host model catalog reader for `cycle preflight`; derived from `hostsProbe` when omitted. */
+  readonly modelsCatalog?: (host: string) => Promise<HostModelsReading | null>;
   /**
    * The host-discovery seam the `hosts` word answers through: door-record scanning and the
    * loopback `/health` and `/models` probing live in the host half, never in the engine package.
@@ -161,7 +163,7 @@ export interface WordsIO {
 import type { Executor } from '../executor.ts';
 import type { GitRunner } from '../git.ts';
 import type { HostPreflightProbe } from '../preflight.ts';
-import type { HostsProbe } from '../hosts/types.ts';
+import type { HostModelsReading, HostsProbe } from '../hosts/types.ts';
 
 /** What one verb answers with: the two streams and the exit code. */
 export interface VerbAnswer {

@@ -3,6 +3,7 @@ import { createCyclesNamespace } from './cycles';
 import { recordPaths } from './paths';
 import type { DoctorReport } from './doctor';
 import type { Executor, OpenedSession } from './executor';
+import type { HostModelsReading } from './hosts/types';
 import type { CyclePreflightReport, HostPreflightProbe } from './preflight';
 import type { GitRunner } from './git';
 import type { ConductorTarget, NextPlan, NextQuery } from './plan-types';
@@ -251,6 +252,8 @@ export interface ConductorNamespaceOptions {
   readonly gitTimeoutMs?: number;
   /** Optional read-only host preflight probe invoked by `preflight()`. */
   readonly preflightHost?: HostPreflightProbe;
+  /** Optional host model catalog reader invoked by `preflight()` to flag unknown configured efforts. */
+  readonly modelsCatalog?: (host: string) => Promise<HostModelsReading | null>;
   /** Host name of the driving process when node/cycle/project layers leave `host` unset. */
   readonly drivingHost?: string;
 }

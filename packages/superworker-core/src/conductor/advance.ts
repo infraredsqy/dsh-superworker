@@ -1,5 +1,5 @@
 import type { AdvanceReceipt, ConductorAdvanceInput, ConductorNamespace } from '../conductor.ts';
-import type { ConductorContext } from './context.ts';
+import { normalizeNamedSelection, type ConductorContext } from './context.ts';
 
 /**
  * The whole step: fill the line's free slots, hand the cells in hand to the executor, and park a line that
@@ -14,11 +14,12 @@ export function createAdvanceVerb(
   base: Omit<ConductorNamespace, 'advance'>,
 ): (input?: ConductorAdvanceInput) => Promise<AdvanceReceipt> {
   return async (input) => {
+    const explicit = normalizeNamedSelection(ctx.paths.stateJson, input?.model, input?.effort);
     const cycle = await ctx.resolveCycle(input?.cycle);
     const cycleId = String(cycle.id ?? '');
     const shared = {
-      ...(input?.model === undefined ? {} : { model: input.model }),
-      ...(input?.effort === undefined ? {} : { effort: input.effort }),
+      ...(explicit?.model === undefined ? {} : { model: explicit.model }),
+      ...(explicit?.effort === undefined ? {} : { effort: explicit.effort }),
       ...(input?.host === undefined ? {} : { host: input.host }),
     };
     return ctx.applySteps(cycleId, {

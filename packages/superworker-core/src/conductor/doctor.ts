@@ -120,6 +120,7 @@ export function conductorDoctorVerbs(ctx: ConductorContext): DoctorVerbs {
         homeDir: options.homeDir,
         drivingHost: options.drivingHost,
         preflightHost: options.preflightHost,
+        modelsCatalog: options.modelsCatalog,
         pluginsDir: options.pluginsDir,
         disabledPlugins: options.disabledPlugins,
       });

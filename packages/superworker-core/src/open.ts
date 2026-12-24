@@ -1,4 +1,5 @@
 import type { Executor } from './executor';
+import type { HostModelsReading } from './hosts/types';
 import type { HostPreflightProbe } from './preflight';
 import { createConfigNamespace } from './config';
 import type { ConfigNamespace } from './config';
@@ -33,6 +34,8 @@ export interface RecordOpenOptions {
   readonly disabledPlugins?: readonly string[];
   /** Optional read-only host preflight probe for `conductor.preflight` / `cycle preflight`. */
   readonly preflightHost?: HostPreflightProbe;
+  /** Optional host model catalog reader used by `conductor.preflight` to flag unknown configured efforts. */
+  readonly modelsCatalog?: (host: string) => Promise<HostModelsReading | null>;
   /** Host name of the process opening this handle, used when node/cycle/project do not pin one. */
   readonly drivingHost?: string;
 }
@@ -87,6 +90,7 @@ export function open(root: string, options: RecordOpenOptions = {}): Superworker
       pluginsDir: options.pluginsDir,
       disabledPlugins: options.disabledPlugins,
       preflightHost: options.preflightHost,
+      modelsCatalog: options.modelsCatalog,
       drivingHost: options.drivingHost,
     }),
     // Each call makes its own assembly: the folder on disk is the answer every time.

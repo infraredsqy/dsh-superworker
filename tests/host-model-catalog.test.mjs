@@ -205,3 +205,53 @@ test('A default route with no named effort answers the adapter default; neither 
     efforts: ['minimal'],
   }, 'no deployment effort, no adapter default: the cell is absent, not guessed')
 })
+
+test('A hanging sibling model does not starve a faster sibling\'s reasoning levels', async () => {
+  const llm = {
+    listProviders: () => [{ id: 'zai', name: 'Z.ai' }],
+    listModels: async () => [{ id: 'slow-first', name: 'Slow' }, { id: 'fast-second', name: 'Fast' }],
+    resolveModelInfo: async (_provider, model) => {
+      if (model === 'slow-first') return new Promise(() => {})
+      return { reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }], defaultEffort: 'low' } }
+    },
+  }
+  const { ctx } = fakeContext({ root: tempRoot('superworker-model-catalog-'), services: { llm } })
+  const started = Date.now()
+  const routes = await modelRoutesOf(ctx, { timeoutMs: 150 })
+  const elapsed = Date.now() - started
+  assert.ok(elapsed < 1_000, `the read bounded at timeoutMs (${elapsed}ms)`)
+  assert.deepEqual(routes.find((route) => route.model === 'slow-first'), {
+    provider: 'zai',
+    model: 'slow-first',
+    name: 'Slow',
+    providerName: 'Z.ai',
+  }, 'the hanging model still lists without levels')
+  assert.deepEqual(routes.find((route) => route.model === 'fast-second'), {
+    provider: 'zai',
+    model: 'fast-second',
+    name: 'Fast',
+    providerName: 'Z.ai',
+    efforts: ['low', 'high'],
+    defaultEffort: 'low',
+  }, 'the faster sibling resolved concurrently and kept its levels despite being listed after the hung model')
+})
+
+test('A resolve that outlives its leash receives an aborted AbortSignal', async () => {
+  let receivedSignal
+  let abortFired = false
+  const llm = {
+    listProviders: () => [{ id: 'zai', name: 'Z.ai' }],
+    listModels: async () => [{ id: 'hung', name: 'Hung' }],
+    resolveModelInfo: async (_provider, _model, signal) => {
+      receivedSignal = signal
+      signal?.addEventListener('abort', () => { abortFired = true }, { once: true })
+      return new Promise(() => {})
+    },
+  }
+  const { ctx } = fakeContext({ root: tempRoot('superworker-model-catalog-'), services: { llm } })
+  const routes = await modelRoutesOf(ctx, { timeoutMs: 5_000 })
+  assert.equal(routes.length, 1)
+  assert.ok(receivedSignal instanceof AbortSignal, 'resolveModelInfo receives an AbortSignal as its 3rd argument')
+  assert.equal(receivedSignal.aborted, true, 'the signal is aborted when the resolve leash fires')
+  assert.equal(abortFired, true, 'the abort event fires when the leash times out')
+})

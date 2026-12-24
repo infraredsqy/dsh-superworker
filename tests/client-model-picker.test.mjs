@@ -45,7 +45,7 @@ await mkdir(OUT, { recursive: true })
 {
   const bundle = await rolldown({
     input: join(REPO, 'src', 'client', 'shared', 'model-picker.tsx'),
-    external: [/^react($|\/)/u],
+    external: [/^react(-dom)?($|\/)/u],
     platform: 'neutral',
   })
   const { output } = await bundle.generate({ format: 'esm', entryFileNames: 'picker.mjs' })
@@ -103,13 +103,17 @@ async function mountPicker(props) {
   }
   await render({})
   const q = (selector) => container.querySelector(selector)
+  const menu = () => {
+    const id = q('.superworker-mdlg-trigger')?.getAttribute('aria-controls')
+    return id ? document.getElementById(id) : null
+  }
   return {
     container,
     q,
     writes: props.write === undefined ? [] : null,
     setProps: render,
     trigger: () => q('.superworker-mdlg-trigger'),
-    menu: () => q('.superworker-mdlg-menu'),
+    menu,
     open: async () => {
       await React.act(async () => { q('.superworker-mdlg-trigger').click() })
     },
@@ -212,8 +216,10 @@ test('the model drill keeps the follow choice on top, a dropped route of its own
     const names = rows.map((row) => row.textContent)
     assert.deepEqual(names.slice(2), ['GLM-5.4', 'GLM-4', 'Hydrogen'],
       'the split ids folded into one entry; no variant ids remain in the list')
-    const drill = rows.find((row) => row.classList.contains('is-drill'))
-    assert.notEqual(drill, null, 'the folded entry says its press opens a drill')
+    const hydrogen = rows.find((row) => row.textContent === 'Hydrogen')
+    assert.notEqual(hydrogen, undefined)
+    assert.equal(hydrogen.classList.contains('is-drill'), false, 'folded entries select directly instead of opening a third drill')
+    assert.equal(hydrogen.querySelector('.superworker-mdlg-chev'), null, 'no chevron is drawn on folded model rows')
   } finally {
     await view.unmount()
   }
@@ -224,7 +230,7 @@ test('the search narrows the list over name and route, and clearing it hands the
   try {
     await view.open()
     await React.act(async () => { entryButton(view.menu(), 'model').click() })
-    const query = view.q('.superworker-mdlg-query')
+    const query = view.menu().querySelector('.superworker-mdlg-query')
     const setValue = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set
     await React.act(async () => {
       setValue.call(query, 'glm')
@@ -238,7 +244,7 @@ test('the search narrows the list over name and route, and clearing it hands the
     })
     rows = [...view.menu().querySelectorAll('.superworker-mdlg-row')]
     assert.deepEqual(rows.map((row) => row.textContent), ['Hydrogen'], 'a provider group finds its own')
-    await React.act(async () => { view.q('.superworker-mdlg-clear').click() })
+    await React.act(async () => { view.menu().querySelector('.superworker-mdlg-clear').click() })
     rows = [...view.menu().querySelectorAll('.superworker-mdlg-row')]
     assert.equal(rows.length, 4, 'the cleared term hands the whole list back')
   } finally {
@@ -306,22 +312,36 @@ test('picking the model default lands the bare route, which is the engine\'s own
   }
 })
 
-test('a drill the model list just opened writes the model default: the synthetic check never swallows the pick', async () => {
+test('picking a folded model writes its default route and closes; re-picking the active folded model keeps its effort', async () => {
   const { props, writes } = baseProps()
   const view = await mountPicker(props)
   try {
     await view.open()
     await React.act(async () => { entryButton(view.menu(), 'model').click() })
-    const drill = [...view.menu().querySelectorAll('.superworker-mdlg-row')].find((row) => row.classList.contains('is-drill'))
-    await React.act(async () => { drill.click() })
-    const rows = [...view.menu().querySelectorAll('.superworker-mdlg-row')]
-    assert.equal(rows[0].getAttribute('aria-selected'), 'true', 'the folded model\'s default leads wearing the drill\'s own check')
-    await React.act(async () => { rows[0].click() })
+    const hydrogen = [...view.menu().querySelectorAll('.superworker-mdlg-row')].find((row) => row.textContent === 'Hydrogen')
+    await React.act(async () => { hydrogen.click() })
     assert.deepEqual(writes, [{ key: 'model', value: '{"dsh":"ni/hydrogen"}' }],
-      'switching to the folded model at its default effort lands the bare base route')
-    assert.equal(view.menu().hidden, true)
+      'selecting a folded model writes its default route immediately')
+    assert.equal(view.menu().hidden, true, 'selecting a folded model closes the popover')
+    assert.equal(document.activeElement, view.trigger(), 'focus returns to trigger')
   } finally {
     await view.unmount()
+  }
+
+  const held = baseProps({ entry: modelEntry('ni/hydrogen-low', 'project'), overridden: false })
+  const view2 = await mountPicker(held.props)
+  try {
+    await view2.open()
+    await React.act(async () => { entryButton(view2.menu(), 'model').click() })
+    const hydrogen = [...view2.menu().querySelectorAll('.superworker-mdlg-row')].find((row) => row.textContent === 'Hydrogen')
+    assert.equal(hydrogen.getAttribute('aria-selected'), 'true', 'active folded model wears the selected state')
+    assert.notEqual(hydrogen.querySelector('.superworker-mdlg-tick'), null, 'active folded model wears the checkmark')
+    assert.equal(hydrogen.querySelector('.superworker-mdlg-chev'), null)
+    await React.act(async () => { hydrogen.click() })
+    assert.deepEqual(held.writes, [], 're-picking the already-held folded model does not reset its effort')
+    assert.equal(view2.menu().hidden, true)
+  } finally {
+    await view2.unmount()
   }
 })
 
@@ -334,6 +354,7 @@ test('an inherited concrete model opens its levels, and a level pick lands the b
     assert.equal(effort.getAttribute('aria-disabled'), null, 'an inherited concrete model is still a concrete model')
     await React.act(async () => { effort.click() })
     const rows = [...view.menu().querySelectorAll('.superworker-mdlg-row')]
+    assert.equal(rows[0].classList.contains('is-quiet'), true, 'default option wears quiet styling')
     await React.act(async () => { rows[1].click() })
     assert.deepEqual(writes, [{ key: 'model', value: '{"dsh":{"model":"zai/glm-5.4","effort":"minimal"}}' }],
       'model and level one landed entry on the narrow layer — no orphan effort left behind')
@@ -342,26 +363,28 @@ test('an inherited concrete model opens its levels, and a level pick lands the b
   }
 })
 
-test('a folded model\'s press drills to its level list, and a pick lands the full id the host needs', async () => {
-  const { props, writes } = baseProps({ entry: modelEntry('ni/hydrogen-low', 'project'), overridden: false })
+test('effort row lists the held folded model\'s variants without dimming Low as default', async () => {
+  const agyRoutes = [
+    { provider: 'agy', model: 'claude-opus-5-5-low', name: 'Claude Opus 5.5 (Low)', providerName: 'Anthropic' },
+    { provider: 'agy', model: 'claude-opus-5-5-high', name: 'Claude Opus 5.5 (High)', providerName: 'Anthropic' },
+  ]
+  const { props, writes } = baseProps({ routes: agyRoutes, entry: modelEntry('agy/claude-opus-5-5-low', 'project'), overridden: false })
   const view = await mountPicker(props)
   try {
-    assert.equal(view.trigger().textContent, `Hydrogen · ${t('config.effort.word.low')}`)
+    assert.equal(view.trigger().textContent, `Claude Opus 5.5 · ${t('config.effort.word.low')}`)
     await view.open()
-    await React.act(async () => { entryButton(view.menu(), 'model').click() })
-    const drill = [...view.menu().querySelectorAll('.superworker-mdlg-row')].find((row) => row.classList.contains('is-drill'))
-    await React.act(async () => { drill.click() })
+    await React.act(async () => { entryButton(view.menu(), 'effort').click() })
     const menu = view.menu()
-    assert.equal(menu.querySelector('.superworker-mdlg-where').textContent, 'Hydrogen', 'the back header names the model the list belongs to')
+    assert.equal(menu.querySelector('.superworker-mdlg-where').textContent, t('config.model.menu.effort'))
     const rows = [...menu.querySelectorAll('.superworker-mdlg-row')]
     assert.deepEqual(rows.map((row) => row.textContent),
-      [t('config.effort.model-default'), t('config.effort.word.low'), t('config.effort.word.high')],
-      'the bare base is the default option; the variants are the levels')
-    assert.equal(rows[1].getAttribute('aria-selected'), 'true', 'the held variant wears the check')
-
-    await React.act(async () => { rows[2].click() })
-    assert.deepEqual(writes, [{ key: 'model', value: '{"dsh":"ni/hydrogen-high"}' }],
-      'the level variants are whole model ids: the fold is interface, the record keeps the host\'s own spelling')
+      [t('config.effort.word.low'), t('config.effort.word.high')])
+    assert.equal(rows[0].classList.contains('is-quiet'), false, 'Low at index 0 is a concrete level, not the default row')
+    assert.equal(rows[0].getAttribute('aria-selected'), 'true', 'the held variant wears the check')
+    await React.act(async () => { rows[1].dispatchEvent(new dom.window.MouseEvent('mousemove', { bubbles: true })) })
+    assert.equal(rows[1].classList.contains('is-hot'), true, 'mousemove syncs keyboard highlight on effort rows')
+    await React.act(async () => { rows[1].click() })
+    assert.deepEqual(writes, [{ key: 'model', value: '{"dsh":"agy/claude-opus-5-5-high"}' }])
   } finally {
     await view.unmount()
   }
@@ -417,7 +440,7 @@ test('Escape belongs to the layer first: a drill steps back, the top row folds, 
     await view.open()
     await React.act(async () => { entryButton(view.menu(), 'model').click() })
     await React.act(async () => {
-      view.q('.superworker-mdlg-query').dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      view.menu().querySelector('.superworker-mdlg-query').dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
     })
     assert.equal(view.menu().hidden, false, 'a drill steps back before it folds')
     assert.ok(entryButton(view.menu(), 'model') !== null, 'the two standing rows are back')
@@ -433,14 +456,53 @@ test('Escape belongs to the layer first: a drill steps back, the top row folds, 
   }
 })
 
-test('a press outside the layer folds it without stealing the focus back', async () => {
+test('Escape stands down during IME composition (isComposing or keyCode 229)', async () => {
   const view = await mountPicker(baseProps().props)
   try {
     await view.open()
-    await view.close()
-    assert.equal(view.menu().hidden, true)
+    await React.act(async () => { entryButton(view.menu(), 'model').click() })
+    const query = view.menu().querySelector('.superworker-mdlg-query')
+    await React.act(async () => {
+      query.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true, cancelable: true }))
+    })
+    assert.notEqual(view.menu().querySelector('.superworker-mdlg-query'), null, 'isComposing Escape keeps the drill open')
+    await React.act(async () => {
+      const event = new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      Object.defineProperty(event, 'keyCode', { value: 229 })
+      query.dispatchEvent(event)
+    })
+    assert.notEqual(view.menu().querySelector('.superworker-mdlg-query'), null, 'keyCode 229 Escape keeps the drill open')
+    await React.act(async () => {
+      query.dispatchEvent(new dom.window.Event('compositionstart', { bubbles: true }))
+      query.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      query.dispatchEvent(new dom.window.Event('compositionend', { bubbles: true }))
+    })
+    assert.notEqual(view.menu().querySelector('.superworker-mdlg-query'), null, 'compositionstart Escape keeps the drill open')
   } finally {
     await view.unmount()
+  }
+})
+
+test('a press outside the layer folds it without stealing the focus back, while a press inside the portaled menu stays open', async () => {
+  const stage = document.createElement('div')
+  stage.className = 'superworker-page'
+  document.body.appendChild(stage)
+  const view = await mountPicker(baseProps().props)
+  try {
+    stage.appendChild(view.container)
+    await view.open()
+    const menu = view.menu()
+    assert.equal(menu.parentElement, stage, 'menu portals into .superworker-page')
+    assert.equal(view.container.contains(menu), false, 'menu is no longer a descendant of trigger wrapper')
+    await React.act(async () => {
+      menu.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true }))
+    })
+    assert.equal(menu.hidden, false, 'pointerdown inside portaled menu stays open')
+    await view.close()
+    assert.equal(menu.hidden, true)
+  } finally {
+    await view.unmount()
+    stage.remove()
   }
 })
 
@@ -450,7 +512,7 @@ test('while an IME composition stands, the list\'s keys stand down: confirming a
   try {
     await view.open()
     await React.act(async () => { entryButton(view.menu(), 'model').click() })
-    const query = view.q('.superworker-mdlg-query')
+    const query = view.menu().querySelector('.superworker-mdlg-query')
     await React.act(async () => {
       query.dispatchEvent(new dom.window.Event('compositionstart', { bubbles: true }))
       query.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
@@ -462,25 +524,76 @@ test('while an IME composition stands, the list\'s keys stand down: confirming a
   }
 })
 
-test('the walk stands on the held model, moves with the arrows, and Enter picks where it stands', async () => {
+test('ArrowDown/ArrowUp navigate between Row 1 and Row 2 and state spans expose titles', async () => {
+  const view = await mountPicker(baseProps({ entry: modelEntry('zai/glm-5.4') }).props)
+  try {
+    await view.open()
+    const modelRow = entryButton(view.menu(), 'model')
+    const effortRow = entryButton(view.menu(), 'effort')
+    assert.equal(modelRow.querySelector('.superworker-mdlg-state').title, 'GLM-5.4')
+    assert.equal(effortRow.querySelector('.superworker-mdlg-state').title, t('config.effort.word.minimal'))
+    assert.equal(document.activeElement, modelRow)
+    await React.act(async () => {
+      modelRow.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
+    })
+    assert.equal(document.activeElement, effortRow)
+    await React.act(async () => {
+      effortRow.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }))
+    })
+    assert.equal(document.activeElement, modelRow)
+    await React.act(async () => {
+      modelRow.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }))
+    })
+    assert.equal(document.activeElement, effortRow, 'ArrowUp wraps from Row 1 to Row 2')
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('ArrowUp from -1 lands on the last row in the model search list', async () => {
+  const view = await mountPicker(baseProps().props)
+  try {
+    await view.open()
+    await React.act(async () => { entryButton(view.menu(), 'model').click() })
+    const query = view.menu().querySelector('.superworker-mdlg-query')
+    const setValue = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set
+    await React.act(async () => {
+      setValue.call(query, 'zzz-no-match')
+      query.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+    })
+    assert.equal(query.getAttribute('aria-activedescendant'), null)
+    await React.act(async () => {
+      setValue.call(query, '')
+      query.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+    })
+    assert.equal(query.getAttribute('aria-activedescendant'), 'note-model-mdl-opt-0')
+    await React.act(async () => {
+      query.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }))
+    })
+    assert.equal(query.getAttribute('aria-activedescendant'), 'note-model-mdl-opt-3', 'ArrowUp wraps to the last item')
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('the walk stands on the held model, moves with the arrows, and Enter writes the folded default and closes', async () => {
   const { props, writes } = baseProps({ entry: modelEntry('zai/glm-4') })
   const view = await mountPicker(props)
   try {
     await view.open()
     await React.act(async () => { entryButton(view.menu(), 'model').click() })
-    const query = view.q('.superworker-mdlg-query')
+    const query = view.menu().querySelector('.superworker-mdlg-query')
     const key = (keyName) => query.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: keyName, bubbles: true, cancelable: true }))
     const openedAt = query.getAttribute('aria-activedescendant')
     const heldRow = [...view.menu().querySelectorAll('.superworker-mdlg-row')].findIndex((row) => row.textContent === 'GLM-4')
     assert.ok(heldRow >= 0)
     assert.equal(openedAt, `note-model-mdl-opt-${String(heldRow)}`, 'the walk stands on the held model before it moves')
     await React.act(async () => { key('ArrowDown') })
-    const first = view.q('[aria-activedescendant]')
-    const activeId = first.getAttribute('aria-activedescendant')
+    const activeId = view.menu().querySelector('[aria-activedescendant]').getAttribute('aria-activedescendant')
     assert.notEqual(activeId, openedAt, 'one arrow, one step')
     await React.act(async () => { key('Enter') })
-    assert.deepEqual(writes, [], 'the walked row is the folded entry: Enter drilled, nothing wrote')
-    assert.equal(view.menu().hidden, false, 'a folded row\'s Enter opened its drill, not a write')
+    assert.deepEqual(writes, [{ key: 'model', value: '{"dsh":"ni/hydrogen"}' }], 'Enter writes the folded model default route')
+    assert.equal(view.menu().hidden, true, 'Enter closes the picker')
   } finally {
     await view.unmount()
   }
@@ -503,7 +616,7 @@ test('a held folded variant stands the walk on its folded entry, not on the foll
   try {
     await view.open()
     await React.act(async () => { entryButton(view.menu(), 'model').click() })
-    const query = view.q('.superworker-mdlg-query')
+    const query = view.menu().querySelector('.superworker-mdlg-query')
     const rows = [...view.menu().querySelectorAll('.superworker-mdlg-row')]
     const hydrogenAt = rows.findIndex((row) => row.textContent === 'Hydrogen')
     assert.ok(hydrogenAt > 0, 'the folded entry stands in the list')
@@ -549,22 +662,20 @@ test('the effort list takes the keyboard: the arrows move the walk, and Enter an
   }
 })
 
-test('the folded model\'s drill walks by keyboard in the same list: the arrows stand, Enter lands the full id', async () => {
+test('the effort list for a held folded model walks by keyboard: the arrows stand, Enter lands the full id', async () => {
   const { props, writes } = baseProps({ entry: modelEntry('ni/hydrogen-low', 'project') })
   const view = await mountPicker(props)
   try {
     await view.open()
-    await React.act(async () => { entryButton(view.menu(), 'model').click() })
-    const drill = [...view.menu().querySelectorAll('.superworker-mdlg-row')].find((row) => row.classList.contains('is-drill'))
-    await React.act(async () => { drill.click() })
+    await React.act(async () => { entryButton(view.menu(), 'effort').click() })
     const list = view.menu().querySelector('.superworker-mdlg-list')
-    assert.equal(list.getAttribute('tabindex'), '0', 'the drill stands in the same walkable list shape')
+    assert.equal(list.getAttribute('tabindex'), '0', 'the effort list is the keyboard stop')
     assert.equal(list.getAttribute('aria-activedescendant'), 'note-model-mdl-eopt-1', 'the walk stands on the held variant')
     const key = (name) => list.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }))
     await React.act(async () => { key('ArrowDown') })
     await React.act(async () => { key('Enter') })
     assert.deepEqual(writes, [{ key: 'model', value: '{"dsh":"ni/hydrogen-high"}' }],
-      'the drill\'s keyboard pick lands the full id, the click\'s own write')
+      'the effort list\'s keyboard pick lands the full id, the click\'s own write')
   } finally {
     await view.unmount()
   }
@@ -589,10 +700,12 @@ test('the menu carries its own id: the trigger names the dialog, and the row sen
 
 /* ── The measure ───────────────────────────────────────────────────────────────────────────── */
 
-test('the open layer is measured into the box that holds it: a narrow page keeps it inside, under the trigger', async () => {
+test('the open layer is measured into the visible box intersection, flips upward when tight, and tracks scroll', async () => {
   const stage = document.createElement('div')
   stage.className = 'superworker-page'
   document.body.appendChild(stage)
+  const savedHeight = window.innerHeight
+  Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 })
   const view = await mountPicker(baseProps().props)
   try {
     stage.appendChild(view.container)
@@ -602,14 +715,24 @@ test('the open layer is measured into the box that holds it: a narrow page keeps
     root.getBoundingClientRect = () => ({ left: 300, top: 500, right: 380, bottom: 528, width: 80, height: 28, x: 300, y: 500, toJSON: () => {} })
     await view.open()
     const menu = view.menu()
+    assert.equal(menu.parentElement, stage)
     const left = Number.parseFloat(menu.style.left)
     const top = Number.parseFloat(menu.style.top)
     const room = Number.parseFloat(menu.style.maxHeight)
     assert.ok(left >= 12, 'the layer clears the box\'s own inset on the left')
     assert.ok(left + 264 <= 390, `the layer fits a 390 box: left ${String(left)} plus its width stays inside`)
     assert.equal(top, 534, 'the layer hangs under the trigger, one gap below')
-    assert.equal(room, 844 - 528 - 2 * 12, 'the room is the box\'s own remainder under the trigger, capped at the menu\'s reach')
+    assert.equal(room, 844 - 528 - 6 - 12, 'the room is the box\'s own remainder under the trigger, minus gap and inset')
     assert.ok(528 + 6 + room <= 844, 'a tall box keeps the layer above its own bottom edge')
+    /* When window.innerHeight is shorter than the page box, viewport clamping binds room below. */
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 700 })
+    await React.act(async () => { window.dispatchEvent(new dom.window.Event('resize')) })
+    assert.equal(Number.parseFloat(menu.style.maxHeight), 700 - 528 - 6 - 12)
+    /* Scroll repositions the open menu against the trigger's new rect. */
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 })
+    root.getBoundingClientRect = () => ({ left: 300, top: 420, right: 380, bottom: 448, width: 80, height: 28, x: 300, y: 420, toJSON: () => {} })
+    await React.act(async () => { document.dispatchEvent(new dom.window.Event('scroll')) })
+    assert.equal(Number.parseFloat(menu.style.top), 454, 'scroll re-anchors the fixed menu below the trigger')
     /* The measure corrects for whatever element between here and the box is positioned. */
     const holder = document.createElement('div')
     holder.style.position = 'relative'
@@ -620,19 +743,20 @@ test('the open layer is measured into the box that holds it: a narrow page keeps
     })
     const correctedLeft = Number.parseFloat(menu.style.left)
     const correctedTop = Number.parseFloat(menu.style.top)
-    assert.ok(Math.abs(correctedLeft - left + 40) < 0.5 && Math.abs(correctedTop - top + 30) < 0.5,
+    assert.ok(Math.abs(correctedLeft - left + 40) < 0.5 && Math.abs(correctedTop - 454 + 30) < 0.5,
       'the style coordinates answer to the positioned ancestor, the measure to the box')
-    /* A landscape page (844×390) with the trigger low in the form: the layer takes what the box
-     * has and never spills past its edge. */
+    Object.defineProperty(menu, 'offsetParent', { configurable: true, get: () => null })
+    /* A landscape page (844×390) with the trigger low in the form flips upward above the trigger. */
     page.getBoundingClientRect = () => ({ left: 0, top: 0, right: 844, bottom: 390, width: 844, height: 390, x: 0, y: 0, toJSON: () => {} })
     root.getBoundingClientRect = () => ({ left: 20, top: 300, right: 220, bottom: 328, width: 200, height: 28, x: 20, y: 300, toJSON: () => {} })
     await view.close()
     await view.open()
-    const lowTop = Number.parseFloat(menu.style.top)
-    const lowRoom = Number.parseFloat(menu.style.maxHeight)
-    assert.equal(lowRoom, 390 - 328 - 2 * 12, 'the room is the box\'s own remainder, even when that is small')
-    assert.ok(lowTop + lowRoom <= 390, `the layer fits a 390-tall box: top ${String(lowTop)} plus its room stays inside`)
+    const upTop = Number.parseFloat(menu.style.top)
+    const upRoom = Number.parseFloat(menu.style.maxHeight)
+    assert.equal(upRoom, 300 - 6 - 12, 'flipped menu uses the larger room above the trigger')
+    assert.ok(upTop + 104 <= 300 - 6, `flipped menu sits above the trigger without overlap: top ${String(upTop)}`)
   } finally {
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: savedHeight })
     await view.unmount()
     stage.remove()
   }
@@ -648,6 +772,8 @@ test('inside the node inspector the layer measures the panel\'s own form body: a
   document.body.appendChild(pageEl)
   pageEl.appendChild(panel)
   panel.appendChild(body)
+  const savedHeight = window.innerHeight
+  Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 })
   const view = await mountPicker(baseProps().props)
   try {
     body.appendChild(view.container)
@@ -655,18 +781,18 @@ test('inside the node inspector the layer measures the panel\'s own form body: a
     const rect = (left, top, width, height) => ({
       left, top, right: left + width, bottom: top + height, width, height, x: left, y: top, toJSON: () => {},
     })
-    /* The panel's height is its content's: a short form (the custom-only filter on) ends the body
-     * well above the page's own bottom edge — the clipped state the old page-box measure cut. */
+    /* The panel's height is its content's: a short form ends the body well above the page's bottom edge. */
     pageEl.getBoundingClientRect = () => rect(0, 0, 1200, 900)
     body.getBoundingClientRect = () => rect(780, 36, 408, 412)
     root.getBoundingClientRect = () => rect(940, 122, 200, 28)
     await view.open()
     const menu = view.menu()
+    assert.equal(menu.parentElement, pageEl, 'inspector menu portals out to .superworker-page to escape clipping')
     const top = Number.parseFloat(menu.style.top)
     const room = Number.parseFloat(menu.style.maxHeight)
     const left = Number.parseFloat(menu.style.left)
     const bodyBottom = 36 + 412
-    assert.equal(room, bodyBottom - 150 - 2 * 12, 'the room is the form body\'s own remainder under the trigger')
+    assert.equal(room, bodyBottom - 150 - 6 - 12, 'the room is the form body\'s own remainder under the trigger')
     assert.ok(top + room <= bodyBottom, `the layer stays inside the panel: bottom ${String(top + room)} <= body bottom ${String(bodyBottom)}`)
     assert.ok(left >= 780 && left + 264 <= 780 + 408, 'the layer clears the panel\'s own edges sideways too')
     /* The capped panel: the body reaches the max-height edge, and the cap still binds the room. */
@@ -679,15 +805,18 @@ test('inside the node inspector the layer measures the panel\'s own form body: a
     assert.equal(cappedRoom, 465, 'the cap still binds when the body is tall')
     assert.ok(cappedTop + cappedRoom <= 36 + 852, 'a tall body keeps the layer inside its own edge too')
   } finally {
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: savedHeight })
     await view.unmount()
     pageEl.remove()
   }
 })
 
-test('a trigger within one inset of the box\'s own bottom still opens a visible, operable layer', async () => {
+test('a trigger near the bottom flips upward when space above is larger, and keeps the floor when neither side has room', async () => {
   const stage = document.createElement('div')
   stage.className = 'superworker-page'
   document.body.appendChild(stage)
+  const savedHeight = window.innerHeight
+  Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 })
   const view = await mountPicker(baseProps().props)
   try {
     stage.appendChild(view.container)
@@ -695,24 +824,92 @@ test('a trigger within one inset of the box\'s own bottom still opens a visible,
     const rect = (left, top, width, height) => ({
       left, top, right: left + width, bottom: top + height, width, height, x: left, y: top, toJSON: () => {},
     })
-    /* The trigger sits four pixels above the box's own bottom edge: the box has no remainder under
-     * it, and the layer still has to open onto a standing row the reader sees and can press — not
-     * a zero-height shell that took the focus with it. */
     stage.getBoundingClientRect = () => rect(0, 0, 390, 400)
     root.getBoundingClientRect = () => rect(20, 368, 200, 28)
     await view.open()
     const menu = view.menu()
     assert.equal(menu.hidden, false)
-    const room = Number.parseFloat(menu.style.maxHeight)
-    assert.equal(room, 38, 'the floor keeps about one standing row visible when the box has none')
+    assert.equal(Number.parseFloat(menu.style.maxHeight), 368 - 6 - 12, 'flips upward using full room above')
+    assert.ok(Number.parseFloat(menu.style.top) + 104 <= 368 - 6, 'flipped layer stays above trigger')
     assert.notEqual(entryButton(menu, 'model'), null, 'the standing row is in the layer')
     assert.equal(document.activeElement, menu.querySelector('button'),
       'the focus the layer took stands on a row the reader can see')
+    /* Tiny box where neither side has space: floor still keeps one row reachable. */
+    stage.getBoundingClientRect = () => rect(0, 0, 390, 60)
+    root.getBoundingClientRect = () => rect(20, 16, 200, 28)
+    await view.close()
+    await view.open()
+    assert.equal(Number.parseFloat(menu.style.maxHeight), 38, 'the floor keeps about one standing row visible when neither side has room')
     await React.act(async () => { entryButton(menu, 'model').click() })
     assert.notEqual(view.menu().querySelector('.superworker-mdlg-back'), null,
       'the visible row still drills: the layer is operable, not just drawn')
   } finally {
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: savedHeight })
     await view.unmount()
     stage.remove()
+  }
+})
+
+test('switching rows to models re-measures unclipped list height to flip upward, ignores internal scroll, traps Tab, and renders inline outside a scoped root', async () => {
+  const stage = document.createElement('div')
+  stage.className = 'superworker-page'
+  document.body.appendChild(stage)
+  const savedHeight = window.innerHeight
+  Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 })
+  const view = await mountPicker(baseProps().props)
+  try {
+    stage.appendChild(view.container)
+    const root = view.q('.superworker-mdlg')
+    const rect = (left, top, width, height) => ({
+      left, top, right: left + width, bottom: top + height, width, height, x: left, y: top, toJSON: () => {},
+    })
+    /* Compact rows view fits below (260px), while models view overflows its list past 260px with 550px available above. */
+    stage.getBoundingClientRect = () => rect(0, 0, 400, 860)
+    root.getBoundingClientRect = () => rect(20, 568, 200, 28)
+    await view.open()
+    const menu = view.menu()
+    assert.equal(Number.parseFloat(menu.style.maxHeight), 246, 'rows view stays below when compact height fits')
+    Object.defineProperty(menu, 'scrollHeight', { configurable: true, get: () => 180 })
+    await React.act(async () => { entryButton(menu, 'model').click() })
+    const list = menu.querySelector('.superworker-mdlg-list')
+    Object.defineProperty(list, 'clientHeight', { configurable: true, get: () => 100 })
+    Object.defineProperty(list, 'scrollHeight', { configurable: true, get: () => 400 })
+    /* Trigger re-measurement via external scroll event. */
+    await React.act(async () => { window.dispatchEvent(new window.Event('resize')) })
+    assert.equal(Number.parseFloat(menu.style.maxHeight), 465, 'switching to a tall list flips upward using roomAbove')
+    assert.ok(Number.parseFloat(menu.style.top) < 568, 'flipped models list sits above the trigger')
+
+    /* Scrolling inside the menu's own list must not reposition or re-read layout. */
+    let reads = 0
+    const origRect = root.getBoundingClientRect
+    root.getBoundingClientRect = () => { reads += 1; return origRect() }
+    await React.act(async () => { list.dispatchEvent(new window.Event('scroll', { bubbles: false })) })
+    assert.equal(reads, 0, 'internal list scroll is ignored by the capture-phase scroll listener')
+
+    /* Tab wraps inside the open portaled menu instead of jumping to outer document chrome. */
+    const focusables = [...menu.querySelectorAll('button:not([disabled]):not([aria-disabled="true"]), input:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+    assert.ok(focusables.length >= 2)
+    focusables[focusables.length - 1].focus()
+    await React.act(async () => {
+      document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
+    })
+    assert.equal(document.activeElement, focusables[0], 'Tab wraps from last to first inside open menu')
+    await React.act(async () => {
+      document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }))
+    })
+    assert.equal(document.activeElement, focusables[focusables.length - 1], 'Shift+Tab wraps from first to last')
+  } finally {
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: savedHeight })
+    await view.unmount()
+    stage.remove()
+  }
+
+  /* Without a `.superworker-page` or `.superworker-settings-page` ancestor, render inline rather than unstyled on `document.body`. */
+  const bare = await mountPicker(baseProps().props)
+  try {
+    await bare.open()
+    assert.equal(bare.menu().parentElement, bare.q('.superworker-mdlg'), 'inline fallback stays inside .superworker-mdlg')
+  } finally {
+    await bare.unmount()
   }
 })

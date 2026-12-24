@@ -241,7 +241,7 @@
  * share this one shape across every surface that claims it. */
 {{root}} .superworker-mdlg {
   position: relative;
-  flex: none;
+  flex: 0 1 auto;
   display: inline-flex;
   min-width: 0;
   max-width: 100%;
@@ -295,12 +295,11 @@
   transform: rotate(-180deg);
 }
 
-/* The open layer: the menu material, placed by the measure. The sheet states no top or left — the
- * component writes those from the box it measured, whatever element between here and the page is
- * the positioned one. */
+/* The open layer: fixed to the viewport and portaled under the page root so card/inspector overflow
+ * never clips it, stacked above sticky settings bars while inheriting scoped tokens. */
 {{root}} .superworker-mdlg-menu {
-  position: absolute;
-  z-index: 6;
+  position: fixed;
+  z-index: 20;
   display: flex;
   flex-direction: column;
   width: 264px;

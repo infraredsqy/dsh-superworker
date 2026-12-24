@@ -387,7 +387,7 @@ async function handleDoorCall(
     }
     const sel = modelSelectionOf(handle.ctx)
     const defaultModel = routeIdOf(sel?.provider, sel?.model)
-    const defaultEffort = nonEmpty(sel?.reasoningEffort)
+    const defaultEffort = defaultModel === undefined ? undefined : nonEmpty(sel?.reasoningEffort)
     return carried({
       kind: DOOR_KIND,
       host: DOOR_HOST_NAME,

@@ -613,11 +613,13 @@ function parseRouteMap(value: unknown): ConfigRouteMap | null {
     // without a model is refused here exactly as the write side refuses it, because an orphan
     // effort has nothing to be bound to.
     if (!isJsonObject(entry)) return null;
+    if (Object.keys(entry).some((field) => field !== 'model' && field !== 'effort')) return null;
     const model = entry['model'];
     const effort = entry['effort'];
     if (typeof model !== 'string' || model.trim().length === 0) return null;
     if (effort !== undefined && (typeof effort !== 'string' || effort.trim().length === 0)) return null;
-    out[key] = effort === undefined ? { model } : { model, effort };
+    const trimmedEffort = effort === undefined ? undefined : effort.trim();
+    out[key] = trimmedEffort === undefined ? { model } : { model, effort: trimmedEffort };
   }
   return out;
 }
@@ -660,10 +662,14 @@ export function selectionForHostOf(
   const held = (value as ConfigRouteMap)[host];
   if (typeof held === 'string') return held.trim().length > 0 ? { model: held } : undefined;
   if (isJsonObject(held)) {
+    if (Object.keys(held).some((key) => key !== 'model' && key !== 'effort')) return undefined;
     const model = held['model'];
     if (typeof model !== 'string' || model.trim().length === 0) return undefined;
     const effort = held['effort'];
-    return effort === undefined ? { model } : { model, effort };
+    if (effort === undefined) return { model };
+    if (typeof effort !== 'string') return undefined;
+    const trimmedEffort = effort.trim();
+    return trimmedEffort.length === 0 ? undefined : { model, effort: trimmedEffort };
   }
   return undefined;
 }

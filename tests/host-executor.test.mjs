@@ -798,6 +798,26 @@ test('The dispatch seam\'s drill switch: without dryRun it opens a session as us
   assert.equal(receipt.sessionId, rigging.agents.created[0].options.sessionId)
 })
 
+test('The dispatch seam forwards model and effort through the adapter into agentOptions', async () => {
+  const rigging = await rig({ defaultModel: { currentSelection: () => ({ provider: 'deepseek', model: 'chat', reasoningEffort: 'low' }) } })
+  const executor = executorOf(rigging.ctx, 's1', rigging.root)
+  const pending = executor.dispatch({
+    cycle: rigging.cycle,
+    node: rigging.node,
+    prompt: PROMPT,
+    model: 'zai/glm-5.4',
+    effort: 'high',
+  })
+  await opened(rigging.agents.created)
+  const receipt = await pending
+  assert.equal(receipt.host, 'dsh')
+  assert.deepEqual(
+    rigging.agents.created[0].options.agentOptions,
+    { provider: 'zai', model: 'glm-5.4', reasoningEffort: 'high' },
+    'executor.dispatch forwards both model and effort to openNodeSession',
+  )
+})
+
 /* ---- the session-side diagnostic of the placed skills (K4) ---- */
 
 /* The three diagnostic cases below (the two session-side diagnostic ones, and the catalog-diagnostic one that holds the

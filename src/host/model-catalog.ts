@@ -162,11 +162,9 @@ function startRouteScan(ctx: unknown): RouteScan {
       })
       .filter((route): route is ModelRoute => route !== undefined)
     slots[index] = out
-    for (let at = 0; at < out.length; at += 1) {
-      const route = out[at]
-      if (route === undefined) continue
+    await Promise.all(out.map(async (route, at) => {
       out[at] = { ...route, ...await reasoningLevelsOf(held, provider, route.model) }
-    }
+    }))
   })
   return {
     routes: () => slots.flat(),
@@ -183,8 +181,7 @@ const MODEL_RESOLVE_TIMEOUT_MS = 2_000
  * adapter's default, both only when the host actually states them. The resolve is the third,
  * optional verb — a registry without it answers no levels at all, the same graceful "the host
  * states none" every reader takes the lenient way; a resolve that refuses or outlives its leash
- * answers the same for that one model alone. The resolve itself is never cancelled — its answer
- * is late rather than lost for the next caller of this scan.
+ * answers the same for that one model alone, aborting the signal passed to it on timeout.
  */
 async function reasoningLevelsOf(
   held: LlmRegistryPort,
@@ -193,13 +190,17 @@ async function reasoningLevelsOf(
 ): Promise<{ efforts?: readonly string[]; defaultEffort?: string }> {
   const resolve = held.resolveModelInfo
   if (typeof resolve !== 'function') return {}
+  const controller = new AbortController()
   let resolved: unknown
   let leash: ReturnType<typeof setTimeout> | undefined
   try {
     resolved = await Promise.race([
-      resolve.call(held, provider, model),
+      resolve.call(held, provider, model, controller.signal),
       new Promise<void>((resolveAtDeadline) => {
-        leash = setTimeout(() => resolveAtDeadline(), MODEL_RESOLVE_TIMEOUT_MS)
+        leash = setTimeout(() => {
+          controller.abort()
+          resolveAtDeadline()
+        }, MODEL_RESOLVE_TIMEOUT_MS)
         const handle = leash as unknown as { unref?: () => void }
         if (typeof handle.unref === 'function') handle.unref()
       }),

@@ -728,6 +728,23 @@ test('GET /health keeps the deployment default whole: the route id, and its effo
   }
 })
 
+test('GET /health omits defaultEffort when defaultModel is absent', async () => {
+  const rig = doorContext({
+    services: { agentDefaultModel: { currentSelection: () => ({ reasoningEffort: 'high' }) } },
+  })
+  const { door, file, port } = await armedDoor(rig.ctx, { [PANEL_PREF_FIELDS.inboundDoor]: true })
+  try {
+    const token = discoveryOf(file).token
+    const envelope = envelopeOf(await knock(port, '/health', { token, method: 'GET' }))
+    assert.equal(envelope.ok, true)
+    assert.equal(Object.hasOwn(envelope, 'defaultModel'), false)
+    assert.equal(Object.hasOwn(envelope, 'defaultEffort'), false)
+    await disarmDoor(door, file)
+  } finally {
+    door.dispose()
+  }
+})
+
 test('GET /health names no effort cell when the deployment states none', async () => {
   const rig = doorContext({
     services: { agentDefaultModel: { currentSelection: () => ({ provider: 'zai', model: 'glm-5.4' }) } },

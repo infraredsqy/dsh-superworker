@@ -58,21 +58,26 @@ export function configText(entry: ConfigEntry | undefined): string {
  * per host. Handing the cell's single `layer` word to every host would credit each of them with the
  * narrowest layer that said anything, which for most of them is a layer that said nothing about them.
  */
-export function sourcesOf(entry: ConfigEntry | undefined): Readonly<Record<string, ConfigLayer>> {
+export function sourcesOf(entry: ConfigEntry | undefined, localHost?: string): Readonly<Record<string, ConfigLayer>> {
   if (entry === undefined) return {}
   if (entry.sources !== undefined) return entry.sources
   const value = entry.value
-  if (value === null || typeof value !== 'object') return {}
   const layer = entry.layer
   if (layer === null) return {}
+  if (typeof value === 'string') {
+    /* Legacy single-word route cells belong to the driving host alone. */
+    if (localHost === undefined || unstated(value)) return {}
+    return { [localHost]: layer }
+  }
+  if (value === null || typeof value !== 'object') return {}
   const out: Record<string, ConfigLayer> = {}
   for (const host of Object.keys(value)) out[host] = layer
   return out
 }
 
 /** Which layer stated one host's entry of a host-keyed cell; `null` when this host's entry came from nowhere. */
-export function sourceOfHost(entry: ConfigEntry | undefined, host: string): ConfigLayer | null {
-  return sourcesOf(entry)[host] ?? null
+export function sourceOfHost(entry: ConfigEntry | undefined, host: string, localHost?: string): ConfigLayer | null {
+  return sourcesOf(entry, localHost)[host] ?? null
 }
 
 /**

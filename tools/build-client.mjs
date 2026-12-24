@@ -52,6 +52,9 @@ const bundle = await rolldown({
     extensions: RESOLVE_EXTENSIONS,
   },
   external: ['react'],
+  /* `createPortal` pulls in `react-dom`'s portal helper (not externalized because the loader shell
+   * only supplies `react`); pinning `NODE_ENV` keeps the production branch instead of dev checks. */
+  transform: { define: { 'process.env.NODE_ENV': "'production'" } },
   plugins: [rolldownStylePlugin(standaloneBodies, css)],
 })
 

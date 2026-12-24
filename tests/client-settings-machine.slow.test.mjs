@@ -615,3 +615,89 @@ test('the machine follow choice is per host: another host\'s entry survives, and
     await otherOnly.unmount()
   }
 })
+
+test('a legacy bare-string global model counts as overridden and unsets on follow choice', { skip: bundleSkip }, async () => {
+  const mounted = await mountSettingsSection({
+    source: fakeSource(),
+    port: fakeGlobalConfigPort(modelReading({ value: 'zai/glm-5.4', layer: 'global', ...wide })),
+  })
+  try {
+    const trigger = await openCoreModel(mounted)
+    assert.equal(trigger.textContent, 'GLM-5.4')
+    await mounted.act(async () => { trigger.click() })
+    const menu = mounted.holder.ownerDocument.getElementById(trigger.getAttribute('aria-controls'))
+    assert.equal(menu.parentElement, mounted.holder.querySelector('.superworker-settings-page'))
+    await mounted.act(async () => { menu.querySelector('.superworker-mdlg-entry[data-kind="model"]').click() })
+    await mounted.act(async () => { menu.querySelector('.superworker-mdlg-row').click() })
+    await mounted.settle()
+    assert.deepEqual(mounted.port.writes.slice(-1), [['unset', 'model', 'dsh']])
+  } finally {
+    await mounted.unmount()
+  }
+})
+
+test('when the model catalog is empty, the machine model row falls back to an editable text input', { skip: bundleSkip }, async () => {
+  const mounted = await mountSettingsSection({
+    source: fakeSource(),
+    port: fakeGlobalConfigPort(modelReading({ value: 'zai/glm-4', layer: 'global', ...wide }, [])),
+  })
+  try {
+    await expandGroups(mounted.holder, mounted.act, mounted.settle, ['general'])
+    const core = moduleByName(mounted.holder, t('settings.core.name'))
+    await mounted.act(async () => { core.querySelector('.superworker-settings-mod-head').click() })
+    await mounted.settle()
+    const input = core.querySelector('.superworker-settings-model-input')
+    assert.notEqual(input, null, 'empty catalog renders the text fallback instead of an unusable picker')
+    assert.equal(input.value, 'zai/glm-4')
+    const setValue = Object.getOwnPropertyDescriptor(mounted.window.HTMLInputElement.prototype, 'value').set
+    await mounted.act(async () => {
+      setValue.call(input, 'google/gemini-3-flash')
+      input.dispatchEvent(new mounted.window.Event('input', { bubbles: true }))
+      input.dispatchEvent(new mounted.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    await mounted.settle()
+    assert.deepEqual(mounted.port.writes.slice(-1), [['set', 'model', '{"dsh":"google/gemini-3-flash"}']])
+    await mounted.act(async () => {
+      setValue.call(input, '')
+      input.dispatchEvent(new mounted.window.Event('input', { bubbles: true }))
+      input.dispatchEvent(new mounted.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    await mounted.settle()
+    assert.deepEqual(mounted.port.writes.slice(-1), [['unset', 'model', 'dsh']])
+  } finally {
+    await mounted.unmount()
+  }
+})
+
+test('MachineModelText guards IME Enter and prevents duplicate Enter+blur writes', { skip: bundleSkip }, async () => {
+  const mounted = await mountSettingsSection({
+    source: fakeSource(),
+    port: fakeGlobalConfigPort(modelReading({ value: 'zai/glm-4', layer: 'global', ...wide }, [])),
+  })
+  try {
+    await expandGroups(mounted.holder, mounted.act, mounted.settle, ['general'])
+    const core = moduleByName(mounted.holder, t('settings.core.name'))
+    await mounted.act(async () => { core.querySelector('.superworker-settings-mod-head').click() })
+    await mounted.settle()
+    const input = core.querySelector('.superworker-settings-model-input')
+    const setValue = Object.getOwnPropertyDescriptor(mounted.window.HTMLInputElement.prototype, 'value').set
+    const before = mounted.port.writes.length
+    await mounted.act(async () => {
+      setValue.call(input, 'google/gemini-3-pro')
+      input.dispatchEvent(new mounted.window.Event('input', { bubbles: true }))
+      input.dispatchEvent(new mounted.window.KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true }))
+      input.dispatchEvent(new mounted.window.KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true }))
+    })
+    await mounted.settle()
+    assert.equal(mounted.port.writes.length, before, 'IME composition Enter must not commit')
+    await mounted.act(async () => {
+      input.dispatchEvent(new mounted.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      input.dispatchEvent(new mounted.window.FocusEvent('blur', { bubbles: false }))
+    })
+    await mounted.settle()
+    assert.equal(mounted.port.writes.length, before + 1, 'same-tick Enter + blur writes exactly once')
+    assert.deepEqual(mounted.port.writes.slice(-1), [['set', 'model', '{"dsh":"google/gemini-3-pro"}']])
+  } finally {
+    await mounted.unmount()
+  }
+})

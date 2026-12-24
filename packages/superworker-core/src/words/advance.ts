@@ -182,6 +182,7 @@ export const dispatchVerb = run('dispatch', async (call) => {
     for (const cell of cells) {
       const route = [
         cell.model === undefined ? '' : `(model ${cell.model})`,
+        cell.effort === undefined ? '' : `(effort ${cell.effort})`,
       ].filter((part) => part !== '').join(' ');
       lines.push(
         `would open ${short(cell.node_id)}  ${JSON.stringify(cell.node_title)}` +

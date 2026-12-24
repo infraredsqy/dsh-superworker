@@ -6,29 +6,28 @@
  *
  * The trigger is the reading: the model in force with its level beside it, the record's own route
  * spelled out when the catalogue dropped it, or the scope's follow/inherit word when the chain
- * states nothing. The floating layer drills in place — the model row opens the catalogue's search
- * list, the effort row opens the level list — with a back header over each, never a sideways
- * submenu. The catalogue keeps the host's own order grouped by provider, folds a host's split
- * level ids (`hydrogen-high` and its siblings) into one entry whose press opens the level list,
- * keeps the follow/inherit choice on top and a dropped route as its own row, and a pick lands
- * this host's entry alone.
+ * states nothing. The floating layer holds two drills in place — the model row opens the
+ * catalogue's search list, the effort row opens the held model's level list — with a back header
+ * over each, never a sideways submenu or a third drill. The catalogue keeps the host's own order
+ * grouped by provider, folds split level ids (`hydrogen-high` and siblings) into one entry whose
+ * selection writes that model's default route and closes, keeps the follow/inherit choice on top
+ * and a dropped route as its own row, and a pick lands this host's entry alone.
  *
- * The list is positioned against the box that visibly holds it — the node panel's own form body
- * when the picker stands in that panel (the panel clips at its rounded edge, and its height is
- * its content's, not the page's), else the page that holds the picker (the panel's page, or the
- * settings page this component also stands in): the component measures the room between the
- * trigger and that box's bottom edge, so the holder's height — not the viewport's — decides how
- * far the list may reach. Closing returns the focus to the trigger, except when the reader has
- * already gone somewhere else on their own. Escape belongs to the layer first — a drill steps
- * back, an open top row folds, and the node panel under it never hears the key. While an IME
- * composition stands, the list's keys stand down with it.
+ * The menu portals into `.superworker-page` or `.superworker-settings-page` (or `document.body`)
+ * so card and inspector `overflow` rules never clip it while theme tokens and scoped styles still
+ * apply. It positions with `position: fixed` against the visible intersection of its holding
+ * scroll box and the viewport, flipping above the trigger when bottom space is tight. Closing
+ * returns focus to the trigger unless the reader already moved elsewhere. Escape belongs to the
+ * layer first unless an IME composition is active.
  */
 import * as React from 'react'
+import { createPortal } from 'react-dom'
 import { useT } from '../seams/locale.ts'
 import type { ModelRoute } from '../../host/model-catalog.ts'
 import type { ConfigEntry } from '../../host/project-config.ts'
 import type { WordKey } from '../locales/index.ts'
 import {
+  defaultRouteOfFolded,
   emptyWordOf,
   effortReadingOf,
   findPickerModel,
@@ -58,16 +57,21 @@ const MENU_FALLBACK_WIDTH = 264
 const PAGE_INSET = 12
 const TRIGGER_GAP = 6
 /** The layer never opens shorter than about one standing row: a trigger close to the measuring
- * box's own bottom edge still opens onto a row the reader sees and can press, and the box's own
- * scroll — never the window's — carries the small spill that costs. */
+ * box's edge still opens onto a row the reader sees and can press. */
 const MIN_MENU_ROOM = 38
 const MAX_MENU_ROOM = 465
 
-/** Which box the open menu measures against: the node panel's own form body when the picker stands
- * in it — the panel clips at its own edge and its height is its content's — else the page that
- * holds the picker (the panel's page, or the settings page this component also stands in). */
+/** Which box the open menu measures against: the closest scroll container holding the picker,
+ * falling back to the settings page or panel page root. */
 function measureBoxOf(root: HTMLElement): Element | null {
-  return root.closest('.superworker-inspector-body') ?? root.closest('.superworker-page') ?? root.closest('.superworker-settings-page')
+  return root.closest('.superworker-inspector-body')
+    ?? root.closest('.superworker-cfgpage')
+    ?? root.closest('.superworker-settings-page')
+    ?? root.closest('.superworker-page')
+}
+
+function portalHostOf(root: HTMLElement | null): Element | null {
+  return root?.closest('.superworker-page, .superworker-settings-page') ?? null
 }
 
 /** The word a scope's empty state reads for one host — the words live in `config-rows`; this face keeps them reachable from here. */
@@ -78,8 +82,8 @@ interface ModelRow {
   readonly value: string | null
   readonly name: string
   readonly group: string | null
-  /** A folded model: the press opens its level list instead of writing. */
-  readonly drill: PickerModel | null
+  /** A folded model whose selection writes its default variant route and closes immediately. */
+  readonly folded: PickerModel | null
 }
 
 export function ModelPicker(props: {
@@ -112,13 +116,12 @@ export function ModelPicker(props: {
   const effortListRef = React.useRef<HTMLDivElement | null>(null)
   const menuRef = React.useRef<HTMLDivElement | null>(null)
   /** An IME's candidate confirm arrives as Enter/Escape keydowns of its own: while the composition
-   * stands, the menu's keys stand down, so confirming a candidate never picks a model. */
+   * stands, the menu's keys stand down, so confirming a candidate never picks or dismisses. */
   const composingRef = React.useRef(false)
+  const [portalHost, setPortalHost] = React.useState<Element | null>(null)
   const [open, setOpen] = React.useState(false)
-  /** Where the layer stands: the two rows, or one of the two drills under them; `back` names where a drill returns to. */
+  /** Where the layer stands: the two standing rows, or one of the two lists under them. */
   const [view, setView] = React.useState<'rows' | 'models' | 'efforts'>('rows')
-  const [back, setBack] = React.useState<'rows' | 'models'>('rows')
-  const [drill, setDrill] = React.useState<PickerModel | null>(null)
   const [term, setTerm] = React.useState('')
   const [hot, setHot] = React.useState(-1)
   /** The level list's own walk: where the arrows stand, so Enter and Space pick what the reader reached. */
@@ -132,13 +135,6 @@ export function ModelPicker(props: {
     [groups, selection],
   )
   const effort = React.useMemo(() => effortReadingOf(selection, heldHit, host), [selection, heldHit, host])
-  /** The level list the layer is standing on: the held model's own, or the folded one the model list drilled into. */
-  const effortView = React.useMemo(() => {
-    if (drill === null) return effort
-    const onDrill = heldHit !== null && heldHit.model === drill
-    const synthetic: RouteSelection = { model: drill.defaultValue ?? drill.levels?.[0]?.value ?? '' }
-    return effortReadingOf(onDrill ? selection : synthetic, { model: drill, level: onDrill && heldHit !== null ? heldHit.level : null }, host)
-  }, [drill, effort, heldHit, selection, host])
 
   /** The trigger's reading: the model in force with its level beside it, the record's own route when the catalogue dropped it, or the scope's follow/inherit word. */
   const said = React.useMemo(() => {
@@ -170,19 +166,24 @@ export function ModelPicker(props: {
 
   /** The model list's rows, in drawn order: the follow/inherit choice, a dropped route of its own, then the catalogue grouped by provider. */
   const rows: readonly ModelRow[] = React.useMemo(() => {
-    const list: ModelRow[] = [{ value: null, name: t(emptyWord), group: null, drill: null }]
-    if (selection !== null && heldHit === null) list.push({ value: selection.model, name: selection.model, group: null, drill: null })
+    const list: ModelRow[] = [{ value: null, name: t(emptyWord), group: null, folded: null }]
+    if (selection !== null && heldHit === null) list.push({ value: selection.model, name: selection.model, group: null, folded: null })
     for (const group of groups) {
       for (const model of group.models) {
-        list.push({ value: model.value, name: model.name, group: group.name, drill: model.levels !== undefined ? model : null })
+        list.push({ value: model.value, name: model.name, group: group.name, folded: model.levels !== undefined ? model : null })
       }
     }
     return list
   }, [groups, selection, heldHit, t, emptyWord])
   const matches = React.useMemo(() => routeMatches(rows, term), [rows, term])
 
-  /** The measure: put the menu inside the measuring box's own room, under the trigger. The box, not
-   * the window, is the frame the picker lives in — the same reason the sheets never touch `vh`. */
+  /* Keep the portal target attached to the closest theme/page root so selectors and tokens stay active after mount or reparenting. */
+  React.useLayoutEffect(() => {
+    const next = portalHostOf(rootRef.current)
+    setPortalHost((prev) => (prev === next ? prev : next))
+  }, [open])
+
+  /** Place the fixed menu inside the visible intersection of its holding box and the viewport, flipping upward when bottom space is tight. */
   const position = React.useCallback((): void => {
     const root = rootRef.current
     const menu = menuRef.current
@@ -191,24 +192,39 @@ export function ModelPicker(props: {
     if (page === null || typeof page.getBoundingClientRect !== 'function') return
     const box = page.getBoundingClientRect()
     const spot = root.getBoundingClientRect()
+    const vh = typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 0
+    const visibleTop = vh > 0 ? Math.max(box.top, 0) : box.top
+    const visibleBottom = vh > 0 ? Math.min(box.bottom, vh) : box.bottom
     const width = menu.offsetWidth > 0 ? menu.offsetWidth : MENU_FALLBACK_WIDTH
-    const leftInBox = Math.min(Math.max(spot.left - box.left, PAGE_INSET), Math.max(PAGE_INSET, box.width - width - PAGE_INSET))
-    const topInBox = spot.bottom - box.top + TRIGGER_GAP
-    /* The room is the box's own remainder under the trigger, capped at the menu's reach and
-     * floored at about one row: a trigger within one inset of the box's bottom edge still opens a
-     * layer the reader can see and reach, instead of a zero-height shell that took the focus. */
-    const room = Math.min(MAX_MENU_ROOM, Math.max(MIN_MENU_ROOM, box.bottom - spot.bottom - 2 * PAGE_INSET))
-    /* The style coordinates are the offset parent's, the measure the box's: correct by the distance
-     * between the two, so the menu lands inside the box whatever element between them is positioned. */
+    const leftInViewport = Math.min(
+      Math.max(spot.left, box.left + PAGE_INSET),
+      Math.max(box.left + PAGE_INSET, box.right - width - PAGE_INSET),
+    )
+    const roomBelow = Math.max(0, visibleBottom - spot.bottom - TRIGGER_GAP - PAGE_INSET)
+    const roomAbove = Math.max(0, spot.top - visibleTop - TRIGGER_GAP - PAGE_INSET)
+    /* Clear any prior view's clamp so switching from the compact rows screen to a tall list measures full content height before deciding whether to flip. */
+    menu.style.maxHeight = ''
+    const list = menu.querySelector<HTMLElement>('.superworker-mdlg-list')
+    const listOverflow = list !== null ? Math.max(0, list.scrollHeight - list.clientHeight) : 0
+    const naturalHeight = menu.scrollHeight + listOverflow
+    const desiredHeight = Math.min(MAX_MENU_ROOM, Math.max(naturalHeight, view === 'rows' ? 104 : 240))
+    const openUp = roomBelow < desiredHeight && roomAbove > roomBelow
+    const chosenMaxHeight = Math.min(MAX_MENU_ROOM, Math.max(MIN_MENU_ROOM, openUp ? roomAbove : roomBelow))
+    menu.style.maxHeight = `${String(Math.round(chosenMaxHeight))}px`
+    const measuredHeight = menu.offsetHeight > 0 ? menu.offsetHeight : (naturalHeight > 0 ? naturalHeight : desiredHeight)
+    const renderedHeight = Math.min(measuredHeight, chosenMaxHeight)
+    const topInViewport = openUp
+      ? Math.max(visibleTop, spot.top - TRIGGER_GAP - renderedHeight)
+      : spot.bottom + TRIGGER_GAP
+    /* Use viewport coordinates directly when `position: fixed` has no offsetParent; otherwise adjust for the containing block. */
     const holder = menu.offsetParent
     const origin = holder !== null && typeof holder.getBoundingClientRect === 'function'
       ? holder.getBoundingClientRect()
       : { left: 0, top: 0 }
-    menu.style.left = `${String(Math.round(leftInBox + box.left - origin.left))}px`
-    menu.style.top = `${String(Math.round(topInBox + box.top - origin.top))}px`
-    menu.style.maxHeight = `${String(room)}px`
+    menu.style.left = `${String(Math.round(leftInViewport - origin.left))}px`
+    menu.style.top = `${String(Math.round(topInViewport - origin.top))}px`
     menu.style.maxWidth = `${String(Math.max(PAGE_INSET * 8, box.width - 2 * PAGE_INSET))}px`
-  }, [])
+  }, [view])
 
   /** Where the walk stands after one move: the held model on an unfiltered list — by its own value, or,
    * for a held folded variant, by the folded entry it names — and the first match once a term is in. */
@@ -228,9 +244,9 @@ export function ModelPicker(props: {
   }, [])
 
   const openMenu = React.useCallback((): void => {
+    const nextHost = portalHostOf(rootRef.current)
+    setPortalHost((prev) => (prev === nextHost ? prev : nextHost))
     setView('rows')
-    setBack('rows')
-    setDrill(null)
     setTerm('')
     setHot(-1)
     setEffortHot(-1)
@@ -242,82 +258,91 @@ export function ModelPicker(props: {
   const closeMenu = React.useCallback((handBack: boolean): void => {
     setOpen(false)
     setView('rows')
-    setDrill(null)
     setHot(-1)
     setEffortHot(-1)
     if (handBack) triggerRef.current?.focus({ preventScroll: true })
   }, [])
 
   const goBack = React.useCallback((): void => {
-    setDrill(null)
-    setView(back)
-    if (back === 'models') {
-      setTerm('')
-      setHot(standOn(''))
-    }
-  }, [back, standOn])
+    setView('rows')
+  }, [])
 
   const pickModelRow = React.useCallback((at: number): void => {
     const row = rows[at]
     if (row === undefined || pending) return
-    /* A folded model has no level-free answer of its own: the press drills to its level list. */
-    if (row.drill !== null) {
-      setDrill(row.drill)
-      setBack('models')
-      setView('efforts')
-      setEffortHot(-1)
-      return
-    }
     closeMenu(true)
     if (row.value === null) {
       /* The follow/inherit choice is this host's road off the layer — the entry alone, never the cell. */
       if (overridden) write(rowKey, null, host)
       return
     }
+    if (row.folded !== null) {
+      /* Preserve the reader's chosen effort when re-selecting the already-active folded model. */
+      if (heldHit !== null && heldHit.model === row.folded) return
+      write(rowKey, withRouteOfHost(host, defaultRouteOfFolded(row.folded)))
+      return
+    }
     if (selection !== null && selection.model === row.value) return
     write(rowKey, withRouteOfHost(host, row.value))
-  }, [rows, pending, closeMenu, overridden, write, rowKey, host, selection])
+  }, [rows, pending, closeMenu, overridden, write, rowKey, host, heldHit, selection])
 
   const pickEffortOption = React.useCallback((option: EffortOption): void => {
     if (pending) return
     closeMenu(true)
-    /* The same-value skip reads the held state alone: on a drill the model list just opened, the
-     * row's reading is synthetic (the folded model's own default), so "the check is already there"
-     * says nothing about what the layer holds — a new drill's pick always writes. */
-    const held = drill === null || (heldHit !== null && heldHit.model === drill)
-    const current = held && effortView.kind === 'open' ? effortView.current : null
+    const current = effort.kind === 'open' ? effort.current : null
     if (current !== null && current.kind === option.kind && current.effort === option.effort) return
     write(rowKey, option.write)
-  }, [pending, closeMenu, drill, heldHit, effortView, write, rowKey])
+  }, [pending, closeMenu, effort, write, rowKey])
 
   /* A fresh entry into the level list stands on the option in force — the row that wears the check —
    * and keeps the reader's own step while it moves. */
   React.useLayoutEffect(() => {
     if (!open || view !== 'efforts') return
-    if (effortView.kind !== 'open') { setEffortHot(-1); return }
-    const current = effortView.current
+    if (effort.kind !== 'open') { setEffortHot(-1); return }
+    const current = effort.current
     setEffortHot((held) => {
-      if (held >= 0 && held < effortView.options.length) return held
+      if (held >= 0 && held < effort.options.length) return held
       const at = current === null ? 0
-        : effortView.options.findIndex((option) => option.kind === current.kind && option.effort === current.effort)
+        : effort.options.findIndex((option) => option.kind === current.kind && option.effort === current.effort)
       return at === -1 ? 0 : at
     })
-  }, [open, view, effortView])
+  }, [open, view, effort])
 
-  /* While open, the layer's own exits live here: outside press or focus leaving folds it without
-   * stealing the focus back, and a resize — the window's or the soft keyboard's — re-measures. */
+  /* While open, the layer's exits live here: outside press or focus leaving folds it without
+   * stealing focus back, scroll keeps the fixed menu anchored, and resize re-measures. */
   React.useEffect(() => {
     if (!open) return undefined
     const inside = (target: unknown): boolean => {
+      if (!(target instanceof window.Node)) return false
       const root = rootRef.current
-      return root !== null && target instanceof window.Node && root.contains(target)
+      const menu = menuRef.current
+      return (root !== null && root.contains(target)) || (menu !== null && menu.contains(target))
     }
     const onAway = (event: Event): void => { if (!inside(event.target)) closeMenu(false) }
-    const onEscape = (event: KeyboardEvent): void => {
+    const onScroll = (event: Event): void => {
+      if (event.target instanceof window.Node && menuRef.current?.contains(event.target)) return
+      position()
+    }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Tab') {
+        const menu = menuRef.current
+        if (menu === null) return
+        const focusables = [...menu.querySelectorAll<HTMLElement>(
+          'button:not([disabled]):not([aria-disabled="true"]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        )]
+        if (focusables.length === 0) return
+        event.preventDefault()
+        const active = document.activeElement
+        const at = active instanceof window.HTMLElement ? focusables.indexOf(active) : -1
+        const next = event.shiftKey
+          ? (at <= 0 ? focusables.length - 1 : at - 1)
+          : (at === -1 || at === focusables.length - 1 ? 0 : at + 1)
+        focusables[next]?.focus({ preventScroll: true })
+        return
+      }
       /* Escape belongs to the layer first: a drill steps back, the top row folds, and the key is
-       * kept from the node panel under this layer — the panel's own way out waits for a press the
-       * layer did not take. */
-      if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return
+       * kept from the node panel under this layer. */
+      if (event.key !== 'Escape' || composingRef.current || event.isComposing || event.keyCode === 229 || event.defaultPrevented) return
       event.preventDefault()
       event.stopPropagation()
       if (view === 'rows') closeMenu(true)
@@ -325,28 +350,33 @@ export function ModelPicker(props: {
     }
     document.addEventListener('pointerdown', onAway, true)
     document.addEventListener('focusin', onAway)
-    document.addEventListener('keydown', onEscape, true)
+    document.addEventListener('keydown', onKeyDown, true)
+    document.addEventListener('scroll', onScroll, true)
     window.addEventListener('resize', position)
     window.visualViewport?.addEventListener('resize', position)
     return () => {
       document.removeEventListener('pointerdown', onAway, true)
       document.removeEventListener('focusin', onAway)
-      document.removeEventListener('keydown', onEscape, true)
+      document.removeEventListener('keydown', onKeyDown, true)
+      document.removeEventListener('scroll', onScroll, true)
       window.removeEventListener('resize', position)
       window.visualViewport?.removeEventListener('resize', position)
     }
   }, [open, closeMenu, goBack, position, view])
 
-  /* The measure needs the menu laid out; run it before the open frame paints, then hand the first
-   * stop the focus: the search field on the model list, the level list itself on the efforts view,
-   * the layer's own first control otherwise. */
+  /* Re-measure whenever the open layer changes screen or filtered height. */
   React.useLayoutEffect(() => {
     if (!open) return
     position()
+  }, [open, portalHost, view, matches.length, position])
+
+  /* Hand focus to the active screen's entry control without stealing it back while filtering. */
+  React.useLayoutEffect(() => {
+    if (!open) return
     if (view === 'models') queryRef.current?.focus({ preventScroll: true })
     else if (view === 'efforts') effortListRef.current?.focus({ preventScroll: true })
     else menuRef.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true })
-  }, [open, view, position])
+  }, [open, view])
 
   const onTriggerKeyDown = React.useCallback((event: React.KeyboardEvent): void => {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -355,13 +385,31 @@ export function ModelPicker(props: {
     }
   }, [openMenu])
 
+  const onEntriesKeyDown = React.useCallback((event: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+    const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button.superworker-mdlg-entry')]
+      .filter((button) => button.getAttribute('aria-disabled') !== 'true')
+    if (buttons.length === 0) return
+    event.preventDefault()
+    const step = event.key === 'ArrowDown' ? 1 : -1
+    const at = buttons.indexOf(document.activeElement as HTMLButtonElement)
+    const next = at === -1
+      ? (step === 1 ? 0 : buttons.length - 1)
+      : (at + step + buttons.length) % buttons.length
+    buttons[next]?.focus({ preventScroll: true })
+  }, [])
+
   const onQueryKeyDown = React.useCallback((event: React.KeyboardEvent<HTMLInputElement>): void => {
-    if (composingRef.current || event.nativeEvent.isComposing) return
+    if (composingRef.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
       if (matches.length === 0) return
       const step = event.key === 'ArrowDown' ? 1 : -1
-      const at = matches[(matches.indexOf(hot) + step + matches.length) % matches.length]
+      const current = matches.indexOf(hot)
+      const nextIndex = current === -1
+        ? (step === 1 ? 0 : matches.length - 1)
+        : (current + step + matches.length) % matches.length
+      const at = matches[nextIndex]
       if (at === undefined) return
       setHot(at)
       scrollRowIntoView(optionIdOf(props.idBase, at))
@@ -369,7 +417,7 @@ export function ModelPicker(props: {
       event.preventDefault()
       pickModelRow(hot)
     }
-  }, [matches, hot, pickModelRow, scrollRowIntoView])
+  }, [matches, hot, pickModelRow, scrollRowIntoView, props.idBase])
 
   const onQueryChange = React.useCallback((event: React.ChangeEvent<HTMLInputElement>): void => {
     setTerm(event.target.value)
@@ -379,13 +427,15 @@ export function ModelPicker(props: {
   /** The level list's own keys: the arrows move the walk (the scroll follows it), Enter and Space
    * pick where it stands — the same pick a press on the row lands. */
   const onEffortListKeyDown = React.useCallback((event: React.KeyboardEvent): void => {
-    if (composingRef.current || event.nativeEvent.isComposing) return
-    if (effortView.kind !== 'open' || effortView.options.length === 0) return
-    const options = effortView.options
+    if (composingRef.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+    if (effort.kind !== 'open' || effort.options.length === 0) return
+    const options = effort.options
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
       const step = event.key === 'ArrowDown' ? 1 : -1
-      const at = (effortHot + step + options.length) % options.length
+      const at = effortHot === -1
+        ? (step === 1 ? 0 : options.length - 1)
+        : (effortHot + step + options.length) % options.length
       setEffortHot(at)
       scrollRowIntoView(effortOptionIdOf(props.idBase, at))
     } else if (event.key === 'Enter' || event.key === ' ') {
@@ -393,9 +443,161 @@ export function ModelPicker(props: {
       const option = options[effortHot]
       if (option !== undefined) pickEffortOption(option)
     }
-  }, [effortView, effortHot, pickEffortOption, scrollRowIntoView, props.idBase])
+  }, [effort, effortHot, pickEffortOption, scrollRowIntoView, props.idBase])
 
-  const where = view === 'models' ? t('config.model.menu.model') : drill !== null ? drill.name : t('config.model.menu.effort')
+  const where = view === 'models' ? t('config.model.menu.model') : t('config.model.menu.effort')
+
+  const menuNode = (
+    <div
+      className="superworker-mdlg-menu"
+      id={menuIdOf(props.idBase)}
+      ref={menuRef}
+      hidden={!open}
+      role="dialog"
+      aria-label={t('config.model.menu.aria')}
+    >
+      {view === 'rows' ? (
+        <div className="superworker-mdlg-entries" onKeyDown={onEntriesKeyDown}>
+          <button type="button" className="superworker-mdlg-entry" data-kind="model" onClick={() => { setView('models'); setTerm(''); setHot(standOn('')) }}>
+            <span className="superworker-mdlg-entryname">{t('config.model.menu.model')}</span>
+            <span className="superworker-mdlg-state" title={modelStateSaid}>{modelStateSaid}</span>
+            <ChevronMark />
+          </button>
+          <button
+            type="button"
+            className="superworker-mdlg-entry"
+            data-kind="effort"
+            aria-disabled={effort.kind !== 'open' ? true : undefined}
+            title={effort.kind !== 'open' ? effortStateSaid : undefined}
+            onClick={() => { if (effort.kind !== 'open' || pending) return; setView('efforts'); setEffortHot(-1) }}
+          >
+            <span className="superworker-mdlg-entryname">{t('config.model.menu.effort')}</span>
+            <span className="superworker-mdlg-state" title={effortStateSaid}>{effortStateSaid}</span>
+            {effort.kind === 'open' ? <ChevronMark /> : null}
+          </button>
+        </div>
+      ) : (
+        <React.Fragment>
+          <div className="superworker-mdlg-backhead">
+            <button
+              type="button"
+              className="superworker-mdlg-back"
+              aria-label={t('config.model.menu.back')}
+              title={t('config.model.menu.back')}
+              onClick={goBack}
+            >
+              <BackMark />
+            </button>
+            <span className="superworker-mdlg-where">{where}</span>
+          </div>
+          {view === 'models' ? (
+            <React.Fragment>
+              <div className="superworker-mdlg-find">
+                <SearchMark />
+                <input
+                  ref={queryRef}
+                  className="superworker-mdlg-query"
+                  role="combobox"
+                  type="text"
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  placeholder={t('config.model.menu.search')}
+                  aria-label={t('config.model.menu.search')}
+                  aria-expanded={open}
+                  aria-autocomplete="list"
+                  aria-controls={listIdOf(props.idBase)}
+                  aria-activedescendant={matches.includes(hot) ? optionIdOf(props.idBase, hot) : undefined}
+                  value={term}
+                  onChange={onQueryChange}
+                  onKeyDown={onQueryKeyDown}
+                  onCompositionStart={() => { composingRef.current = true }}
+                  onCompositionEnd={() => { composingRef.current = false }}
+                />
+                {term.length === 0 ? null : (
+                  <button
+                    type="button"
+                    className="superworker-mdlg-clear"
+                    aria-label={t('config.model.menu.search.clear')}
+                    onClick={() => { setTerm(''); setHot(standOn('')); queryRef.current?.focus() }}
+                  >
+                    <CrossMark />
+                  </button>
+                )}
+              </div>
+              <div className="superworker-mdlg-list" id={listIdOf(props.idBase)} role="listbox" aria-label={t('config.model.menu.aria')}>
+                {matches.map((at, positionAt) => {
+                  const row = rows[at]
+                  if (row === undefined) return null
+                  const picked = row.value !== null && selection !== null && (
+                    row.folded !== null
+                      ? heldHit !== null && heldHit.model === row.folded
+                      : row.value === selection.model
+                  )
+                  let lead: string | null = null
+                  const before = positionAt > 0 ? rows[matches[positionAt - 1] ?? -1] : undefined
+                  if (row.group !== null && before?.group !== row.group) lead = row.group
+                  return (
+                    <React.Fragment key={`${row.value ?? 'follow'}`}>
+                      {lead === null ? null : <div className="superworker-mdlg-group">{lead}</div>}
+                      <div
+                        role="option"
+                        id={optionIdOf(props.idBase, at)}
+                        aria-selected={picked}
+                        className={`superworker-mdlg-row${at === hot ? ' is-hot' : ''}`}
+                        title={row.folded !== null ? row.folded.name : row.value === null ? row.name : row.value}
+                        onClick={() => pickModelRow(at)}
+                        onMouseMove={() => { if (at !== hot) setHot(at) }}
+                      >
+                        <span className="superworker-mdlg-name">{row.name}</span>
+                        {picked ? <TickMark /> : null}
+                      </div>
+                    </React.Fragment>
+                  )
+                })}
+              </div>
+              {matches.length === 0 ? <p className="superworker-mdlg-empty" role="status">{t('config.model.menu.empty')}</p> : null}
+            </React.Fragment>
+          ) : (
+            <div
+              className="superworker-mdlg-list"
+              ref={effortListRef}
+              role="listbox"
+              tabIndex={0}
+              aria-label={t('config.model.menu.effort')}
+              aria-activedescendant={effortHot >= 0 ? effortOptionIdOf(props.idBase, effortHot) : undefined}
+              onKeyDown={onEffortListKeyDown}
+            >
+              {effort.kind === 'open' ? effort.options.map((option, at) => {
+                const checked = effort.current !== null
+                  && effort.current.kind === option.kind
+                  && effort.current.effort === option.effort
+                const optionWord = option.kind === 'level' && option.effort !== undefined
+                  ? localizedEffortWord(t, option.effort)
+                  : t('config.effort.model-default')
+                return (
+                  <div
+                    key={`${option.kind}:${option.effort ?? 'default'}`}
+                    role="option"
+                    id={effortOptionIdOf(props.idBase, at)}
+                    aria-selected={checked}
+                    className={`superworker-mdlg-row${option.kind === 'default' ? ' is-quiet' : ''}${at === effortHot ? ' is-hot' : ''}`}
+                    data-effort={option.effort ?? ''}
+                    title={optionWord}
+                    onClick={() => pickEffortOption(option)}
+                    onMouseMove={() => { if (at !== effortHot) setEffortHot(at) }}
+                  >
+                    <span className="superworker-mdlg-name">{optionWord}</span>
+                    {checked ? <TickMark /> : null}
+                  </div>
+                )
+              }) : null}
+            </div>
+          )}
+        </React.Fragment>
+      )}
+    </div>
+  )
 
   return (
     <div className="superworker-mdlg" ref={rootRef}>
@@ -417,150 +619,7 @@ export function ModelPicker(props: {
         <span className="superworker-mdlg-said">{said}</span>
         <CaretMark open={open} />
       </button>
-      <div
-        className="superworker-mdlg-menu"
-        id={menuIdOf(props.idBase)}
-        ref={menuRef}
-        hidden={!open}
-        role="dialog"
-        aria-label={t('config.model.menu.aria')}
-      >
-        {view === 'rows' ? (
-          <div className="superworker-mdlg-entries">
-            <button type="button" className="superworker-mdlg-entry" data-kind="model" onClick={() => { setBack('rows'); setView('models'); setTerm(''); setHot(standOn('')) }}>
-              <span className="superworker-mdlg-entryname">{t('config.model.menu.model')}</span>
-              <span className="superworker-mdlg-state">{modelStateSaid}</span>
-              <ChevronMark />
-            </button>
-            <button
-              type="button"
-              className="superworker-mdlg-entry"
-              data-kind="effort"
-              aria-disabled={effort.kind !== 'open' ? true : undefined}
-              title={effort.kind !== 'open' ? effortStateSaid : undefined}
-              onClick={() => { if (effort.kind !== 'open' || pending) return; setDrill(null); setBack('rows'); setView('efforts'); setEffortHot(-1) }}
-            >
-              <span className="superworker-mdlg-entryname">{t('config.model.menu.effort')}</span>
-              <span className="superworker-mdlg-state">{effortStateSaid}</span>
-              {effort.kind === 'open' ? <ChevronMark /> : null}
-            </button>
-          </div>
-        ) : (
-          <React.Fragment>
-            <div className="superworker-mdlg-backhead">
-              <button
-                type="button"
-                className="superworker-mdlg-back"
-                aria-label={t('config.model.menu.back')}
-                title={t('config.model.menu.back')}
-                onClick={goBack}
-              >
-                <BackMark />
-              </button>
-              <span className="superworker-mdlg-where">{where}</span>
-            </div>
-            {view === 'models' ? (
-              <React.Fragment>
-                <div className="superworker-mdlg-find">
-                  <SearchMark />
-                  <input
-                    ref={queryRef}
-                    className="superworker-mdlg-query"
-                    role="combobox"
-                    type="text"
-                    autoComplete="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    placeholder={t('config.model.menu.search')}
-                    aria-label={t('config.model.menu.search')}
-                    aria-expanded={open}
-                    aria-autocomplete="list"
-                    aria-controls={listIdOf(props.idBase)}
-                    aria-activedescendant={matches.includes(hot) ? optionIdOf(props.idBase, hot) : undefined}
-                    value={term}
-                    onChange={onQueryChange}
-                    onKeyDown={onQueryKeyDown}
-                    onCompositionStart={() => { composingRef.current = true }}
-                    onCompositionEnd={() => { composingRef.current = false }}
-                  />
-                  {term.length === 0 ? null : (
-                    <button
-                      type="button"
-                      className="superworker-mdlg-clear"
-                      aria-label={t('config.model.menu.search.clear')}
-                      onClick={() => { setTerm(''); setHot(standOn('')); queryRef.current?.focus() }}
-                    >
-                      <CrossMark />
-                    </button>
-                  )}
-                </div>
-                <div className="superworker-mdlg-list" id={listIdOf(props.idBase)} role="listbox" aria-label={t('config.model.menu.aria')}>
-                  {matches.map((at, position) => {
-                    const row = rows[at]
-                    if (row === undefined) return null
-                    const picked = row.value !== null && selection !== null && row.drill === null && row.value === selection.model
-                    let lead: string | null = null
-                    const before = position > 0 ? rows[matches[position - 1] ?? -1] : undefined
-                    if (row.group !== null && before?.group !== row.group) lead = row.group
-                    return (
-                      <React.Fragment key={`${row.value ?? 'follow'}`}>
-                        {lead === null ? null : <div className="superworker-mdlg-group">{lead}</div>}
-                        <div
-                          role="option"
-                          id={optionIdOf(props.idBase, at)}
-                          aria-selected={picked}
-                          className={`superworker-mdlg-row${row.drill !== null ? ' is-drill' : ''}${at === hot ? ' is-hot' : ''}`}
-                          title={row.drill !== null ? row.drill.name : row.value === null ? row.name : row.value}
-                          onClick={() => pickModelRow(at)}
-                          onMouseMove={() => { if (at !== hot) setHot(at) }}
-                        >
-                          <span className="superworker-mdlg-name">{row.name}</span>
-                          {row.drill !== null ? <ChevronMark /> : picked ? <TickMark /> : null}
-                        </div>
-                      </React.Fragment>
-                    )
-                  })}
-                </div>
-                {matches.length === 0 ? <p className="superworker-mdlg-empty" role="status">{t('config.model.menu.empty')}</p> : null}
-              </React.Fragment>
-            ) : (
-              <div
-                className="superworker-mdlg-list"
-                ref={effortListRef}
-                role="listbox"
-                tabIndex={0}
-                aria-label={t('config.model.menu.effort')}
-                aria-activedescendant={effortHot >= 0 ? effortOptionIdOf(props.idBase, effortHot) : undefined}
-                onKeyDown={onEffortListKeyDown}
-              >
-                {effortView.kind === 'open' ? effortView.options.map((option, at) => {
-                  const checked = effortView.current !== null
-                    && effortView.current.kind === option.kind
-                    && effortView.current.effort === option.effort
-                  const optionWord = option.kind === 'level' && option.effort !== undefined
-                    ? localizedEffortWord(t, option.effort)
-                    : t('config.effort.model-default')
-                  return (
-                    <div
-                      key={`${option.kind}:${option.effort ?? 'default'}`}
-                      role="option"
-                      id={effortOptionIdOf(props.idBase, at)}
-                      aria-selected={checked}
-                      className={`superworker-mdlg-row${at === 0 ? ' is-quiet' : ''}${at === effortHot ? ' is-hot' : ''}`}
-                      data-effort={option.effort ?? ''}
-                      title={optionWord}
-                      onClick={() => pickEffortOption(option)}
-                    >
-                      <span className="superworker-mdlg-name">{optionWord}</span>
-                      {checked ? <TickMark /> : null}
-                    </div>
-                  )
-                }) : null}
-              </div>
-            )}
-          </React.Fragment>
-        )}
-      </div>
+      {portalHost !== null ? createPortal(menuNode, portalHost) : menuNode}
     </div>
   )
 }

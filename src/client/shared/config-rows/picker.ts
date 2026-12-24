@@ -12,7 +12,7 @@ import { withRouteOfHost, withSelectionOfHost, type RouteSelection } from './rou
  * The folding is this panel's own interface reading — the record keeps the full id, and only
  * the picker folds the variants back into one entry with a level list.
  */
-export const MODEL_EFFORT_SUFFIXES: readonly string[] = ['low', 'medium', 'high', 'xhigh']
+export const MODEL_EFFORT_SUFFIXES: readonly string[] = ['minimal', 'low', 'medium', 'high', 'xhigh']
 
 /** One route id parsed as a level variant of a base model: the base id, and the level word the id carries. */
 export function effortVariantOf(modelId: string): { readonly base: string; readonly effort: string } | null {
@@ -56,16 +56,39 @@ function effortRankOf(effort: string): number {
   return at === -1 ? MODEL_EFFORT_SUFFIXES.length : at
 }
 
+/** Strip a trailing effort tag (`(High)`, `(Extra High)`, ` High`, `-high`) from a variant's display name. */
+const PAREN_EFFORT_TAIL = /\s*\((?:minimal|low|medium|high|xhigh|extra\s+high)\)\s*$/iu
+
+function strippedVariantName(name: string, effort: string): string | null {
+  const withoutParen = name.replace(PAREN_EFFORT_TAIL, '').trim()
+  if (withoutParen.length > 0 && withoutParen !== name.trim()) return withoutParen
+  if (name.length > effort.length && name.toLowerCase().endsWith(effort)) {
+    const head = name.slice(0, name.length - effort.length).replace(/[\s-]+$/u, '')
+    if (head.length > 0) return head
+  }
+  return null
+}
+
 /** The folded entry's display name: the bare base route's own name, else a variant's name with the level word stripped, else the base id. */
 function foldedNameOf(bare: ModelRoute | undefined, variants: readonly { readonly route: ModelRoute; readonly effort: string }[], base: string): string {
   if (bare !== undefined) return bare.name
   for (const { route, effort } of variants) {
-    if (route.name.length > effort.length && route.name.toLowerCase().endsWith(effort)) {
-      const head = route.name.slice(0, route.name.length - effort.length).replace(/[\s-]+$/u, '')
-      if (head.length > 0) return head
-    }
+    const stripped = strippedVariantName(route.name, effort)
+    if (stripped !== null) return stripped
   }
   return base
+}
+
+/** The route written when choosing a folded model directly: bare default if offered, else `medium`, else the first variant. */
+export function defaultRouteOfFolded(model: PickerModel): string {
+  if (model.defaultValue !== undefined) return model.defaultValue
+  const levels = model.levels
+  if (levels !== undefined && levels.length > 0) {
+    const medium = levels.find((level) => level.effort === 'medium')
+    if (medium !== undefined) return medium.value
+    return levels[0]?.value ?? model.value
+  }
+  return model.value
 }
 
 /** One provider's routes, folded: level-variant ids of one base collapse into a single entry carrying their levels. A lone suffix id with no bare base beside it and no sibling variant stays a plain entry — a name that merely ends in a level word is not proof of a fold. */
@@ -83,10 +106,25 @@ function pickerModelsOf(routes: readonly ModelRoute[]): readonly PickerModel[] {
     const pool = pools.get(route.model)
     if (pool !== undefined && pool.bare === undefined) pool.bare = route
   }
+  const rawNames = new Map<string, string>()
+  const nonTieredNames = new Set<string>()
+  const bareRoutes = new Set<ModelRoute>()
+  for (const [base, pool] of pools) {
+    if (pool.variants.length < 2 && (pool.variants.length < 1 || pool.bare === undefined)) continue
+    const rawName = foldedNameOf(pool.bare, pool.variants, base)
+    rawNames.set(base, rawName)
+    if (pool.bare !== undefined) bareRoutes.add(pool.bare)
+    if (!base.toLowerCase().endsWith('-tiered')) nonTieredNames.add(rawName)
+  }
+  for (const route of routes) {
+    if (effortVariantOf(route.model) !== null || bareRoutes.has(route)) continue
+    nonTieredNames.add(route.name)
+  }
   const folded = new Map<ModelRoute, PickerModel>()
   const consumed = new Set<ModelRoute>()
   for (const [base, pool] of pools) {
-    if (pool.variants.length < 2 && (pool.variants.length < 1 || pool.bare === undefined)) continue
+    const rawName = rawNames.get(base)
+    if (rawName === undefined) continue
     const levels = pool.variants
       .slice()
       .sort((left, right) => effortRankOf(left.effort) - effortRankOf(right.effort))
@@ -96,9 +134,13 @@ function pickerModelsOf(routes: readonly ModelRoute[]): readonly PickerModel[] {
     if (anchor === undefined) continue
     for (const { route } of pool.variants) consumed.add(route)
     if (pool.bare !== undefined) consumed.add(pool.bare)
+    /* Distinguish a `-tiered` pool whose stripped label collides with a regular pool in the same provider. */
+    const name = base.toLowerCase().endsWith('-tiered') && nonTieredNames.has(rawName)
+      ? `${rawName} (Tiered)`
+      : rawName
     folded.set(anchor, {
       value: bareValue ?? levels[0]?.value ?? '',
-      name: foldedNameOf(pool.bare, pool.variants, base),
+      name,
       ...(bareValue !== undefined ? { defaultValue: bareValue } : {}),
       levels,
     })

@@ -21,7 +21,7 @@ import { bridgedSessions, subscribeBridgedSessions } from '../seams/session-brid
 import type { PanelPort } from '../seams/data.ts'
 import type { ConfigEntry, SuperworkerConfigReading } from '../../host/project-config.ts'
 import type { ModelRoute } from '../../host/model-catalog.ts'
-import { CONFIG_PLUGINS, CORE_KNOB_ROWS, configText, KNOWN_CONFIG_ROWS, KIT_DEPENDENT_IDS, KIT_KNOB_ROWS, LOCAL_HOST, localizedConfigOption, PLAIN_NUM_KEYS, rowCapabilityNote, sourceOfHost } from '../shared/config-rows.ts'
+import { CONFIG_PLUGINS, CORE_KNOB_ROWS, configText, KNOWN_CONFIG_ROWS, KIT_DEPENDENT_IDS, KIT_KNOB_ROWS, LOCAL_HOST, localizedConfigOption, PLAIN_NUM_KEYS, routeOfHost, rowCapabilityNote, sourceOfHost, withRouteOfHost } from '../shared/config-rows.ts'
 import type { ConfigPlugin, SettingsKnobRow } from '../shared/config-rows.ts'
 import type { PanelHost } from './notice.tsx'
 import { FaultGlyph } from '../shared/marks.tsx'
@@ -928,7 +928,7 @@ function MachineModelRow(props: {
   /* The follow press is this host's road off the layer: the question is per host, like every model
    * row's — the cell may hold another harness's machine default while stating nothing about this
    * one, and a follow state there takes nothing off. */
-  const overridden = sourceOfHost(entry, props.host) === 'global'
+  const overridden = sourceOfHost(entry, props.host, props.host) === 'global'
   /* The trigger names the row's own sentence, as the config page's pickers do. */
   const descId = 'superworker-settings-model-desc'
   return (
@@ -937,7 +937,7 @@ function MachineModelRow(props: {
       desc={t('settings.model.desc')}
       descId={descId}
       pending={props.pending}
-      control={(
+      control={props.routes.length > 0 ? (
         <ModelPicker
           label={t('settings.model.name')}
           describedBy={descId}
@@ -953,7 +953,74 @@ function MachineModelRow(props: {
           write={(_key, value) => props.write(value)}
           emptyWord="config.model.follow-host"
         />
+      ) : (
+        <MachineModelText
+          label={t('settings.model.name')}
+          describedBy={descId}
+          entry={entry}
+          host={props.host}
+          pending={props.pending}
+          overridden={overridden}
+          write={props.write}
+        />
       )}
+    />
+  )
+}
+
+/** Fallback editor when the model catalog is empty so the machine default remains editable. */
+function MachineModelText(props: {
+  readonly label: string
+  readonly describedBy: string
+  readonly entry: ConfigEntry
+  readonly host: PanelHost
+  readonly pending: boolean
+  readonly overridden: boolean
+  readonly write: (value: string | null) => void
+}): React.ReactElement {
+  const held = routeOfHost(props.entry, props.host, props.host)
+  const [draft, setDraft] = React.useState<string | null>(null)
+  const draftRef = React.useRef<string | null>(null)
+  const composingRef = React.useRef(false)
+  React.useEffect(() => {
+    draftRef.current = null
+    setDraft(null)
+  }, [held])
+  const commit = (): void => {
+    const current = draftRef.current
+    draftRef.current = null
+    setDraft(null)
+    if (props.pending || current === null) return
+    const next = current.trim()
+    if (next === held) return
+    if (next.length === 0) {
+      if (props.overridden) props.write(null)
+      return
+    }
+    props.write(withRouteOfHost(props.host, next))
+  }
+  return (
+    <input
+      type="text"
+      className="superworker-settings-model-input"
+      aria-label={props.label}
+      aria-describedby={props.describedBy}
+      aria-disabled={props.pending ? true : undefined}
+      aria-busy={props.pending ? true : undefined}
+      value={draft ?? held}
+      placeholder={props.host}
+      onCompositionStart={() => { composingRef.current = true }}
+      onCompositionEnd={() => { composingRef.current = false }}
+      onChange={(event) => {
+        draftRef.current = event.target.value
+        setDraft(event.target.value)
+      }}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter') return
+        if (composingRef.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+        commit()
+      }}
     />
   )
 }

@@ -12,6 +12,7 @@ import {
   acceptedLayers,
   parseKnobValue,
   routeForHostOf,
+  selectionForHostOf,
 } from '../../src/config';
 import { open } from '../../src/open';
 import { modelChecks } from '../../src/doctor';
@@ -40,6 +41,22 @@ describe('the routes kind', () => {
     expect(parseKnobValue(spec, { dsh: '' })).toBeNull();
     expect(parseKnobValue(spec, { dsh: 42 })).toBeNull();
     expect(parseKnobValue(spec, { '': 'route' })).toBeNull();
+    // Bound route objects allow only `model` and `effort`, trimming `effort` when present.
+    expect(parseKnobValue(spec, { dsh: { model: 'a/b', effort: '  high  ' } })).toEqual({
+      dsh: { model: 'a/b', effort: 'high' },
+    });
+    expect(parseKnobValue(spec, { dsh: { model: 'a/b', effrot: 'high' } })).toBeNull();
+    expect(parseKnobValue(spec, { dsh: { model: 'a/b', effort: '   ' } })).toBeNull();
+    expect(parseKnobValue(spec, { dsh: { effort: 'high' } })).toBeNull();
+  });
+
+  it('validates and trims `effort` consistently in `selectionForHostOf`', () => {
+    expect(selectionForHostOf({ dsh: { model: 'a/b', effort: '  high  ' } }, 'dsh', 'dsh')).toEqual({
+      model: 'a/b',
+      effort: 'high',
+    });
+    expect(selectionForHostOf({ dsh: { model: 'a/b', effort: '   ' } }, 'dsh', 'dsh')).toBeUndefined();
+    expect(selectionForHostOf({ dsh: { model: 'a/b', effort: 42 as unknown as string } }, 'dsh', 'dsh')).toBeUndefined();
   });
 
   it('keeps a legacy one-word route readable, so an older file never stops loading', () => {
@@ -62,6 +79,8 @@ describe('the routes kind', () => {
     expect(routeForHostOf('legacy/one-word', 'antigravity', 'dsh')).toBeUndefined();
     // And with no reading host stated, a legacy word resolves for nobody rather than for everybody.
     expect(routeForHostOf('legacy/one-word', 'dsh', undefined)).toBeUndefined();
+    // Unparsed route objects with unknown keys return undefined rather than dropping typos silently.
+    expect(selectionForHostOf({ dsh: { model: 'a/b', effrot: 'high' } as never }, 'dsh', 'dsh')).toBeUndefined();
   });
 });
 
@@ -227,6 +246,13 @@ describe('the two ways one write reaches a host-keyed cell', () => {
     );
     expect(both.code).not.toBe(0);
     expect(both.stderr).toContain('--host');
+
+    // Unknown keys inside a bound route object are refused rather than silently stripped.
+    const typo = await answer(
+      ['config', 'set', 'model', JSON.stringify({ dsh: { model: 'a/b', effrot: 'high' } }), '--cycle', 'c1'],
+      { root, drivingHost: 'dsh' },
+    );
+    expect(typo.code).not.toBe(0);
   });
 
   it('a write never absorbs the wider layers it inherited, so a later project edit still reaches the line', async () => {
@@ -336,6 +362,31 @@ describe('the doctor names the two model shapes', () => {
     await open(root).config.set('model', { dsh: 'zhipu/glm-5.3-flash', antigravity: 'hydrogen' }, { project: true });
     const matched = await modelChecks(root, { homeDir: join(root, '_home') });
     expect(matched.some((cell) => cell.name === 'model-host-mismatch')).toBe(false);
+  });
+
+  it('exempts the global layer from model-host-mismatch while keeping its legacy-string hint', async () => {
+    const { root, node } = await seeded();
+    const home = join(root, '_home');
+    mkdirSync(join(home, '.superworker'), { recursive: true });
+    await open(root, { homeDir: home }).config.set('host', 'antigravity', { node });
+
+    // Global map keyed for another host is valid across projects and must not turn doctor red.
+    writeFileSync(
+      join(home, '.superworker', 'config.json'),
+      JSON.stringify({ model: { dsh: 'zhipu/glm-5.3-flash' } }, null, 2),
+    );
+    const globalMap = await modelChecks(root, { homeDir: home });
+    expect(globalMap.some((cell) => cell.name === 'model-host-mismatch')).toBe(false);
+
+    // Legacy bare string in global config still earns the green migration hint.
+    writeFileSync(
+      join(home, '.superworker', 'config.json'),
+      JSON.stringify({ model: 'legacy/one-word' }, null, 2),
+    );
+    const globalLegacy = await modelChecks(root, { homeDir: home });
+    expect(globalLegacy.filter((cell) => cell.name === 'model-legacy-string')).toHaveLength(1);
+    expect(globalLegacy[0]!.ok).toBe(true);
+    expect(globalLegacy[0]!.detail).toContain('~/.superworker/config.json');
   });
 
   it('stays silent on a project that states no route at all', async () => {

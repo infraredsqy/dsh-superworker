@@ -17,7 +17,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { effectiveGlobalStarterFields, STARTER_PRESETS, starterPresetStanding } from 'superworker-core'
 import type { SuperworkerConfigReading } from '../project-config.ts'
 import { declaredKnobs, parseConfigList, withDeclaredKnobs } from '../project-config.ts'
-import { modelRoutesOf } from '../model-catalog.ts'
+import { modelRoutesOf, type ModelRoute } from '../model-catalog.ts'
 import { disabledPluginsOf } from '../settings-readers.ts'
 import { recordRootOf } from '../seams.ts'
 import { backfillProjectFieldsLines, backfillProjectPresetLines, runWords, starterPresetNamed } from '../write.ts'
@@ -86,9 +86,10 @@ export function settingsDoors(core: GatewayCore): {
       const root = await rootAt(core.ctx, sessionId, workspaceRoot, 'throw', resolvedRootOf)
       /* The two reads are independent: the rows come off the words layer, the facts off the engine's
        * own preset judgment — both at the tree this door answers from. */
+      const routes = modelRoutesOf(core.ctx)
       const [reading, globalReading, preset] = await Promise.all([
-        configReadingOf(core, root, ['config', 'list']),
-        configReadingOf(core, root, ['config', 'list', '--global']),
+        configReadingOf(core, root, ['config', 'list'], routes),
+        configReadingOf(core, root, ['config', 'list', '--global'], routes),
         starterPresetStanding(recordRootOf(root)),
       ])
       return {
@@ -290,7 +291,9 @@ export function settingsDoors(core: GatewayCore): {
       const parsed = parseConfigList(listed.text)
       const keys = new Set<string>(['starter_preset'])
       for (const [key, entry] of Object.entries(parsed)) {
-        if (entry.layer === 'global') keys.add(key)
+        if (entry.layer === 'global' || (entry.sources !== undefined && Object.values(entry.sources).includes('global'))) {
+          keys.add(key)
+        }
       }
       /* The sweep is unfiltered by design — see this door's own note above for why `undefined` is
          the honest argument here, and not a forgotten one. */
@@ -338,7 +341,12 @@ export function settingsDoors(core: GatewayCore): {
  * Only the argv differs between them, and each door names its own; a fifth reader adds an argv, not
  * a fourth copy of this assembly.
  */
-async function configReadingOf(core: GatewayCore, root: string, argv: readonly string[]): Promise<SuperworkerConfigReading> {
+async function configReadingOf(
+  core: GatewayCore,
+  root: string,
+  argv: readonly string[],
+  prefetchedRoutes?: Promise<readonly ModelRoute[]>,
+): Promise<SuperworkerConfigReading> {
   const disabled = disabledPluginsOf(core.config)
   const outcome = await runWords(root, argv, disabled)
   if (!outcome.ok) {
@@ -358,6 +366,6 @@ async function configReadingOf(core: GatewayCore, root: string, argv: readonly s
     entries: withDeclaredKnobs(parseConfigList(outcome.text), await declaredKnobs(disabled)),
     /* The live registry, not a declaration: the one knob that names a route offers what this host can
      * really open. Read here so every settings door carries it, the way they all carry `entries`. */
-    routes: await modelRoutesOf(core.ctx),
+    routes: await (prefetchedRoutes ?? modelRoutesOf(core.ctx)),
   }
 }

@@ -56,7 +56,7 @@ await mkdir(OUT, { recursive: true })
 {
   const bundle = await rolldown({
     input: join(REPO, 'src', 'client', 'views', 'node-inspector.tsx'),
-    external: [/^react($|\/)/u],
+    external: [/^react(-dom)?($|\/)/u],
     platform: 'neutral',
   })
   const { output } = await bundle.generate({ format: 'esm', entryFileNames: 'inspector.mjs' })
@@ -1014,7 +1014,7 @@ test('the node model row wears the two-row picker: an inherited concrete model o
     assert.equal(aside.querySelector('[data-key="model"] select'), null)
     assert.equal(trigger.textContent, 'GLM-5.4', 'the inherited model reads as the model at its default effort')
     await React.act(async () => { trigger.click() })
-    const menu = aside.querySelector('.superworker-mdlg-menu')
+    const menu = document.getElementById(trigger.getAttribute('aria-controls'))
     assert.equal(menu.hidden, false)
     assert.ok(menu.querySelector('.superworker-mdlg-entry[data-kind="model"]') !== null, 'the model row stands')
     const effort = menu.querySelector('.superworker-mdlg-entry[data-kind="effort"]')
@@ -1041,11 +1041,11 @@ test('Escape inside the picker never closes the inspector panel', async () => {
     const trigger = aside.querySelector('[data-key="model"] .superworker-mdlg-trigger')
     await React.act(async () => { trigger.click() })
     await React.act(async () => {
-      aside.querySelector('.superworker-mdlg-menu')
+      document.getElementById(trigger.getAttribute('aria-controls'))
         .dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
     })
     assert.equal(toggles, 0, 'the layer took the key, the panel stays')
-    assert.equal(aside.querySelector('.superworker-mdlg-menu').hidden, true, 'the layer folded')
+    assert.equal(document.getElementById(trigger.getAttribute('aria-controls')).hidden, true, 'the layer folded')
   } finally {
     await view.unmount()
   }

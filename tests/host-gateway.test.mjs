@@ -1035,3 +1035,45 @@ test('The dismiss door washes one (cycle, plugin) slot, leaves the rest alone, a
     assert.deepEqual(await gateway.dismissPluginEvent('s1', '', 'c-1', ''), { ok: false, code: 'arg-not-allowed', detail: 'plugin' })
   })
 })
+
+test('resetGlobalConfig clears host-keyed global model and plugin *_model overrides', async () => {
+  await withStage(await project(), async (stage) => {
+    const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
+    mkdirSync(join(pinned.home, '.superworker'), { recursive: true })
+    const machineConfig = join(pinned.home, '.superworker', 'config.json')
+    writeFileSync(
+      machineConfig,
+      JSON.stringify({
+        starter_preset: 'code',
+        model: { dsh: { model: 'zai/glm-5.4', effort: 'high' } },
+        issue_pool_model: { dsh: 'zai/glm-5.4' },
+      }),
+      'utf8',
+    )
+
+    const outcome = await gateway.resetGlobalConfig('s1', '')
+    assert.equal(outcome.ok, true, outcome.detail)
+    assert.deepEqual(
+      JSON.parse(readFileSync(machineConfig, 'utf8')),
+      {},
+      'both host-keyed global model and plugin *_model overrides are cleared on reset',
+    )
+  })
+})
+
+test('readConfig scans model routes only once even when reading project and global layers together', async () => {
+  await withStage(await project(), async (stage) => {
+    let providerScans = 0
+    const llm = {
+      listProviders: () => {
+        providerScans += 1
+        return [{ id: 'zai', name: 'Z.ai' }]
+      },
+      listModels: async () => [{ id: 'glm-5.4', name: 'GLM-5.4' }],
+    }
+    const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root, services: { llm } }).ctx)
+    const reading = await gateway.readConfig('s1', '')
+    assert.equal(reading.ok, true, String(reading.refusal?.detail ?? ''))
+    assert.equal(providerScans, 1, 'readConfig shares one modelRoutesOf scan across project and global reads')
+  })
+})

@@ -53,7 +53,7 @@ test('the project route row offers the host catalogue, grouped by provider, and 
       'an unstated reading reads the follow word, and nothing else')
 
     await press(mounted, trigger)
-    const menu = mounted.container.querySelector('.superworker-mdlg-menu')
+    const menu = mounted.window.document.getElementById(trigger.getAttribute('aria-controls'))
     assert.equal(menu.hidden, false, 'the trigger opens the layer')
     await press(mounted, menu.querySelector('.superworker-mdlg-entry[data-kind="model"]'))
     const rows = [...menu.querySelectorAll('.superworker-mdlg-row')]
@@ -75,7 +75,7 @@ test('the project route row offers the host catalogue, grouped by provider, and 
      * inherited entry here. */
     assert.deepEqual(writes, [['set', 'model', '{"dsh":"zai/glm-5.4"}']],
       'the pick writes this host\'s one entry, never the whole map it read')
-    assert.equal(row.querySelector('.superworker-mdlg-menu').hidden, true, 'the pick closes the layer')
+    assert.equal(mounted.window.document.getElementById(trigger.getAttribute('aria-controls')).hidden, true, 'the pick closes the layer')
   })
 })
 
@@ -86,7 +86,7 @@ test('a route the host no longer advertises keeps its own row, and choosing the 
     assert.equal(trigger.title, 'open-design/retired-model', 'the whole route stays readable on the trigger')
 
     await press(mounted, trigger)
-    const menu = mounted.container.querySelector('.superworker-mdlg-menu')
+    const menu = mounted.window.document.getElementById(trigger.getAttribute('aria-controls'))
     await press(mounted, menu.querySelector('.superworker-mdlg-entry[data-kind="model"]'))
     const rows = [...menu.querySelectorAll('.superworker-mdlg-row')]
     const extra = rows.find((row) => row.textContent === 'open-design/retired-model')

@@ -445,6 +445,8 @@ interface ModelCell {
   readonly where: string;
   /** For a line's slot: which line, so its cells' hosts can be matched against the map's keys. */
   readonly cycle: string | null;
+  /** The machine layer spans multiple projects and hosts, so it is exempt from project-level host mismatch checks. */
+  readonly isGlobal: boolean;
   readonly value: unknown;
 }
 
@@ -494,14 +496,14 @@ export async function modelChecks(root: string, options: PresetChecksOptions = {
   if (!isDirectoryThere(paths.recordDir)) return cells;
 
   const found: ModelCell[] = [];
-  const take = async (where: string, cycle: string | null, path: string): Promise<void> => {
+  const take = async (where: string, cycle: string | null, path: string, isGlobal = false): Promise<void> => {
     const data = await modelCellOfFile(path);
     if (data === null || !Object.hasOwn(data, 'model')) return;
-    found.push({ where, cycle, value: data['model'] });
+    found.push({ where, cycle, isGlobal, value: data['model'] });
   };
 
   await take(`${RECORD_DIR_NAME}/config.json`, null, paths.configJson);
-  await take('~/.superworker/config.json', null, globalConfigPath(options.homeDir));
+  await take('~/.superworker/config.json', null, globalConfigPath(options.homeDir), true);
   try {
     const { nodes } = await readNodeTable(paths);
     for (const id of Object.keys(nodes)) {
@@ -538,7 +540,7 @@ export async function modelChecks(root: string, options: PresetChecksOptions = {
       const id = typeof record.id === 'string' ? record.id : '';
       const policies = record.policies as Record<string, unknown> | undefined;
       if (policies !== undefined && policies !== null && Object.hasOwn(policies, 'model')) {
-        found.push({ where: `${RECORD_DIR_NAME}/state.json line ${JSON.stringify(id)}`, cycle: id, value: policies['model'] });
+        found.push({ where: `${RECORD_DIR_NAME}/state.json line ${JSON.stringify(id)}`, cycle: id, isGlobal: false, value: policies['model'] });
       }
       hostsByCycle.set(id, await hostsOfCycle(record));
     }
@@ -553,6 +555,7 @@ export async function modelChecks(root: string, options: PresetChecksOptions = {
       }
       continue;
     }
+    if (cell.isGlobal) continue;
     const hosts = routeHostsOf(cell.value);
     if (hosts.length === 0) continue;
     // A layer that is not a line speaks for every line below it, so it is judged against all of them;

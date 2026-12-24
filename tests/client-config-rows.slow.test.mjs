@@ -242,7 +242,7 @@ test('the plugin model rows draw the drilldown picker and read and write their o
 
     const trigger = body.querySelector('.superworker-cfgrow[data-key="split_model"] .superworker-mdlg-trigger')
     await press(mounted, trigger)
-    const menu = body.querySelector('.superworker-cfgrow[data-key="split_model"] .superworker-mdlg-menu')
+    const menu = mounted.window.document.getElementById(trigger.getAttribute('aria-controls'))
     await press(mounted, menu.querySelector('.superworker-mdlg-entry[data-kind="model"]'))
     await press(mounted, [...menu.querySelectorAll('.superworker-mdlg-row')].find((row) => row.textContent === 'Flash-Lite Latest (free tier)'))
     await mounted.settle()

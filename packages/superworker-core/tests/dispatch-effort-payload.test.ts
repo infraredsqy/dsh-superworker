@@ -195,6 +195,167 @@ describe('the preflight carries the selections and judges them only where the ca
     });
     expect(probed.hosts[0]!.checks.some((check) => check.check === 'model-effort-unknown')).toBe(true);
   });
+
+  it('wires modelsCatalog through open().conductor.preflight() and derives it from hostsProbe in cycle preflight', async () => {
+    const scene = await keep(await makeScene('superworker-effort-preflight-wire-'));
+    await open(scene.root, { homeDir: scene.home, drivingHost: 'dsh' }).config.set(
+      'model',
+      { dsh: { model: 'zhipu/glm-5.3-flash', effort: 'high' } },
+      { project: true },
+    );
+    const catalog = {
+      host: 'dsh',
+      supported: true,
+      defaultModel: null,
+      models: [{ id: 'zhipu/glm-5.3-flash', label: 'GLM', efforts: ['minimal', 'standard'] }],
+      complete: true,
+      modelFormat: null,
+      requireExplicitModel: null,
+    };
+
+    const viaHandle = await open(scene.root, {
+      homeDir: scene.home,
+      drivingHost: 'dsh',
+      modelsCatalog: async () => catalog,
+    }).conductor.preflight({ cycle: 'c1' });
+    expect(viaHandle.hosts[0]!.checks.some((check) => check.check === 'model-effort-unknown')).toBe(true);
+
+    const viaHandleNull = await open(scene.root, {
+      homeDir: scene.home,
+      drivingHost: 'dsh',
+      modelsCatalog: async () => null,
+    }).conductor.preflight({ cycle: 'c1' });
+    expect(viaHandleNull.hosts[0]!.checks.some((check) => check.check === 'model-effort-unknown')).toBe(false);
+
+    const probedHost: ProbedHost = {
+      capability: {
+        host: 'dsh',
+        pid: 1234,
+        port: 45998,
+        modelFormat: null,
+        defaultModel: 'zhipu/glm-5.3-flash',
+        capabilities: ['models'],
+        requireExplicitModel: false,
+      },
+      token: 'tok',
+      address: '127.0.0.1',
+      startedAt: '2026-01-01T00:00:00Z',
+    };
+    const probeWithCatalog: HostsProbe = {
+      discover: async () => [probedHost],
+      fetchModels: async () => catalog,
+    };
+    const cliWarned = await answer(['cycle', 'preflight', '--json'], {
+      root: scene.root,
+      homeDir: scene.home,
+      drivingHost: 'dsh',
+      hostsProbe: probeWithCatalog,
+    });
+    expect(cliWarned.code).toBe(0);
+    const parsedWarned = JSON.parse(cliWarned.stdout) as { hosts: Array<{ checks: Array<{ check: string }> }> };
+    expect(parsedWarned.hosts[0]!.checks.some((check) => check.check === 'model-effort-unknown')).toBe(true);
+
+    const offlineProbe: HostsProbe = {
+      discover: async () => [],
+      fetchModels: async () => { throw new Error('unreachable'); },
+    };
+    const cliOffline = await answer(['cycle', 'preflight', '--json'], {
+      root: scene.root,
+      homeDir: scene.home,
+      drivingHost: 'dsh',
+      hostsProbe: offlineProbe,
+    });
+    const parsedOffline = JSON.parse(cliOffline.stdout) as { hosts: Array<{ checks: Array<{ check: string }> }> };
+    expect(parsedOffline.hosts[0]!.checks.some((check) => check.check === 'model-effort-unknown')).toBe(false);
+
+    const failingFetchProbe: HostsProbe = {
+      discover: async () => [probedHost],
+      fetchModels: async () => { throw new Error('timeout'); },
+    };
+    const cliFetchError = await answer(['cycle', 'preflight', '--json'], {
+      root: scene.root,
+      homeDir: scene.home,
+      drivingHost: 'dsh',
+      hostsProbe: failingFetchProbe,
+    });
+    const parsedFetchError = JSON.parse(cliFetchError.stdout) as { hosts: Array<{ checks: Array<{ check: string }> }> };
+    expect(parsedFetchError.hosts[0]!.checks.some((check) => check.check === 'model-effort-unknown')).toBe(false);
+
+    const noEffortsProbe: HostsProbe = {
+      discover: async () => [probedHost],
+      fetchModels: async () => ({ ...catalog, models: [{ id: 'zhipu/glm-5.3-flash', label: 'GLM' }] }),
+    };
+    const cliNoEfforts = await answer(['cycle', 'preflight', '--json'], {
+      root: scene.root,
+      homeDir: scene.home,
+      drivingHost: 'dsh',
+      hostsProbe: noEffortsProbe,
+    });
+    const parsedNoEfforts = JSON.parse(cliNoEfforts.stdout) as { hosts: Array<{ checks: Array<{ check: string }> }> };
+    expect(parsedNoEfforts.hosts[0]!.checks.some((check) => check.check === 'model-effort-unknown')).toBe(false);
+
+    let discoverCalls = 0;
+    const firstNode = (await scene.sw.ledger.dag.add({ title: 'First host node' })).id;
+    const secondNode = (await scene.sw.ledger.dag.add({ title: 'Other host node' })).id;
+    await scene.sw.ledger.cycles.create({ id: 'c2' });
+    await scene.sw.ledger.cycles.hold('c2', firstNode);
+    await scene.sw.ledger.cycles.hold('c2', secondNode);
+    await scene.sw.config.set('host', 'other-host', { node: secondNode });
+    await scene.sw.config.set('model', { dsh: { model: 'zhipu/glm-5.3-flash', effort: 'high' }, 'other-host': { model: 'x/y', effort: 'high' } }, { cycle: 'c2' });
+    const memoProbe: HostsProbe = {
+      discover: async () => { discoverCalls += 1; return [probedHost]; },
+      fetchModels: async () => catalog,
+    };
+    await answer(['cycle', 'preflight', 'c2', '--json'], {
+      root: scene.root,
+      homeDir: scene.home,
+      drivingHost: 'dsh',
+      hostsProbe: memoProbe,
+    });
+    expect(discoverCalls).toBe(1);
+  });
+
+  it('refuses orphan or whitespace-only effort on dispatch, dispatchPreview, and advance, and trims effort', async () => {
+    const scene = await keep(await makeScene('superworker-effort-validate-'));
+    const sw = driving(scene);
+
+    await expect(sw.conductor.dispatchPreview({ cycle: 'c1', node: scene.node, effort: 'high' })).rejects.toThrow(/requires a model/);
+    await expect(sw.conductor.dispatch({ cycle: 'c1', node: scene.node, effort: 'high' })).rejects.toThrow(/requires a model/);
+    await expect(sw.conductor.advance({ cycle: 'c1', effort: 'high' })).rejects.toThrow(/requires a model/);
+    await expect(sw.conductor.advance({ cycle: 'c1', effort: 'high', openSessions: false })).rejects.toThrow(/requires a model/);
+
+    await expect(sw.conductor.dispatchPreview({ cycle: 'c1', node: scene.node, model: 'a/b', effort: '   ' })).rejects.toThrow(/non-empty/);
+    await expect(sw.conductor.dispatch({ cycle: 'c1', node: scene.node, model: 'a/b', effort: '   ' })).rejects.toThrow(/non-empty/);
+    await expect(sw.conductor.advance({ cycle: 'c1', model: 'a/b', effort: '   ' })).rejects.toThrow(/non-empty/);
+
+    const trimmed = await sw.conductor.dispatchPreview({ cycle: 'c1', node: scene.node, model: 'a/b', effort: '  high  ' });
+    expect(trimmed.model).toBe('a/b');
+    expect(trimmed.effort).toBe('high');
+  });
+
+  it('shows bound effort in dispatch --dry-run text output when present', async () => {
+    const scene = await keep(await makeScene('superworker-effort-dry-run-text-'));
+    const sw = driving(scene);
+    await sw.config.set('model', { dsh: { model: 'zhipu/glm-5.3-flash', effort: 'high' } }, { project: true });
+    const withEffort = await answer(['dispatch', 'c1', '--dry-run'], {
+      root: scene.root,
+      homeDir: scene.home,
+      drivingHost: 'dsh',
+    });
+    expect(withEffort.code).toBe(0);
+    expect(withEffort.stdout).toContain('(model zhipu/glm-5.3-flash)');
+    expect(withEffort.stdout).toContain('(effort high)');
+
+    await sw.config.set('model', { dsh: 'zhipu/glm-5.3-flash' }, { project: true });
+    const withoutEffort = await answer(['dispatch', 'c1', '--dry-run'], {
+      root: scene.root,
+      homeDir: scene.home,
+      drivingHost: 'dsh',
+    });
+    expect(withoutEffort.code).toBe(0);
+    expect(withoutEffort.stdout).toContain('(model zhipu/glm-5.3-flash)');
+    expect(withoutEffort.stdout).not.toContain('(effort ');
+  });
 });
 
 describe('hosts --models judges a configured effort against the served catalog', () => {

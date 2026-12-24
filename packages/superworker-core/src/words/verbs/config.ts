@@ -107,11 +107,13 @@ function routeMapText(raw: string): ConfigRouteMap | null {
       continue;
     }
     if (!isJsonObject(entry)) return null;
+    if (Object.keys(entry).some((field) => field !== 'model' && field !== 'effort')) return null;
     const model = entry['model'];
     const effort = entry['effort'];
     if (typeof model !== 'string' || model.trim().length === 0) return null;
     if (effort !== undefined && (typeof effort !== 'string' || effort.trim().length === 0)) return null;
-    out[host] = effort === undefined ? { model } : { model, effort };
+    const trimmedEffort = effort === undefined ? undefined : effort.trim();
+    out[host] = trimmedEffort === undefined ? { model } : { model, effort: trimmedEffort };
   }
   return Object.keys(out).length === 0 ? null : out;
 }

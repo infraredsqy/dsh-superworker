@@ -9,6 +9,7 @@ import { RecordError } from '../errors';
 import type { RecordErrorCode } from '../errors';
 import { messageOf, toPosixSlashes } from '../fs-helpers';
 import { utf8Bytes } from '../jsonio';
+import type { HostModelsReading, ProbedHost } from '../hosts/types';
 import { open } from '../open';
 import type { Superworker } from '../open';
 import { short as shortOf } from '../graph';
@@ -187,12 +188,27 @@ export function run(verb: string, body: VerbBody): VerbHandler {
 
 /** The engine handle of one project, opened on this call's own seams. */
 export function handleOf(root: string, io: WordsIO): Superworker {
+  let discovered: Promise<readonly ProbedHost[]> | undefined;
+  const modelsCatalog = io.modelsCatalog ?? (io.hostsProbe === undefined
+    ? undefined
+    : async (host: string): Promise<HostModelsReading | null> => {
+        try {
+          if (discovered === undefined) discovered = io.hostsProbe!.discover(io.homeDir);
+          const probed = await discovered;
+          const target = probed.find((entry) => entry.capability.host === host);
+          if (target === undefined) return null;
+          return await io.hostsProbe!.fetchModels(target);
+        } catch {
+          return null;
+        }
+      });
   return open(root, {
     executor: io.executor,
     ...(io.homeDir === undefined ? {} : { homeDir: io.homeDir }),
     ...(io.pluginsDir === undefined ? {} : { pluginsDir: io.pluginsDir }),
     ...(io.disabledPlugins === undefined ? {} : { disabledPlugins: io.disabledPlugins }),
     ...(io.preflightHost === undefined ? {} : { preflightHost: io.preflightHost }),
+    ...(modelsCatalog === undefined ? {} : { modelsCatalog }),
     ...(io.drivingHost === undefined ? {} : { drivingHost: io.drivingHost }),
   });
 }

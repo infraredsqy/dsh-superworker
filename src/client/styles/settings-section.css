@@ -567,6 +567,30 @@
   border-top: 0.5px solid var(--dsw-alias-border-l2);
 }
 
+/* Keep the label column readable on both wide and narrow settings rows when model names are long. */
+.superworker-settings-page .superworker-settings-sub-row .superworker-mdlg {
+  flex: 0 1 auto;
+  max-width: min(240px, 55%);
+}
+
+.superworker-settings-page .superworker-settings-model-input {
+  box-sizing: border-box;
+  flex: 0 1 220px;
+  min-width: 0;
+  max-width: min(240px, 55%);
+  height: 28px;
+  padding: 0 10px;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-1);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-xs);
+}
+
+.superworker-settings-page .superworker-settings-model-input::placeholder {
+  color: var(--dsw-alias-label-dimmed);
+}
+
 .superworker-settings-page .superworker-settings-sub-row:first-child {
   border-top: 0;
 }

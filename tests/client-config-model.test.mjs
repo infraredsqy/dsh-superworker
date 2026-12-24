@@ -13,6 +13,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  defaultRouteOfFolded,
   effortReadingOf,
   effortVariantOf,
   findPickerModel,
@@ -21,8 +22,11 @@ import {
   pickerGroupsOf,
   routeMapOf,
   routeMatches,
+  routeStatedOn,
   selectionMapOf,
   selectionOfHost,
+  sourceOfHost,
+  sourcesOf,
   withRouteOfHost,
   withSelectionOfHost,
 } from '../src/client/shared/config-rows.ts'
@@ -72,7 +76,12 @@ test('an id parses as a level variant only on a known effort suffix', () => {
   assert.equal(effortVariantOf('zai/glm-5.4'.split('/')[1]), null)
   assert.equal(effortVariantOf('deepseek-r1'), null, 'an unknown suffix is a product name, not a level')
   assert.equal(effortVariantOf('-high'), null)
-  assert.deepEqual(MODEL_EFFORT_SUFFIXES, ['low', 'medium', 'high', 'xhigh'])
+  assert.deepEqual(MODEL_EFFORT_SUFFIXES, ['minimal', 'low', 'medium', 'high', 'xhigh'])
+  assert.deepEqual(effortVariantOf('gemini-4-neon-minimal'), { base: 'gemini-4-neon', effort: 'minimal' })
+  assert.equal(effortVariantOf('gemini-flash-worker-agy'), null)
+  assert.equal(effortVariantOf('gemini-pro-orchestrator'), null)
+  assert.equal(effortVariantOf('gemini-pro-orchestrator-neon'), null)
+  assert.equal(effortVariantOf('gemini-3-flash'), null)
 })
 
 test('split level ids fold into one entry: the bare base rides along as the level-free default', () => {
@@ -212,4 +221,97 @@ test('a level word says itself in the reader\'s language, and a word out of the 
   assert.equal(localizedEffortWord(t, 'high'), t('config.effort.word.high'))
   assert.equal(localizedEffortWord(t, 'XHigh'), t('config.effort.word.xhigh'), 'the fold\'s own suffixes are table words')
   assert.equal(localizedEffortWord(t, 'deluxe'), 'deluxe', 'an unknown level is the record\'s word in every language')
+})
+
+test('Antigravity parenthesized names fold cleanly, tiered pools stay distinct, and orchestrators stay plain', () => {
+  const groups = pickerGroupsOf([
+    route('agy', 'gemini-4-neon-high', 'Gemini Neon (High)'),
+    route('agy', 'gemini-4-neon-low', 'Gemini Neon (Low)'),
+    route('agy', 'claude-opus-5-5-low', 'Claude Opus 5.5 (Low)'),
+    route('agy', 'claude-opus-5-5-xhigh', 'Claude Opus 5.5 (Extra High)'),
+    route('agy', 'gemini-4-hydrogen-low', 'Gemini 4 Hydrogen (Low)'),
+    route('agy', 'gemini-4-hydrogen-medium', 'Gemini 4 Hydrogen (Medium)'),
+    route('agy', 'gemini-4-hydrogen-high', 'Gemini 4 Hydrogen (High)'),
+    route('agy', 'gemini-4-hydrogen-xhigh', 'Gemini 4 Hydrogen (XHigh)'),
+    route('agy', 'gemini-4-hydrogen-tiered-high', 'Gemini 4 Hydrogen (High)'),
+    route('agy', 'gemini-4-hydrogen-tiered-xhigh', 'Gemini 4 Hydrogen (XHigh)'),
+    route('agy', 'gemini-flash-worker-agy', 'Gemini Helium (Orchestrator)'),
+    route('agy', 'gemini-pro-orchestrator', 'Orchestrator (Carbon)'),
+    route('agy', 'gemini-pro-orchestrator-neon', 'Orchestrator (Neon)'),
+    route('agy', 'gemini-3-flash', 'Gemini 3 Flash'),
+  ])
+  const models = groups[0].models
+  assert.deepEqual(models.map((model) => model.name), [
+    'Gemini Neon',
+    'Claude Opus 5.5',
+    'Gemini 4 Hydrogen',
+    'Gemini 4 Hydrogen (Tiered)',
+    'Gemini Helium (Orchestrator)',
+    'Orchestrator (Carbon)',
+    'Orchestrator (Neon)',
+    'Gemini 3 Flash',
+  ])
+  assert.equal(defaultRouteOfFolded(models[0]), 'agy/gemini-4-neon-low', 'without bare default or medium, first variant wins')
+  assert.equal(defaultRouteOfFolded(models[2]), 'agy/gemini-4-hydrogen-medium', 'without bare default, medium wins')
+  assert.equal(defaultRouteOfFolded(models[3]), 'agy/gemini-4-hydrogen-tiered-high', 'tiered pool keeps its own high/xhigh variants')
+  assert.equal(findPickerModel(groups, 'agy/gemini-4-hydrogen-tiered-xhigh')?.model.name, 'Gemini 4 Hydrogen (Tiered)')
+  assert.equal(findPickerModel(groups, 'agy/gemini-4-hydrogen-xhigh')?.model.name, 'Gemini 4 Hydrogen')
+  for (const plain of ['agy/gemini-flash-worker-agy', 'agy/gemini-pro-orchestrator', 'agy/gemini-pro-orchestrator-neon', 'agy/gemini-3-flash']) {
+    const hit = findPickerModel(groups, plain)
+    assert.equal(hit?.model.levels, undefined, `${plain} stays unfolded`)
+    assert.deepEqual(effortReadingOf({ model: plain }, hit, 'antigravity'), { kind: 'unsupported' })
+  }
+  /* A plain unfolded route colliding with a folded `-tiered` pool still disambiguates the tiered label. */
+  const plainCollision = pickerGroupsOf([
+    route('agy', 'gemini-4-hydrogen', 'Gemini 4 Hydrogen'),
+    route('agy', 'gemini-4-hydrogen-tiered-high', 'Gemini 4 Hydrogen (High)'),
+    route('agy', 'gemini-4-hydrogen-tiered-xhigh', 'Gemini 4 Hydrogen (XHigh)'),
+  ])[0].models
+  assert.deepEqual(plainCollision.map((model) => model.name), [
+    'Gemini 4 Hydrogen',
+    'Gemini 4 Hydrogen (Tiered)',
+  ])
+})
+
+test('defaultRouteOfFolded prefers bare defaultValue, then medium, then first level', () => {
+  assert.equal(defaultRouteOfFolded({
+    value: 'ni/hydrogen',
+    name: 'Hydrogen',
+    defaultValue: 'ni/hydrogen',
+    levels: [
+      { effort: 'medium', value: 'ni/hydrogen-medium' },
+      { effort: 'high', value: 'ni/hydrogen-high' },
+    ],
+  }), 'ni/hydrogen')
+  assert.equal(defaultRouteOfFolded({
+    value: 'ni/hydrogen-low',
+    name: 'Hydrogen',
+    levels: [
+      { effort: 'low', value: 'ni/hydrogen-low' },
+      { effort: 'medium', value: 'ni/hydrogen-medium' },
+      { effort: 'high', value: 'ni/hydrogen-high' },
+    ],
+  }), 'ni/hydrogen-medium')
+  assert.equal(defaultRouteOfFolded({
+    value: 'ni/hydrogen-low',
+    name: 'Hydrogen',
+    levels: [
+      { effort: 'low', value: 'ni/hydrogen-low' },
+      { effort: 'high', value: 'ni/hydrogen-high' },
+    ],
+  }), 'ni/hydrogen-low')
+})
+
+test('legacy bare-string model entries attribute their layer to localHost for reset and unset', () => {
+  const legacyProject = { value: 'zai/glm-5.4', layer: 'project' }
+  assert.deepEqual(sourcesOf(legacyProject, 'antigravity'), { antigravity: 'project' })
+  assert.equal(sourceOfHost(legacyProject, 'antigravity', 'antigravity'), 'project')
+  assert.equal(sourceOfHost(legacyProject, 'dsh', 'antigravity'), null)
+  assert.equal(routeStatedOn(legacyProject, 'project', 'antigravity', undefined, 'antigravity'), true)
+  assert.equal(routeStatedOn(legacyProject, 'project', 'dsh', undefined, 'antigravity'), false)
+  assert.equal(routeStatedOn({ value: 'zai/glm-5.4', layer: 'cycle' }, 'line', 'dsh', undefined, 'dsh'), true)
+  assert.equal(routeStatedOn({ value: 'zai/glm-5.4', layer: 'node' }, 'node', 'dsh', undefined, 'dsh'), true)
+  assert.equal(routeStatedOn({ value: '-', layer: 'project' }, 'project', 'dsh', undefined, 'dsh'), false)
+  assert.equal(routeStatedOn({ value: '', layer: 'project' }, 'project', 'dsh', undefined, 'dsh'), false)
+  assert.equal(routeStatedOn({ value: 'zai/glm-5.4', layer: null }, 'project', 'dsh', undefined, 'dsh'), false)
 })

@@ -173,7 +173,7 @@ export function routeStatedOn(
    * page's own layer stated. Asking the cell's single `layer` word instead would credit this host with
    * a layer that spoke about a different host — the layer tag is the narrowest layer that said
    * anything, not the layer that said *this*. */
-  const stated = sourceOfHost(entry, host)
+  const stated = sourceOfHost(entry, host, localHost)
   const expected = scope === 'node' ? 'node' : scope === 'line' ? 'cycle' : 'project'
   if (stated !== expected) return false
   const held = selectionOfHost(entry, host, localHost)

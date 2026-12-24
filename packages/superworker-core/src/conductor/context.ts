@@ -305,6 +305,38 @@ export interface ConductorContext {
   ): Promise<AdvanceReceipt>;
 }
 
+/**
+ * Validate and trim an explicit call-time `(model, effort)` selection: whitespace-only `effort`
+ * is refused, and `effort` without a non-empty `model` is refused so it cannot be orphaned from
+ * its route. Returns `undefined` when the call names neither (leaving the chain to decide).
+ */
+export function normalizeNamedSelection(
+  path: string,
+  named: string | undefined,
+  namedEffort: string | undefined,
+): { readonly model?: string; readonly effort?: string } | undefined {
+  const trimmedModel = named === undefined ? undefined : named.trim();
+  const trimmedEffort = namedEffort === undefined ? undefined : namedEffort.trim();
+  if (namedEffort !== undefined && trimmedEffort === '') {
+    throw new RecordError(
+      'invalid_value',
+      path,
+      'effort must be a non-empty string when provided (omit it to use the model\'s default effort)',
+    );
+  }
+  if (trimmedEffort !== undefined && (trimmedModel === undefined || trimmedModel === '')) {
+    throw new RecordError(
+      'invalid_value',
+      path,
+      `effort ${JSON.stringify(trimmedEffort)} requires a model: pass model beside effort, or omit effort`,
+    );
+  }
+  if (trimmedModel !== undefined && trimmedModel !== '') {
+    return { model: trimmedModel, ...(trimmedEffort === undefined ? {} : { effort: trimmedEffort }) };
+  }
+  return undefined;
+}
+
 /** Build the per-root context the conductor verb groups are wired over. */
 export function createConductorContext(
   root: string,
@@ -580,11 +612,8 @@ export function createConductorContext(
     namedEffort: string | undefined,
     host: string | undefined,
   ): Promise<{ readonly model?: string; readonly effort?: string }> {
-    if (named !== undefined && named !== '') {
-      // The call's own names: an effort named beside a model is the one effort that beats the chain,
-      // and it can only exist beside a model — the words layer refuses one without the other.
-      return { model: named, ...(namedEffort === undefined || namedEffort === '' ? {} : { effort: namedEffort }) };
-    }
+    const explicit = normalizeNamedSelection(paths.stateJson, named, namedEffort);
+    if (explicit !== undefined) return explicit;
     const target = host ?? options.drivingHost;
     const bound = await cycleSelection(root, {
       homeDir: options.homeDir,

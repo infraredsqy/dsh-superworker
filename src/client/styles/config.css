@@ -226,6 +226,12 @@
   gap: 8px;
   justify-self: end;
   min-width: 0;
+  max-width: 100%;
+}
+
+/* Cap wide-row model pickers so long route names truncate instead of crushing the label column. */
+.superworker-page .superworker-cfgpage .superworker-cfgrowvalue .superworker-mdlg {
+  max-width: min(220px, 100%);
 }
 
 /* The name's one state, read off the row rather than stated by the caller: a value on the layer
@@ -427,6 +433,28 @@
 
   .superworker-page .superworker-cfgrow:first-child {
     border-top: 0;
+  }
+}
+
+/* On narrow widths, stack field-like rows so the label and picker each get full width. */
+@container (max-width: 480px) {
+  .superworker-page .superworker-cfgrow[data-wide] {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 6px;
+  }
+
+  .superworker-page .superworker-cfgrow[data-wide] .superworker-cfgrowvalue {
+    justify-self: stretch;
+    flex-wrap: wrap;
+  }
+
+  .superworker-page .superworker-cfgrow[data-wide] .superworker-mdlg {
+    flex: 1 1 auto;
+    max-width: 100%;
+  }
+
+  .superworker-page .superworker-cfgrow[data-wide] .superworker-mdlg-trigger {
+    width: 100%;
   }
 }
 
