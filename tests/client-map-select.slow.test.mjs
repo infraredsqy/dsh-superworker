@@ -4,6 +4,8 @@
  * The card's quick config entry shows for a resting desk pointer or the keyboard's travel, opens the
  * panel straight onto its card, and never shows for a touch; the panel closes by × or Escape while
  * the selection stays, and a press on the ground lets both go.
+ * The press on the entry itself hands the focus over between its own halves, and that hand-over
+ * never puts the entry down; with no card in hand the entry still stands for a hovered card.
  *
  * What is pinned here is which card the page is reading and when a session is asked for — never the
  * paint of either. The hold is read off a real clock, so this file carries the `.slow` suffix:
@@ -52,8 +54,13 @@ const selectedId = (container) => cards(container).find((card) => card.classList
 const readoutTitle = (container) => container.querySelector('#pane-nodes .superworker-readout .superworker-readout-title')?.textContent ?? null
 const fieldOf = (container) => container.querySelector('#pane-nodes .superworker-field')
 const canvasOf = (container) => container.querySelector('#pane-nodes .superworker-canvas')
-/** The quick config entry of one card: the card's sibling, never a control inside its press. */
-const quickOf = (container, id) => cardOf(container, id)?.nextElementSibling
+/** The quick config entry of one card: the card's sibling, never a control inside its press. A
+ * seat that renders no entry (the next card stands beside this one) reads as none, never as the
+ * neighbour masquerading as one. */
+const quickOf = (container, id) => {
+  const beside = cardOf(container, id)?.nextElementSibling ?? null
+  return beside !== null && beside.classList.contains('superworker-mquick') ? beside : null
+}
 const panelOf = (container) => container.querySelector('#pane-nodes aside.superworker-inspector')
 const fixedEntryOf = (container) => container.querySelector('#pane-nodes .superworker-inspector-open')
 
@@ -407,6 +414,85 @@ test('the quick entry shows for a resting desk pointer or the keyboard, and one 
     /* The keyboard reaches the entry by way of the card: the travel stands it up the same way. */
     await keyboardTo(mounted, card)
     assert.equal(quick.classList.contains('is-shown'), true, 'the keyboard standing on the card stands the entry up too')
+  })
+})
+
+test('the press on the entry carries the focus hand-over: the entry keeps its seat and one press opens the panel', { skip: bundleSkip }, async () => {
+  const opened = []
+  await openBoardPane({
+    record: record(),
+    useSessions: sessionsOf(['s-one', 's-two', 's-three']),
+    openSession: (target) => { opened.push(target) },
+    mode: 'map',
+  }, async (mounted) => {
+    const first = selectedId(mounted.container)
+    const other = first === 'n1' ? 'n2' : 'n1'
+    const card = cardOf(mounted.container, other)
+    const quick = quickOf(mounted.container, other)
+
+    /* The tap that selects leaves the card holding the page's focus, the way the engine's own
+     * mousedown does: the field reads a pointer's press, and the focus lands on the card. */
+    await press(mounted, card, { x: 420, y: 90 })
+    await mounted.act(async () => {
+      card.dispatchEvent(new mounted.window.MouseEvent('mousedown', { bubbles: true }))
+      card.dispatchEvent(new mounted.window.FocusEvent('focusin', { bubbles: true }))
+    })
+    await mounted.settle()
+
+    /* The desk pointer rests on the card, then travels to the entry beside it. */
+    await hover(mounted, card, 'mouse')
+    assert.equal(quick.classList.contains('is-shown'), true, 'the entry stands under the resting pointer')
+
+    /* The press itself hands the focus over — the engine moves it from the card onto the entry
+     * between the press's own halves — and neither half may find the entry gone. */
+    await mounted.act(async () => {
+      quick.dispatchEvent(new mounted.window.MouseEvent('pointerdown', { bubbles: true }))
+      card.dispatchEvent(new mounted.window.FocusEvent('focusout', { bubbles: true, relatedTarget: quick }))
+      quick.dispatchEvent(new mounted.window.FocusEvent('focusin', { bubbles: true }))
+      quick.dispatchEvent(new mounted.window.MouseEvent('pointerup', { bubbles: true }))
+      quick.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true, detail: 1 }))
+    })
+    await mounted.settle()
+    assert.equal(quick.classList.contains('is-shown'), true, 'the focus hand-over never put the entry down')
+    assert.equal(selectedId(mounted.container), other, 'the press left the card selected')
+    assert.equal(panelOf(mounted.container)?.getAttribute('data-node-id'), other, 'the panel opened on that card in one press')
+    assert.deepEqual(opened, [], 'and asked for no session')
+  })
+})
+
+test('with no card in hand the entry still stands for a hovered card and opens it straight away', { skip: bundleSkip }, async () => {
+  const opened = []
+  await openBoardPane({
+    record: record(),
+    useSessions: sessionsOf(['s-one', 's-two', 's-three']),
+    openSession: (target) => { opened.push(target) },
+    mode: 'map',
+  }, async (mounted) => {
+    const first = selectedId(mounted.container)
+    const a = first === 'n1' ? 'n2' : 'n1'
+    const b = a === 'n1' ? 'n3' : 'n1'
+
+    /* The ground takes the card the page opened with: nothing selected, and the fixed entry
+     * stands down with it. */
+    await press(mounted, fieldOf(mounted.container))
+    assert.equal(selectedId(mounted.container), null, 'the ground let the card go')
+    assert.equal(fixedEntryOf(mounted.container), null, 'and the fixed entry stands down too')
+
+    /* Hovering any card still stands its own entry up, and one press opens that card's panel —
+     * taking the card in hand and aiming the panel at it in the same press. */
+    await hover(mounted, cardOf(mounted.container, a), 'mouse')
+    const quickA = quickOf(mounted.container, a)
+    assert.equal(quickA.classList.contains('is-shown'), true, 'the entry stands for a card nobody holds')
+    await press(mounted, quickA)
+    assert.equal(selectedId(mounted.container), a, 'the entry took the card in hand')
+    assert.equal(panelOf(mounted.container)?.getAttribute('data-node-id'), a, 'the panel opened on it')
+
+    /* Another card's entry moves the open panel over whole: selection and panel agree again. */
+    await hover(mounted, cardOf(mounted.container, b), 'mouse')
+    await press(mounted, quickOf(mounted.container, b))
+    assert.equal(panelOf(mounted.container)?.getAttribute('data-node-id'), b, 'another card\'s entry moves the panel over')
+    assert.equal(selectedId(mounted.container), b, 'and the selection goes with it')
+    assert.deepEqual(opened, [], 'no entry ever asks for a session')
   })
 })
 

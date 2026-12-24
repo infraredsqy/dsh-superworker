@@ -817,7 +817,11 @@ export function MapBody(props: {
    * one back. No focused card, no plate. */
   const focusNode = focusId === null || props.project === null ? null : (props.project.nodeById[focusId] ?? null)
   const inspector = props.inspector
-  const canInspect = focusNode !== null && inspector !== undefined && inspector.sessionId.length > 0
+  /* Whether this seat can open a node's configuration at all — the inspector slot with a session
+   * to write through. A seat-level fact: it never names a card, so every card carries its quick
+   * entry on the same answer, with none selected as well as one. */
+  const inspectable = inspector !== undefined && inspector.sessionId.length > 0
+  const canInspect = focusNode !== null && inspectable
   const inspectorShown = canInspect && inspectorOpen
   const readoutShown = focusNode !== null && lod !== 'dot' && !inspectorShown
   /* The drawn wires, each saying what its far end is doing: a running target in the running ink,
@@ -989,7 +993,7 @@ export function MapBody(props: {
                     fault={props.relayFaults?.[node.id]}
                     onPress={() => press(node)}
                     onPressByKey={() => pressByKey(node)}
-                    canInspect={canInspect}
+                    canInspect={inspectable}
                     onInspect={() => {
                       setSetDown(false)
                       setFocusId(node.id)
@@ -1276,6 +1280,10 @@ function Card(props: {
    * keyboard standing on it. A touch lands to press, not to hover, and never shows it — the touch
    * reader's way in stays the fixed entry at the field's corner. */
   const [tuneShown, setTuneShown] = React.useState(false)
+  /* The entry itself, so the card's blur can tell "into the entry" from "away from the card":
+   * pressing the entry hands focus over mid-press, and that hand-over must not put the entry
+   * down between the press's own halves. */
+  const quickRef = React.useRef<HTMLButtonElement | null>(null)
   return (
     <>
       <button
@@ -1319,9 +1327,16 @@ function Card(props: {
           if (byKey) setTuneShown(true)
           if (hand && byKey) props.onSpotCycle(owners[0] ?? null)
         }}
-        onBlur={() => {
-          setTuneShown(false)
-          if (hand) props.onSpotCycle(null)
+        onBlur={(event) => {
+          /* Focus stepping into the sibling quick entry — the press on it does exactly this — is
+           * not leaving the card: the entry stays up to receive the press it is already taking.
+           * The entry's own focus state re-pins the showing, so on that front this guard only
+           * covers the window between the two halves — but the line spotlight has no second pin:
+           * without this guard, stepping into the entry drops it. */
+          if (event.relatedTarget !== quickRef.current) {
+            setTuneShown(false)
+            if (hand) props.onSpotCycle(null)
+          }
         }}
       >
         {/* The state's own column: the real drawing for whatever this cell is — the ring in hand,
@@ -1427,6 +1442,7 @@ function Card(props: {
          * ground press. */
         <button
           type="button"
+          ref={quickRef}
           className={`superworker-mquick${tuneShown ? ' is-shown' : ''}`}
           style={{
             left: `${String(props.point.x)}px`,
@@ -1438,6 +1454,8 @@ function Card(props: {
           onPointerDown={(event) => event.stopPropagation()}
           onPointerEnter={(event) => { if (event.pointerType !== 'touch') setTuneShown(true) }}
           onPointerLeave={() => setTuneShown(false)}
+          onFocus={() => setTuneShown(true)}
+          onBlur={() => setTuneShown(false)}
           onClick={(event) => {
             event.stopPropagation()
             props.onInspect()
