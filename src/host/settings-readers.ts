@@ -70,8 +70,7 @@ export function dispatchHostOf(config: unknown): DispatchHost {
  * `undefined` is unnamed and any other value answers `.length` — so a `null` past the executor
  * contract still refuses the dispatch with its own TypeError, exactly as the relay's inline always
  * did: converging it on {@link nonEmpty} would turn that refusal into a silent fallback, an
- * observable change this spelling declines to make. Named routes travel verbatim to the relay,
- * which can also serve hosts that require an explicit route and model binding.
+ * observable change this spelling declines to make. Named routes travel verbatim to the relay.
  */
 export function dispatchTargetHostOf(host: string | undefined, config: unknown): string {
   return host !== undefined && host.length > 0 ? host : dispatchHostOf(config)

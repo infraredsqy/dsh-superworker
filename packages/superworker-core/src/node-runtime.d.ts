@@ -117,6 +117,13 @@ declare module 'node:fs' {
     readonly size: number;
   }
   export function statSync(path: string): Stats;
+  export function lstatSync(path: string, options: { bigint: true; throwIfNoEntry: false }): {
+    isFile(): boolean;
+    readonly dev: bigint;
+    readonly ino: bigint;
+    readonly ctimeNs: bigint;
+    readonly size: bigint;
+  } | undefined;
   export function writeFileSync(
     path: string,
     data: string | Uint8Array,

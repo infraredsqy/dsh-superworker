@@ -66,11 +66,16 @@ function catalogOf(overrides: Partial<HostModelsReading> = {}): HostModelsReadin
   };
 }
 
-async function reportOf(scene: Scene, catalog?: HostModelsReading, probe?: HostPreflightProbe) {
+async function reportOf(
+  scene: Scene,
+  catalog?: HostModelsReading,
+  probe?: HostPreflightProbe,
+  drivingHost = 'dsh',
+) {
   const line = await scene.sw.ledger.cycles.show('c1');
   return preflightCycle(scene.root, line, {
     homeDir: scene.home,
-    drivingHost: 'dsh',
+    drivingHost,
     ...(catalog === undefined ? {} : { modelsCatalog: async () => catalog }),
     ...(probe === undefined ? {} : { preflightHost: probe }),
   });
@@ -81,9 +86,10 @@ function checksNamed(report: { hosts: ReadonlyArray<{ checks: readonly HostPrefl
 }
 
 describe('a host that requires an explicit model refuses its unselected nodes one by one', () => {
-  it('no configuration at all blocks every node, each named', async () => {
+  it('no configuration at all blocks every node on a cross-host target, each named', async () => {
     const scene = await makeScene('sw-preflight-unselected-none-');
-    const report = await reportOf(scene, catalogOf());
+    await scene.sw.config.set('host', 'dsh', { cycle: 'c1' });
+    const report = await reportOf(scene, catalogOf(), undefined, 'other');
     expect(report.ok).toBe(false);
     const blocks = checksNamed(report, 'model-unselected');
     expect(blocks).toHaveLength(scene.ids.length);
@@ -91,10 +97,11 @@ describe('a host that requires an explicit model refuses its unselected nodes on
     for (const id of scene.ids) expect(named).toContain(id);
   });
 
-  it('one node of two configured blocks the other, named, and passes the configured one', async () => {
+  it('one node of two configured blocks the other on a cross-host target, named, and passes the configured one', async () => {
     const scene = await makeScene('sw-preflight-unselected-one-');
+    await scene.sw.config.set('host', 'dsh', { cycle: 'c1' });
     await scene.sw.config.set('model', { dsh: { model: 'known/model', effort: 'high' } }, { node: scene.ids[0]! });
-    const report = await reportOf(scene, catalogOf());
+    const report = await reportOf(scene, catalogOf(), undefined, 'other');
     expect(report.ok).toBe(false);
     const blocks = checksNamed(report, 'model-unselected');
     expect(blocks).toHaveLength(1);
@@ -128,6 +135,13 @@ describe('a host that requires an explicit model refuses its unselected nodes on
     } finally {
       delete process.env.DSH_CONDUCT_MODEL;
     }
+  });
+
+  it('a host inbound door requireExplicitModel never blocks local drivingHost self-dispatch', async () => {
+    const scene = await makeScene('sw-preflight-unselected-local-');
+    const report = await reportOf(scene, catalogOf({ host: 'dsh', requireExplicitModel: true }));
+    expect(report.ok).toBe(true);
+    expect(checksNamed(report, 'model-unselected')).toEqual([]);
   });
 
   it('a host that states no requirement never blocks an unselected node', async () => {
@@ -228,6 +242,7 @@ describe('the merged check list keeps one entry per distinct finding', () => {
     // twice is one finding read twice, and per-node counts would double. Only entries identical in
     // every field collapse; a probe check with its own wording is a different statement and stays.
     const scene = await makeScene('sw-preflight-unselected-dedupe-');
+    await scene.sw.config.set('host', 'dsh', { cycle: 'c1' });
     const report = await reportOf(scene, catalogOf(), async (input) => [
       ...input.unselected.map((nodeId): HostPreflightCheck => ({
         check: 'model-unselected',
@@ -245,7 +260,7 @@ describe('the merged check list keeps one entry per distinct finding', () => {
         summary: `probe wording the catalog gate does not state for "${scene.ids[0]!}"`,
         remediation: 'a probe-shaped remediation',
       },
-    ]);
+    ], 'other');
     const blocks = checksNamed(report, 'model-unselected');
     expect(blocks).toHaveLength(scene.ids.length + 1);
     for (const id of scene.ids) {

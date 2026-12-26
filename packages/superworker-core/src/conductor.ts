@@ -101,7 +101,7 @@ export interface AdvanceReceipt {
  * The receipt of one dispatch: the node was handed to a session, and that is all this says.
  *
  * `action` has two words. `opened` — a session was opened just now, and `session` is its receipt.
- * `already_open` — the claim of an earlier dispatch is on disk for this (line, node), so this call
+ * `already_open` — another dispatch claimed this cell or it settled while dispatch was pending, so this call
  * opened nothing and wrote nothing; `session` is absent because that receipt belongs to the call
  * that opened it. The node's result is not in here: the worker files its ticket (`conductor.handoff`)
  * and `conductor.close` settles it.
@@ -354,13 +354,12 @@ export interface ConductorNamespace {
  *   the plugin blocking seam (a blocker lists every reason and throws `dispatch_blocked`) → dispatch
  *   preparation → the `DispatchRequest` (identities carried as they are, `role` carried by the request,
  *   the prompt being the one line preparation handed back) → the injected executor → the `OpenedSession`
- *   as the receipt → the claim (`started`) landed, after which the plan treats the cell as in flight and
- *   never dispatches it a second time. Preparation is skipped for a cell whose prompt is **already on
+ *   as the receipt → the claim (`started`) landed if this same hold is still current. A fast worker may
+ *   already have settled it before the opener replies. Preparation is skipped for a held cell whose prompt is **already on
  *   disk**: prompt there with no `started` stamp is a dispatch of its own (the dispatch gate), so only
  *   the claim is written. An executor that throws means no session was opened — no marker lands, no
  *   record moves. A claim that cannot be written is **not** a warning: the call throws with the session
- *   id in the message (dispatching again would open a second session) — success is never handed back
- *   without the claim.
+ *   id in the message (dispatching again would open a second session).
  * - `close` runs the closing settle and the applier's steps under the record tree's lock: the blockers
  *   refuse first (no ticket, or one still `pending`), the criteria are shared with the plan
  *   (`settleClose`) — the verdict into path, the claim laid down, the node `completed` / `shelved`, the

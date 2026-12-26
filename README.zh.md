@@ -60,9 +60,9 @@ dsh plugin --profile <name> remove dsh-superworker   # 卸载插件
 
 ### 将节点交给 Codex
 
-从共享服务入口启动一个装有兼容版 Superworker 插件的 Codex 桌面实例，让两端使用同一个工作区。在管线或节点上选择 `codex`，并明确指定 Codex 模型及推理强度。预检只核对在线模型目录，不会创建聊天。
+从共享服务入口启动一个装有支持自动首轮启动的 Superworker 插件的 Codex 桌面实例，让两端使用同一个工作区。在管线或节点上选择 `codex`；Codex 入站门牌默认开启 `requireExplicitModel`（可配置），与 DSH 和 Antigravity 保持一致。预检会核对门牌和在线模型目录，不会创建聊天。
 
-派单后，在 Codex 桌面确认新聊天可见，再请 Codex 用 `--visible` 发送该节点的首轮。节点要等执行者提交结果才能结算，各宿主都可以接着推进共享管线。如果派单回执丢失，DSH 会暂停管线，请先核对已有聊天和交付记录再恢复。
+Codex 会使用现有权限自动启动分配给它的节点，并在共享台账中写入会话记录。各宿主各自负责完成、结算和推进。若 `/open` 失败或回执丢失，DSH 会报错并记录普通 `relay-fault`，不会暂停管线。
 
 ## 开发
 

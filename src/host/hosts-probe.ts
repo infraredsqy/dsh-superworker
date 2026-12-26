@@ -181,7 +181,7 @@ async function probeCandidate(candidate: DoorCandidate, codexDispatch = false): 
   if (body === null) return null
   if (body['ok'] !== true || body['pid'] !== candidate.pid) return null
   if (codexDispatch && (
-    body['protocolVersion'] !== '1' || body['host'] !== 'codex' || body['requireExplicitModel'] !== true ||
+    body['protocolVersion'] !== '1' || body['host'] !== 'codex' ||
     !Array.isArray(body['capabilities']) || !body['capabilities'].includes('models')
   )) return null
   const host = nonEmptyString(body['host']) ?? candidate.namedHost
@@ -230,11 +230,11 @@ async function jsonFilesIn(dir: string): Promise<string[]> {
 }
 
 /** An open must identify exactly one live Codex door. Never probe other hosts or choose by recency. */
-export async function codexDoor(): Promise<ProbedHost> {
-  const paths = await jsonFilesIn(globalDoorsDir())
+export async function codexDoor(homeDir?: string, env: ProcessEnvLike = process.env): Promise<ProbedHost> {
+  const paths = await jsonFilesIn(globalDoorsDir(homeDir, env))
   const probes = await Promise.all(paths.map(async (path) => {
     const record = await readJsonSafe(path)
-    if (record?.['host'] !== 'codex' || record['protocolVersion'] !== '1' || record['address'] !== '127.0.0.1') return null
+    if (record?.['host'] !== 'codex' || record['protocolVersion'] !== '1') return null
     const candidate = candidateOf(record, 'superworker-door', null)
     if (candidate === null || candidate.token.trim() === '' || !Number.isFinite(Date.parse(candidate.startedAt))) return null
     return probeCandidate(candidate, true)
@@ -242,7 +242,11 @@ export async function codexDoor(): Promise<ProbedHost> {
   const doors = probes.filter((host): host is LabeledProbedHost => host !== null)
   if (doors.length === 0) throw new Error('host-offline: no verified Codex door. Start the shared Codex desktop entry.')
   if (doors.length > 1) throw new Error('codex-ambiguous: multiple Codex doors are live. Keep one shared desktop entry open.')
-  return doors[0]!
+  const door = doors[0]!
+  if (!door.capability.capabilities.includes('auto-start')) {
+    throw new Error('codex-auto-start-required: update the shared Codex desktop to a version that starts the first turn')
+  }
+  return door
 }
 
 /**

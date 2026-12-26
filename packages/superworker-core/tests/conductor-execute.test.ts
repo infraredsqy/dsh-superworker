@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { warningsOf } from '../src/conductor';
@@ -336,9 +336,143 @@ describe('the claim: one session per cell, and a claim that cannot be written ne
     expect(message).toContain('started');
     expect(message).toContain('claim');
     expect(message).toContain('second session');
+    expect(existsSync(dispatchingOf(lab.root, 'c1', a))).toBe(false);
     expect(sim.dispatched).toEqual([
       { cycle: 'c1', node: a, role: 'execute', prompt: `/sw-conduct ${a} [pipeline]\n` },
     ]);
+  });
+
+  it('a receiver can settle and advance before the opener replies, without reviving the settled cell', async () => {
+    const lab = freshLab('superworker-fast-settle-');
+    const { a, b } = await stageTwoNodeLine(lab);
+    const sim = new SimulatedExecutor();
+    const receiver = open(lab.root, { executor: sim });
+    const target = { cycle: 'c1', node: a };
+    const sender = open(lab.root, {
+      executor: {
+        async dispatch() {
+          expect(existsSync(dispatchingOf(lab.root, 'c1', a))).toBe(true);
+          expect((await receiver.conductor.dispatch(target)).action).toBe('already_open');
+          await receiver.conductor.handoff({ ...target, status: 'completed', summary: 'done' });
+          await receiver.conductor.settle(target);
+          await receiver.conductor.advance({ cycle: 'c1' });
+          await recordRelayFault(lab.root, { ...target, code: 'later', source: 'relay' });
+          return { sessionId: 'first' };
+        },
+      },
+    });
+
+    expect(await sender.conductor.dispatch(target)).toMatchObject({ action: 'opened', session: { sessionId: 'first' } });
+    expect(existsSync(dispatchingOf(lab.root, 'c1', a))).toBe(false);
+    expect(existsSync(markerOf(lab.root, 'c1', a))).toBe(false);
+    expect((await readRelayFaults(lab.root))[a]?.code).toBe('later');
+    expect(await sender.conductor.startedHolding({ cycle: 'c1' })).toEqual([b]);
+    // A concurrent advance may still be walking an older plan with A on its dispatch list.
+    expect((await receiver.conductor.dispatchPreview(target)).ready).toBe(false);
+    expect((await receiver.conductor.dispatch(target)).action).toBe('already_open');
+    expect(sim.dispatched.map((request) => request.node)).toEqual([b]);
+  });
+
+  it('an advance skips siblings already settled by the receiving host before the first reply', async () => {
+    const lab = freshLab('superworker-fast-wave-');
+    const { conductor, ledger } = lab.superworker;
+    const a = (await ledger.dag.add({ title: 'first' })).id;
+    const b = (await ledger.dag.add({ title: 'second' })).id;
+    await ledger.cycles.start({ id: 'c1', nodes: [a, b], parallel: 2 });
+    const calls: string[] = [];
+    const sender = open(lab.root, {
+      executor: {
+        async dispatch({ node }) {
+          calls.push(node!);
+          await conductor.handoff({ cycle: 'c1', node, status: 'completed', summary: 'done' });
+          await conductor.settle({ cycle: 'c1', node });
+          await sender.conductor.advance({ cycle: 'c1' });
+          return { sessionId: node };
+        },
+      },
+    });
+    const receipt = await sender.conductor.advance({ cycle: 'c1' });
+    expect(receipt.failures).toBeUndefined();
+    expect(calls.sort()).toEqual([a, b].sort());
+    expect((await ledger.cycles.show('c1')).holding).toEqual([]);
+    expect(await readRelayFaults(lab.root)).toEqual({});
+  });
+
+  it('a reopened hold on the same node cannot inherit the previous dispatch receipt', async () => {
+    const lab = freshLab('superworker-fast-retry-');
+    const a = await stageOneNodeLine(lab);
+    const target = { cycle: 'c1', node: a };
+    const { conductor, ledger } = lab.superworker;
+    const sender = open(lab.root, {
+      executor: {
+        async dispatch() {
+          await conductor.handoff({ ...target, status: 'failed', summary: 'retry' });
+          await conductor.settle(target);
+          await ledger.cycles.retry('c1', a, { drop: true });
+          await ledger.cycles.hold('c1', a);
+          return { sessionId: 'old' };
+        },
+      },
+    });
+    expect((await sender.conductor.dispatch(target)).action).toBe('opened');
+    expect(await conductor.startedHolding({ cycle: 'c1' })).toEqual([]);
+    const retry = open(lab.root, { executor: new SimulatedExecutor() });
+    expect((await retry.conductor.dispatch(target)).action).toBe('opened');
+  });
+
+  it('a sibling settling leaves this opening valid and the pending send clears on success', async () => {
+    const lab = freshLab('superworker-parallel-settle-');
+    const a = await stageOneNodeLine(lab);
+    const { conductor, ledger } = lab.superworker;
+    const b = (await ledger.dag.add({ title: 'parallel sibling' })).id;
+    await ledger.cycles.hold('c1', b);
+    const target = { cycle: 'c1', node: a };
+    const sender = open(lab.root, {
+      executor: {
+        async dispatch() {
+          await conductor.handoff({ cycle: 'c1', node: b, status: 'completed', summary: 'done' });
+          await conductor.settle({ cycle: 'c1', node: b });
+          await recordRelayFault(lab.root, { ...target, code: 'codex-sending', source: 'advance', host: 'codex' });
+          return { sessionId: 'first' };
+        },
+      },
+    });
+    expect((await sender.conductor.dispatch(target)).action).toBe('opened');
+    expect(await conductor.startedHolding({ cycle: 'c1' })).toEqual([a]);
+    expect(await readRelayFaults(lab.root)).toEqual({});
+  });
+
+  it('a vanished placeholder on a live hold reports the already opened session', async () => {
+    const lab = freshLab('superworker-lost-claim-');
+    const a = await stageOneNodeLine(lab);
+    const executor = new SimulatedExecutor(() => {
+      unlinkSync(dispatchingOf(lab.root, 'c1', a));
+      return 'open';
+    });
+    await expect(open(lab.root, { executor }).conductor.dispatch({ cycle: 'c1' })).rejects.toThrow('sess-1');
+  });
+
+  it.each(['opened', 'failed'])('a late %s dispatch leaves a replacement placeholder intact', async (outcome) => {
+    const lab = freshLab('superworker-replaced-claim-');
+    const a = await stageOneNodeLine(lab);
+    const placeholder = dispatchingOf(lab.root, 'c1', a);
+    const replacement = `${process.pid} dispatching replacement\n`;
+    const sender = open(lab.root, {
+      executor: {
+        async dispatch() {
+          writeFileSync(placeholder, replacement);
+          await recordRelayFault(lab.root, { cycle: 'c1', node: a, code: 'replacement', source: 'relay' });
+          if (outcome === 'failed') throw new Error('open failed');
+          return { sessionId: 'old' };
+        },
+      },
+    });
+    const receipt = sender.conductor.dispatch({ cycle: 'c1' });
+    if (outcome === 'failed') await expect(receipt).rejects.toThrow('open failed');
+    else expect((await receipt).action).toBe('opened');
+    expect(readFileSync(placeholder, 'utf8')).toBe(replacement);
+    expect(existsSync(markerOf(lab.root, 'c1', a))).toBe(false);
+    expect((await readRelayFaults(lab.root))[a]?.code).toBe('replacement');
   });
 
   it('a never-settling executor cannot block already_open: the second call returns without waiting', async () => {

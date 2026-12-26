@@ -1,32 +1,52 @@
-/** The shared desktop creates one chat. Its first turn waits for a person to confirm visibility. */
-import { open, recordRelayFault, type HostPreflightCheck, type HostPreflightInput, type ProbedHost } from 'superworker-core'
+/** Hand one claimed node to the shared Codex desktop door. */
+import type { HostPreflightCheck, HostPreflightInput, ProbedHost } from 'superworker-core'
 import { dispatchFrontMatterOf, DRILL_OPEN, type HarnessAdapter } from './harness-adapter.ts'
 import { CODEX_AUTH_FAILURE, codexDoor, fetchHostModels } from './hosts-probe.ts'
 import { loopbackRequest, type LoopbackResponse } from './loopback.ts'
+import { noteOpenedSession } from './session-note.ts'
 import { tryParseObject } from './try-parse.ts'
 
-type Selection = { readonly model?: string; readonly effort?: string }
+type Selection = { readonly model?: string | undefined; readonly effort?: string | undefined }
 
-const VISIBLE = 'Wait for the user to confirm the new chat is visible in Codex Desktop before sending its first turn.'
-const SELECTION_REQUIRED = 'codex-selection-required: choose both a Codex model and its reasoning effort'
+function isReceiptId(value: unknown, token: string): value is string {
+  return typeof value === 'string' && value.length >= 1 && value.length <= 256 &&
+    !/[^!-~]/.test(value) && !value.includes(token)
+}
 
-/** Both the read-only check and the actual handoff validate the bound pair on the same live door. */
-async function readyDoor(selections: readonly Selection[]): Promise<ProbedHost> {
+function nonEmpty(value: string | undefined): string | undefined {
+  const trimmed = value?.trim()
+  return trimmed && trimmed.length > 0 ? trimmed : undefined
+}
+
+async function readyDoor(selections: readonly Selection[], existingDoor?: ProbedHost): Promise<ProbedHost> {
   for (const { model, effort } of selections) {
-    if (!model?.trim() || !effort?.trim()) {
-      throw new Error(SELECTION_REQUIRED)
+    if (nonEmpty(effort) !== undefined && nonEmpty(model) === undefined) {
+      throw new Error('codex-selection-invalid: an effort requires an explicit model')
     }
   }
-  const door = await codexDoor()
-  const catalog = await fetchHostModels(door)
-  if (catalog.detail === CODEX_AUTH_FAILURE) throw new Error(CODEX_AUTH_FAILURE)
-  if (!catalog.supported || !catalog.complete || catalog.models.length === 0) {
-    throw new Error('codex-catalog-unavailable: Codex did not supply a complete model catalog')
+  const door = existingDoor ?? await codexDoor()
+  const needsModel = door.capability.requireExplicitModel === true
+  const named = selections
+    .map((s) => ({ model: nonEmpty(s.model), effort: nonEmpty(s.effort) }))
+    .filter((s): s is { model: string; effort: string | undefined } => s.model !== undefined)
+
+  if (needsModel && selections.some((s) => nonEmpty(s.model) === undefined)) {
+    throw new Error('model-required: this Codex door requires an explicit model')
   }
-  for (const { model, effort } of selections) {
-    const matches = catalog.models.filter((entry) => entry.id === model)
-    if (matches.length !== 1 || effort === undefined || !matches[0]!.efforts?.includes(effort)) {
-      throw new Error('codex-selection-unavailable: choose a model and effort from the live Codex catalog')
+
+  if (named.length > 0) {
+    const catalog = await fetchHostModels(door)
+    if (catalog.detail === CODEX_AUTH_FAILURE) throw new Error(CODEX_AUTH_FAILURE)
+    if (catalog.supported && catalog.complete) {
+      for (const { model, effort } of named) {
+        const matches = catalog.models.filter((entry) => entry.id === model)
+        if (matches.length !== 1) {
+          throw new Error('codex-selection-unavailable: choose a model from the live Codex catalog')
+        }
+        if (effort !== undefined && Array.isArray(matches[0]!.efforts) && !matches[0]!.efforts.includes(effort)) {
+          throw new Error('codex-selection-unavailable: choose a supported effort from the live Codex catalog')
+        }
+      }
     }
   }
   return door
@@ -34,88 +54,76 @@ async function readyDoor(selections: readonly Selection[]): Promise<ProbedHost> 
 
 export async function codexPreflight(input: HostPreflightInput): Promise<HostPreflightCheck[]> {
   try {
-    // Plugin offline checks have no nodes or effort binding yet. Only test availability for them.
+    const door = await codexDoor()
     const selections = input.selections ?? []
-    if (input.nodeIds.length > 0) {
+    if (input.nodeIds.length > 0 && door.capability.requireExplicitModel === true) {
       const missing = input.unselected?.length ? input.unselected : selections.length === 0 ? input.nodeIds : []
-      if (missing.length) return missing.map(node => ({
-        check: 'codex-selection-required', severity: 'block', summary: `${SELECTION_REQUIRED} for node "${node}"`,
-      }))
+      if (missing.length > 0) {
+        return missing.map((node) => ({
+          check: 'model-unselected',
+          severity: 'block',
+          summary:
+            `host "codex" requires an explicit model, and node "${node}" resolves none: ` +
+            'no layer of the settings chain states a model for this host',
+          remediation:
+            `Set one for this node or its line (config set model <route> --host codex --node ${node}), ` +
+            'or name the model in the dispatch call itself.',
+        }))
+      }
     }
-    await readyDoor(selections)
-    return [{ check: 'codex-pending-visible', severity: 'warn', summary: VISIBLE }]
+    await readyDoor(selections, door)
+    return [{ check: 'codex-ready', severity: 'ok', summary: 'Codex can start a turn with the configured selection.' }]
   } catch (error) {
     const summary = error instanceof Error ? error.message : 'host-offline: Codex probe failed'
     return [{ check: summary.split(':')[0]!, severity: 'block', summary }]
   }
 }
 
-export function codexAdapterOf(workspaceRoot: string, direct: boolean, logWarn: (line: string) => void): HarnessAdapter {
-  /** A lost receipt must stop automatic advance before Core releases the in-flight claim. */
-  async function uncertain(cycle: string, node: string): Promise<never> {
-    let detail = 'codex-outcome-unknown: inspect the Codex delivery and desktop before retrying.'
-    try {
-      await open(workspaceRoot).ledger.cycles.pause(cycle)
-      detail += ' Cycle paused.'
-    } catch {
-      detail += ' Could not pause the cycle. Stop it manually.'
-    }
-    // Advance already records each failure. A direct dispatch has no such observer.
-    if (direct) {
-      try {
-        await recordRelayFault(workspaceRoot, {
-          cycle, node, code: 'codex-outcome-unknown', detail, source: 'dispatch', host: 'codex',
-        })
-      } catch {
-        detail += ' Could not record the fault.'
-      }
-    }
-    throw new Error(detail)
-  }
-
+export function codexAdapterOf(workspaceRoot: string): HarnessAdapter {
   return {
     async open(request) {
       const front = dispatchFrontMatterOf(request)
       if (front.drill) return DRILL_OPEN
       const { cycle, node } = front
-      const { prompt, model, effort } = request
-      if (prompt.replace(/\n$/, '') !== `/sw-conduct ${node} [pipeline]`) {
-        throw new Error('codex-prompt-refused: expected the pipeline instruction for this node')
-      }
-      const door = await readyDoor([request])
+      if (request.prompt.trim().length === 0) throw new Error(`prompt-missing: ${cycle}/${node}`)
+      const model = nonEmpty(request.model)
+      const effort = nonEmpty(request.effort)
+      const door = await readyDoor([{ model, effort }])
       let answer: LoopbackResponse
       try {
         answer = await loopbackRequest(`http://127.0.0.1:${door.capability.port}/open`, {
           method: 'POST',
           token: door.token,
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ cwd: workspaceRoot, cycle, node, prompt, model, effort }),
+          body: JSON.stringify({
+            cwd: workspaceRoot,
+            cycle,
+            node,
+            prompt: request.prompt,
+            ...(model === undefined ? {} : { model }),
+            ...(effort === undefined ? {} : { effort }),
+            startTurn: true,
+          }),
           timeoutMs: 60_000,
         })
       } catch {
-        return uncertain(cycle, node)
+        throw new Error(`open-failed: Codex /open could not complete for ${cycle}/${node}`)
       }
       // Never forward the remote detail, which may contain credentials or another chat's contents.
       const body = tryParseObject(answer.text)
-      if (body?.['protocolVersion'] === '1' && (body['host'] === undefined || body['host'] === 'codex') &&
-        body['ok'] === false && typeof body['code'] === 'string' && body['code'].trim()) {
-        if (body['code'] === 'outcome_unknown' || typeof body['detail'] !== 'string') return uncertain(cycle, node)
-        if (answer.status === 401 || answer.status === 403 || body['code'] === 'unauthorized') {
-          throw new Error(CODEX_AUTH_FAILURE)
-        }
-        if (body['code'] === 'selection_mismatch') {
-          throw new Error('codex-selection-mismatch: save the Codex host, model and effort on the pipeline or node before dispatch')
-        }
-        throw new Error('codex-open-refused: check the workspace, node and existing Codex delivery')
+      if (answer.status === 401 || answer.status === 403 || body?.['code'] === 'unauthorized') {
+        throw new Error(CODEX_AUTH_FAILURE)
+      }
+      if (body?.['ok'] === false && typeof body['code'] === 'string' && body['code'].trim()) {
+        throw new Error(`codex-open-refused: ${body['code']}`)
       }
       const sessionId = body?.['sessionId']
       if (answer.status !== 200 || body?.['protocolVersion'] !== '1' || body['host'] !== 'codex' ||
-        body['ok'] !== true || body['pendingVisible'] !== true || body['broadcastObserved'] !== true || typeof sessionId !== 'string' ||
-        !sessionId.trim() || /\s/.test(sessionId) || sessionId.includes(door.token)) {
-        return uncertain(cycle, node)
+        body['ok'] !== true || !isReceiptId(sessionId, door.token)) {
+        throw new Error(`open-failed: Codex /open returned an invalid receipt for ${cycle}/${node}`)
       }
-      logWarn(`Codex ${cycle}/${node} pending visibility. ${VISIBLE} Then use Codex MCP dispatch ${cycle} --visible with authorize ${JSON.stringify({ node })}.`)
-      return { host: 'codex', sessionId, pendingVisible: true }
+      await noteOpenedSession(workspaceRoot, node, sessionId, 'codex').catch(() => undefined)
+      return { host: 'codex', sessionId }
     },
   }
 }

@@ -8,7 +8,7 @@ import type { NextPlan } from '../plan-types.ts';
 import { planNext, promptTextOf, short } from '../planner.ts';
 import { dispatchReadinessOf, prepareDispatch } from '../prepare.ts';
 import { collectGates } from '../plugins/host.ts';
-import { readRelayFaults, washRelayFault } from '../relay-faults.ts';
+import { readRelayFaults } from '../relay-faults.ts';
 import type { ConductorNamespace, DispatchReceipt } from '../conductor.ts';
 import { cycleHoldingIds } from '../cycles.ts';
 import type { ConductorContext } from './context.ts';
@@ -135,19 +135,16 @@ export function conductorDispatchVerbs(ctx: ConductorContext): DispatchVerbs {
       // (or two processes) that raced on one unstarted cell cannot both come out of here with a
       // session: the loser answers `already_open` instead. A drill opens no session, so it claims
       // nothing: the cell stays dispatchable and a rehearsal never has to be unwound.
-      let claimed = false;
-      if (!dryRun) {
-        claimed = await ctx.claimDispatch(cycleId, nodeId);
-        if (!claimed) {
-          return {
-            action: 'already_open',
-            cycle: cycleId,
-            node_id: nodeId,
-            node_title: nodeTitle,
-            prompt: launchPromptPath(paths, cycleId, nodeId),
-            prompt_text: promptTextOf(nodeId),
-          };
-        }
+      const claim = dryRun ? undefined : await ctx.claimDispatch(cycle, nodeId);
+      if (!dryRun && !claim) {
+        return {
+          action: 'already_open',
+          cycle: cycleId,
+          node_id: nodeId,
+          node_title: nodeTitle,
+          prompt: launchPromptPath(paths, cycleId, nodeId),
+          prompt_text: promptTextOf(nodeId),
+        };
       }
       let session: OpenedSession;
       try {
@@ -155,28 +152,17 @@ export function conductorDispatchVerbs(ctx: ConductorContext): DispatchVerbs {
       } catch (error) {
         // The session did not open: the placeholder goes back so the cell reads dispatchable
         // again (the same disk this call found), and the executor's own error is handed out.
-        if (claimed) await ctx.withdrawDispatchClaim(cycleId, nodeId);
+        if (claim) await ctx.finishDispatch(claim, null).catch(() => undefined);
         throw error;
       }
-      // The claim lands only after the session is out: success is never handed back without it — a missing
-      // claim would let the next dispatch open a second session (a claim that cannot be written throws with
-      // the session id, instead of folding into a warning). On that failure the placeholder goes back too:
-      // the disk reads exactly as it did before this call, the situation the thrown error describes.
-      if (!dryRun) {
+      // A receiver can settle before its opener replies. Only the same live hold still needs a
+      // started marker. A write failure on that hold must name the session that is already out.
+      if (claim) {
         try {
-          await ctx.writeStartedMarker(cycleId, nodeId);
+          await ctx.finishDispatch(claim, { warnings });
         } catch (error) {
-          await ctx.withdrawDispatchClaim(cycleId, nodeId);
           throw ctx.claimMissingError(nodeId, session, error);
         }
-        // The claim is on disk and speaks for the cell: the placeholder's watch is over.
-        await ctx.withdrawDispatchClaim(cycleId, nodeId);
-        // The wash rides a dispatch that has succeeded by now: a slot the disk briefly refuses to
-        // clear folds into one WARNING line on the receipt instead of turning the claimed success
-        // into a failure — the next clean trigger of the same node washes it, and `next` reads the
-        // leftover as the stale fault it is. The wash and its WARNING line are the relay-faults
-        // module's one construction (`washRelayFault`), shared with the settle's wash.
-        await washRelayFault(root, nodeId, warnings);
       }
       const receipt: DispatchReceipt = {
         action: 'opened',
@@ -219,6 +205,8 @@ export function conductorDispatchVerbs(ctx: ConductorContext): DispatchVerbs {
           `${short(nodeId)} already has its session out (the started claim is on disk): ` +
             'the real dispatch answers already_open and opens nothing',
         );
+      } else if (cell.prompt_on_disk && !cycleHoldingIds(cycle).includes(nodeId)) {
+        blocked.push(`cycle "${cycleId}" is no longer holding ${nodeId}; the prompt cannot be dispatched again`);
       } else if (!cell.prompt_on_disk) {
         // The eligibility read the real dispatch runs through its preparation when the material
         // still has to land — the very same read, asked here and reported in `blocked` instead of

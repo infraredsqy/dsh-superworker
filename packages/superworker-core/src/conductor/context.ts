@@ -1,3 +1,4 @@
+import { lstatSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { nowSeconds } from '../clock.ts';
 import { envModel } from '../env.ts';
@@ -39,6 +40,7 @@ import type {
   PluginFolder,
 } from '../plugins/types.ts';
 import { readHandoffTicket } from '../signals.ts';
+import { washRelayFault } from '../relay-faults.ts';
 import type { CycleRecord, NodeRecord } from '../types.ts';
 import { CORE_COMMAND_WORDS } from '../words/core-words.ts';
 import {
@@ -100,6 +102,26 @@ async function placeholderHolderGone(file: string): Promise<boolean> {
   return !holderAlive(pid);
 }
 
+interface DispatchClaim {
+  readonly cycleId: string;
+  readonly nodeId: string;
+  readonly owner: string;
+  readonly settled: number;
+}
+
+// A pid can open the same cell twice in one second, so the text alone cannot distinguish owners.
+function placeholderOwner(path: string): string | undefined {
+  const file = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+  return file?.isFile() ? `${file.dev}:${file.ino}:${file.ctimeNs}:${file.size}` : undefined;
+}
+
+// A node can be closed and held again within one clock tick. Only its own settlements
+// distinguish those holds: a sibling finishing in parallel leaves this dispatch valid.
+function holdOrdinal(cycle: CycleRecord, nodeId: string): number | undefined {
+  if (!cycleHoldingIds(cycle).includes(nodeId)) return undefined;
+  return (cycle.path ?? []).filter((step) => step?.node === nodeId).length;
+}
+
 /**
  * The scene one plugin context is built on: the line and the node it stands on (both absent for a
  * plugin command run from outside the pipeline, which stands on neither), the ticket already read,
@@ -138,20 +160,16 @@ export interface ConductorContext {
   heldNodeId(cycle: CycleRecord, targetNode: string | undefined): Promise<string>;
   /** The refusal of a close with nothing to settle: no verdict on disk (absent ticket, or the `pending` mark a re-run leaves) — the criterion and sentence come from `settleGate`. */
   nothingToSettle(cycleId: string, nodeId: string, reason: string): RecordError;
-  /** The claim of a dispatch that opened a session: this cell's `started` marker, so the plan no longer counts it as dispatchable. */
-  writeStartedMarker(cycleId: string, nodeId: string): Promise<void>;
   claimMissingError(nodeId: string, session: OpenedSession, error: unknown): Error;
   /**
    * The dispatch's mutual exclusion, judged under the record tree's lock: the claim and the
    * in-flight placeholder are re-read on the disk as it stands now — the same re-read a settle
    * judges its gates by — and the caller that finds neither takes the placeholder by exclusive
-   * creation. `true` lets the caller ask the executor for a session; `false` says the cell is
-   * spoken for (a session already out, or another dispatch opening it right now), and the caller
-   * answers `already_open` without consulting the executor.
+   * creation. A caller that lost the race answers `already_open` without consulting the executor.
    */
-  claimDispatch(cycleId: string, nodeId: string): Promise<boolean>;
-  /** The caller takes its in-flight placeholder back, best effort: after the claim landed, or when the session did not open. */
-  withdrawDispatchClaim(cycleId: string, nodeId: string): Promise<void>;
+  claimDispatch(cycle: CycleRecord, nodeId: string): Promise<DispatchClaim | undefined>;
+  /** Release this attempt's placeholder, stamping only a successful opening of the same hold. */
+  finishDispatch(claim: DispatchClaim, opened: { warnings: string[] } | null): Promise<void>;
   /**
    * The opening of one dispatch-shaped call, shared by the dispatch, its rehearsal and the settle scene:
    * the line, the node, the node's graph record, and the cell's disk facts (`node … not found` is the one
@@ -432,7 +450,10 @@ export function createConductorContext(
     );
   }
 
-  async function claimDispatch(cycleId: string, nodeId: string): Promise<boolean> {
+  async function claimDispatch(cycle: CycleRecord, nodeId: string): Promise<DispatchClaim | undefined> {
+    const cycleId = cycle.id;
+    const settled = holdOrdinal(cycle, nodeId);
+    if (settled === undefined) return;
     const marker = startedMarkerPath(paths, cycleId, nodeId);
     const placeholder = dispatchingMarkerPath(paths, cycleId, nodeId);
     return withLedgerLock(paths, async () => {
@@ -441,7 +462,10 @@ export function createConductorContext(
       // read outside the lock said. Nothing else writes these two names, so inside the lock the
       // exclusive creation below cannot lose a race; the EEXIST reading stays for the disk's own
       // verdict all the same.
-      if (isFileThere(marker)) return false;
+      if (isFileThere(marker)) return;
+      // A prompt survives settlement. A late dispatch walking an earlier plan must not
+      // launch that prompt again after the first opener has released its placeholder.
+      if (holdOrdinal(await resolveCycle(cycleId), nodeId) !== settled) return;
       if (isFileThere(placeholder)) {
         // A placeholder whose holder died before its claim landed is not an occupied cell: the
         // file names the pid that wrote it, and a pid this machine no longer finds is a dead
@@ -449,24 +473,46 @@ export function createConductorContext(
         // without a hand-deleted file. A holder that answers is a dispatch opening right now:
         // `already_open`, as ever. (The ledger lock itself has no such liveness read; this
         // liveness check is the placeholder's own.)
-        if (!(await placeholderHolderGone(placeholder))) return false;
+        if (!(await placeholderHolderGone(placeholder))) return;
         await unlinkWithRetry(placeholder);
       }
       try {
         await exclusiveCreateBytes(placeholder, textBytes(`${process.pid} dispatching ${nowSeconds()}\n`));
       } catch (error) {
-        if (isExistingPath(error)) return false;
+        if (isExistingPath(error)) return;
         throw error;
       }
-      return true;
+      try {
+        const owner = placeholderOwner(placeholder);
+        if (owner === undefined) throw new Error(`dispatching placeholder missing for ${nodeId}`);
+        return { cycleId, nodeId, owner, settled };
+      } catch (error) {
+        await tryUnlinkWithRetry(placeholder);
+        throw error;
+      }
     });
   }
 
-  async function withdrawDispatchClaim(cycleId: string, nodeId: string): Promise<void> {
-    // Never-throwing (`tryUnlinkWithRetry`): a placeholder that will not clear is left in place —
-    // the cell then keeps answering `already_open`, a decidable state a person can clear by deleting
-    // that one file, and never a second error covering the one being handed out.
-    await tryUnlinkWithRetry(dispatchingMarkerPath(paths, cycleId, nodeId));
+  async function finishDispatch(claim: DispatchClaim, opened: { warnings: string[] } | null): Promise<void> {
+    const { cycleId, nodeId, owner, settled } = claim;
+    const placeholder = dispatchingMarkerPath(paths, cycleId, nodeId);
+    await withLedgerLock(paths, async () => {
+      // No lock spans the executor. A replacement opener owns its own marker and fault.
+      const current = placeholderOwner(placeholder);
+      if (current !== undefined && current !== owner) return;
+      try {
+        if (opened === null) return;
+        if (holdOrdinal(await resolveCycle(cycleId), nodeId) !== settled) return;
+        if (current === undefined) {
+          if (isFileThere(startedMarkerPath(paths, cycleId, nodeId))) return;
+          throw new Error(`dispatching placeholder missing for ${nodeId}`);
+        }
+        await writeStartedMarker(cycleId, nodeId);
+        await washRelayFault(root, nodeId, opened.warnings);
+      } finally {
+        if (current === owner) await tryUnlinkWithRetry(placeholder);
+      }
+    });
   }
 
   async function dispatchScene(input: ConductorTarget | undefined): Promise<{
@@ -716,6 +762,9 @@ export function createConductorContext(
       // in `failures` instead of aborting the siblings that follow it.
       for (const cell of plan.nodes) {
         try {
+          // An earlier opener may have already driven the rest of this wave to completion.
+          // A stale sibling on the old list is no dispatch failure, even on a now archived line.
+          if (plan.nodes.length > 1 && !cycleHoldingIds(await resolveCycle(cycleId)).includes(cell.node_id)) continue;
           dispatches.push({ node_id: cell.node_id, receipt: await steps.dispatch(cell.node_id) });
         } catch (error) {
           const message = messageOf(error);
@@ -745,10 +794,9 @@ export function createConductorContext(
     resolveCycle,
     heldNodeId,
     nothingToSettle,
-    writeStartedMarker,
     claimMissingError,
     claimDispatch,
-    withdrawDispatchClaim,
+    finishDispatch,
     dispatchScene,
     refuseBlockedSchedule,
     settleScene,

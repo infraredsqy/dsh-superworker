@@ -232,7 +232,7 @@ export async function preflightCycle(
       } catch {
         catalog = null;
       }
-      if (catalog !== null && catalog.requireExplicitModel === true) {
+      if (catalog !== null && catalog.requireExplicitModel === true && host !== options.drivingHost) {
         for (const nodeId of group.unselected) {
           checks.push({
             check: 'model-unselected',

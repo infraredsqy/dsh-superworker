@@ -8,12 +8,6 @@
  */
 import type { DispatchRequest, OpenedSession } from 'superworker-core'
 
-/** Host-side context for notices that the engine's session-id-only words cannot carry. */
-export interface DispatchFeedback {
-  readonly word: string
-  readonly warn?: (line: string) => void
-}
-
 export interface HarnessAdapter {
   /** Open the session that works one node — the engine's dispatch, seen from the harness side. A refusal throws with the reason as `code: detail`. */
   open(request: DispatchRequest): Promise<OpenedSession>

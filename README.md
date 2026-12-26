@@ -60,9 +60,9 @@ dsh plugin --profile <name> remove dsh-superworker   # uninstall
 
 ### Handing a step to Codex
 
-Start one Codex Desktop instance through its shared server entry with a compatible Superworker plugin. Use the same workspace in both hosts. Choose `codex` for the pipeline or step and explicitly select a Codex model and reasoning effort. Preflight checks the live catalog without creating a chat.
+Start one Codex Desktop instance through its shared server entry with a Superworker plugin that advertises automatic turn start. Use the same workspace in both hosts. Select `codex` for the pipeline or step; inbound Codex doors default `requireExplicitModel` to `true` (configurable), matching DSH and Antigravity. Preflight checks the door and live catalog without creating a chat.
 
-After dispatch, confirm the new chat is visible in Codex and ask Codex to send that step's first turn with `--visible`. The step stays in progress until its worker files a result. Each host can advance the shared pipeline. If the handoff loses its receipt, DSH pauses the pipeline. Check the existing chat and delivery record before resuming.
+Codex starts each assigned step automatically using its existing permissions and records the session note on the shared ledger. Each host handles its own completion, settlement, and advance. On a failed or lost `/open` receipt, DSH throws cleanly and records a normal relay fault without pausing the cycle.
 
 ## Development
 

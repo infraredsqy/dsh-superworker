@@ -152,8 +152,7 @@ export const UPDATE_CHANNELS = ['follow', 'stable', 'rc', 'alpha'] as const
 export type UpdateChannel = (typeof UPDATE_CHANNELS)[number]
 
 /**
- * Legacy defaults for a cell with no explicit host. Codex requires its own Core route so that
- * the engine binds its model and effort before handing the request to the relay.
+ * Legacy defaults for a cell with no explicit host. Named routes travel verbatim to the relay.
  */
 export const DISPATCH_HOSTS = ['dsh', 'antigravity'] as const
 
