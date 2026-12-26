@@ -780,6 +780,10 @@
 }
 .superworker-page .superworker-odecision .superworker-orow {
   flex: 1 1 auto;
+  /* A row is a flex item here, and its automatic minimum is the whole unwrapped line: without this
+   * the row grows past the band and the open pane lets the newest line spill out instead of
+   * reaching the ellipsis the row's own text carries. Letting it shrink keeps the clip in the band. */
+  min-width: 0;
   height: 100%;
 }
 
