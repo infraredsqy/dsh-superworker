@@ -255,6 +255,7 @@ async function hostOfflineOf(
       workspaceRoot: root,
       ...(model === undefined ? { models: [] as readonly string[] } : { models: [model] }),
       nodeIds: [],
+      unselected: [],
     });
     return { offline: checks.some((check) => check.severity === 'block') };
   } catch (error) {

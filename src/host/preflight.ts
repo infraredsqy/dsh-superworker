@@ -13,6 +13,7 @@ import {
 } from './antigravity-adapter/preflight.ts'
 import { projectIdForRoot, type ProjectMapping } from './antigravity-adapter/project.ts'
 import { discoverSidecar, type SidecarDiscovery } from './antigravity-adapter/sidecar.ts'
+import { codexPreflight } from './codex-adapter.ts'
 import { sessionSideOf } from './dsh-adapter.ts'
 import { HOST_APPROVAL_REQUIRED, HOST_AUTH_FAILED, HOST_OFFLINE, HOST_WORKSPACE_UNREGISTERED } from './failure.ts'
 import { messageOf } from './seams.ts'
@@ -42,7 +43,9 @@ export function hostPreflightProbeOf(
   const lookupProject = overrides.projectIdForRoot ?? projectIdForRoot
   const readPolicy = overrides.conversationCommandPolicy ?? conversationCommandPolicy
 
-  return async ({ host, workspaceRoot, nodeIds }) => {
+  return async (input) => {
+    const { host, workspaceRoot, nodeIds } = input
+    if (host === 'codex') return codexPreflight(input)
     if (host === 'dsh' || host === 'default') {
       const side = checkSessionSide(ctx)
       if ('code' in side) {
@@ -149,7 +152,7 @@ export function hostPreflightProbeOf(
         check: 'unknown-host',
         severity: 'block',
         summary: `DSH host has no adapter for "${host}"`,
-        remediation: `Change the host knob to "dsh" or "antigravity" for affected node(s).`,
+        remediation: 'Choose "dsh", "antigravity" or "codex" for affected node(s).',
       },
     ]
   }

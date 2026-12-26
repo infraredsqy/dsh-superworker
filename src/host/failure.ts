@@ -59,7 +59,7 @@ export const HOST_APPROVAL_REQUIRED = 'host-approval-required'
 export const HOST_REFUSAL_PREFIXES = {
   [HOST_WORKSPACE_UNREGISTERED]: /^project-not-mapped\b/i,
   [HOST_OFFLINE]: /^(?:no-hub|sidecar-unreachable|host-offline)\b/i,
-  [HOST_AUTH_FAILED]: /^(?:sidecar-auth|sidecar-unauthorized)\b/i,
+  [HOST_AUTH_FAILED]: /^(?:sidecar-auth|sidecar-unauthorized|host-auth-failed)\b/i,
   [HOST_APPROVAL_REQUIRED]: /^approval-required\b/i,
 } as const
 

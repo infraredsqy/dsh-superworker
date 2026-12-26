@@ -122,8 +122,13 @@ export interface DispatchReceipt {
 /**
  * What one dispatch's rehearsal answers (`dispatchPreview`): the cell as the executor would receive it, with
  * nothing written and nothing opened. `material` says whether the prompt is already on disk or the real dispatch
- * would land it; `blocked` carries the lines a dispatch-time plugin gate would refuse with, in the same shape the
- * real refusal prints (a rehearsal answers them instead of throwing, since refusing is the thing being rehearsed).
+ * would land it, and `ready` says whether the real dispatch would run this cell at all — the two are
+ * different facts, and a rehearsal that reads `material` alone reads a refusal as a start: a cell whose
+ * material can be prepared (`to_land`) is still one the plan may refuse to run, and the pair spells that.
+ * `blocked` carries every reason the real call would not open a session — a dispatch-time plugin gate's
+ * refusal, the plan's own refusal (a ticket already in, a cell not on the dispatch list), or the started
+ * claim of an earlier dispatch (the real call answers `already_open`) — in the same shape the real refusal
+ * prints (a rehearsal answers them instead of throwing, since refusing is the thing being rehearsed).
  */
 export interface DispatchPreview {
   readonly action: 'dispatch';
@@ -136,6 +141,8 @@ export interface DispatchPreview {
   /** The one line that file holds (or would hold). */
   readonly prompt_text: string;
   readonly material: 'on_disk' | 'to_land';
+  /** Whether the real dispatch would open a session for this cell right now: false exactly when `blocked` names a reason. */
+  readonly ready: boolean;
   readonly model?: string;
   /** The thinking effort bound to the model in this cell, when the selection states one. */
   readonly effort?: string;

@@ -43,9 +43,11 @@ import { flattenRelayFaultDetail, open, recordRelayFault, type Executor } from '
 import type { AntigravityDeps } from './antigravity-adapter/machine.ts'
 import { antigravityAdapterOf } from './antigravity-adapter/adapter.ts'
 import { chainOf } from './chain.ts'
+import { codexAdapterOf } from './codex-adapter.ts'
 import { BoundedMap, PER_ROOT_STATE_CAP } from './bounded-map.ts'
 import { dshAdapterOf, type SessionOpenOutcome } from './dsh-adapter.ts'
 import { HOST_REFUSAL_PREFIXES, type HostRefusalCode, type RecordRefusalCode } from './failure.ts'
+import type { DispatchFeedback } from './harness-adapter.ts'
 import { listenerBook } from './listener.ts'
 import {
   busOf,
@@ -93,7 +95,7 @@ export function classifyDispatchFailure(detail: string): {
 }
 
 /** What one dispatch answers: the session it opened, or why it refused. */
-export type DispatchOutcome = SessionOpenOutcome
+export type DispatchOutcome = SessionOpenOutcome & { readonly pendingVisible?: true }
 
 /**
  * The sessions this host dispatched, by id, with the workspace root and cycle the
@@ -138,7 +140,7 @@ function remember(session: string | undefined, workspaceRoot: string, cycle: str
  * is exported: a cell opened from a tool call is as real to the plan — and to
  * the trigger — as one the panel's button opened.
  */
-export function trackedExecutorOf(ctx: Context, sessionId: SessionId, workspaceRoot: string): Executor {
+export function trackedExecutorOf(ctx: Context, sessionId: SessionId, workspaceRoot: string, feedback?: DispatchFeedback): Executor {
   const config = relayConfigs.get(ctx)
   const launchCommand = antigravityLaunchCommandOf(config)
   const approvalHandling = antigravityApprovalHandlingOf(config)
@@ -157,13 +159,19 @@ export function trackedExecutorOf(ctx: Context, sessionId: SessionId, workspaceR
   return {
     dispatch: async (request) => {
       const targetHost = dispatchTargetHostOf(request.host, config)
+      if (targetHost === 'codex') {
+        return codexAdapterOf(workspaceRoot, feedback?.word === 'dispatch', (line) => {
+          logLineOf(ctx, 'warn', line)
+          feedback?.warn?.(line)
+        }).open(request)
+      }
       if (targetHost === 'antigravity') {
         return agOf().open(request)
       }
       if (targetHost === 'dsh') {
         return dshOf().open(request)
       }
-      throw new Error(`unsupported dispatch host "${targetHost}" (this host supports "dsh" and "antigravity")`)
+      throw new Error(`unsupported dispatch host "${targetHost}" (choose "dsh", "antigravity" or "codex")`)
     },
   }
 }
@@ -180,10 +188,10 @@ export function trackedExecutorOf(ctx: Context, sessionId: SessionId, workspaceR
 const relayConfigs = new WeakMap<Context, unknown>()
 const relayAgDeps = new WeakMap<Context, AntigravityDeps>()
 
-function dispatchHandleOf(ctx: Context, sessionId: SessionId, workspaceRoot: string, executor?: Executor): EngineHandle {
+function dispatchHandleOf(ctx: Context, sessionId: SessionId, workspaceRoot: string, feedback?: DispatchFeedback): EngineHandle {
   const disabledPlugins = disabledPluginsOf(relayConfigs.get(ctx))
   return open(workspaceRoot, {
-    executor: executor ?? trackedExecutorOf(ctx, sessionId, workspaceRoot),
+    executor: trackedExecutorOf(ctx, sessionId, workspaceRoot, feedback),
     pluginsDir: shippedPluginsDir(),
     /* The harness this process is: the engine reads a cell's route for the host that will open it, so
      * the driving host is what a cell that names none falls through to. */
@@ -195,7 +203,15 @@ function dispatchHandleOf(ctx: Context, sessionId: SessionId, workspaceRoot: str
 /** What a dispatch receipt carries once a session is really out. */
 interface OpenedReceipt {
   readonly action?: string
-  readonly session?: { readonly sessionId?: string; readonly host?: string }
+  readonly session?: { readonly sessionId?: string; readonly host?: string; readonly pendingVisible?: boolean }
+}
+
+function dispatchOutcomeOf(receipt?: OpenedReceipt): DispatchOutcome {
+  return {
+    ok: true,
+    session: receipt?.session?.sessionId ?? '',
+    ...(receipt?.session?.pendingVisible === true ? { pendingVisible: true } : {}),
+  }
 }
 
 /** Remember whatever a receipt says was opened, the same way the opener's own callback does. */
@@ -217,9 +233,9 @@ async function runDispatch(
   node: string,
 ): Promise<DispatchOutcome> {
   try {
-    const receipt = await dispatchHandleOf(ctx, sessionId, root).conductor.dispatch({ cycle, node })
+    const receipt = await dispatchHandleOf(ctx, sessionId, root, { word: 'dispatch' }).conductor.dispatch({ cycle, node })
     rememberReceipt(receipt, root, cycle)
-    return { ok: true, session: receipt.session?.sessionId ?? '' }
+    return dispatchOutcomeOf(receipt)
   } catch (error) {
     return classifyDispatchFailure(messageOf(error))
   }
@@ -368,7 +384,7 @@ async function carryLine(
       }
     }
     const first = receipt.dispatches[0]?.receipt
-    return { ok: true, session: first?.session?.sessionId ?? '' }
+    return dispatchOutcomeOf(first)
   } catch (error) {
     const detail = messageOf(error)
     if (persistFault && targetNode !== undefined) {

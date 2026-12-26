@@ -23,6 +23,8 @@ import {
 
 const PROBE_TIMEOUT_MS = 2000
 
+export const CODEX_AUTH_FAILURE = 'host-auth-failed: Codex rejected the door token'
+
 /** A `/models` query may wait for the host's own bounded listing (6 s) plus its own transport; 8 s tops it. */
 const MODELS_TIMEOUT_MS = 8000
 
@@ -160,7 +162,7 @@ function defaultEffortOf(value: unknown): { readonly defaultEffort?: string } {
  */
 type LabeledProbedHost = ProbedHost & { readonly defaultModelLabel?: string; readonly defaultModelEffort?: string }
 
-async function probeCandidate(candidate: DoorCandidate): Promise<LabeledProbedHost | null> {
+async function probeCandidate(candidate: DoorCandidate, codexDispatch = false): Promise<LabeledProbedHost | null> {
   if (!pidIsAlive(candidate.pid)) return null
   let health: { status: number; text: string }
   try {
@@ -171,10 +173,17 @@ async function probeCandidate(candidate: DoorCandidate): Promise<LabeledProbedHo
   } catch {
     return null
   }
+  if (codexDispatch && (health.status === 401 || health.status === 403)) {
+    throw new Error(CODEX_AUTH_FAILURE)
+  }
   if (health.status !== 200) return null
   const body = tryParseObject(health.text)
   if (body === null) return null
   if (body['ok'] !== true || body['pid'] !== candidate.pid) return null
+  if (codexDispatch && (
+    body['protocolVersion'] !== '1' || body['host'] !== 'codex' || body['requireExplicitModel'] !== true ||
+    !Array.isArray(body['capabilities']) || !body['capabilities'].includes('models')
+  )) return null
   const host = nonEmptyString(body['host']) ?? candidate.namedHost
   if (host === null) return null
   // The one default-model reader (`defaultModelOf`): the id is what the capability carries, and
@@ -218,6 +227,22 @@ async function jsonFilesIn(dir: string): Promise<string[]> {
   } catch {
     return []
   }
+}
+
+/** An open must identify exactly one live Codex door. Never probe other hosts or choose by recency. */
+export async function codexDoor(): Promise<ProbedHost> {
+  const paths = await jsonFilesIn(globalDoorsDir())
+  const probes = await Promise.all(paths.map(async (path) => {
+    const record = await readJsonSafe(path)
+    if (record?.['host'] !== 'codex' || record['protocolVersion'] !== '1' || record['address'] !== '127.0.0.1') return null
+    const candidate = candidateOf(record, 'superworker-door', null)
+    if (candidate === null || candidate.token.trim() === '' || !Number.isFinite(Date.parse(candidate.startedAt))) return null
+    return probeCandidate(candidate, true)
+  }))
+  const doors = probes.filter((host): host is LabeledProbedHost => host !== null)
+  if (doors.length === 0) throw new Error('host-offline: no verified Codex door. Start the shared Codex desktop entry.')
+  if (doors.length > 1) throw new Error('codex-ambiguous: multiple Codex doors are live. Keep one shared desktop entry open.')
+  return doors[0]!
 }
 
 /**
@@ -354,6 +379,9 @@ export async function fetchHostModels(host: ProbedHost, timeoutMs: number = MODE
     return degraded(`GET /models did not answer: ${error instanceof Error ? error.message : String(error)}`)
   }
   if (answer.status === 404) return degraded('the host does not implement GET /models')
+  if (capability.host === 'codex' && (answer.status === 401 || answer.status === 403)) {
+    return degraded(CODEX_AUTH_FAILURE)
+  }
   if (answer.status !== 200) return degraded(`GET /models answered HTTP ${answer.status}`)
   /* This parse keeps its own try: invalid JSON and a non-object body are two different degraded
    * reasons on this wire, not one "nothing usable here". */
@@ -366,6 +394,9 @@ export async function fetchHostModels(host: ProbedHost, timeoutMs: number = MODE
   if (!isJsonObject(parsed)) return degraded('GET /models returned a non-object body')
   const body = parsed
   if (body['ok'] !== true) return degraded('GET /models refused the query')
+  if (capability.host === 'codex' && (body['host'] !== 'codex' || body['protocolVersion'] !== '1')) {
+    return degraded('GET /models returned an incompatible Codex catalog')
+  }
   return {
     host: nonEmptyString(body['host']) ?? capability.host,
     supported: true,

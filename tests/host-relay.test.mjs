@@ -530,7 +530,7 @@ test('A carried leg whose dispatch fails: the engine\'s fault lands once, source
     /* The doomed cell routes to a host no adapter serves: the engine's wave catches the failed
      * open, lists it in the receipt's failures, and writes the node's fault slot itself. */
     const engine = open(rig.root, { pluginsDir: shippedPluginsDir() })
-    await engine.config.set('host', 'codex', { node: 'n-bad' })
+    await engine.config.set('host', 'unavailable', { node: 'n-bad' })
 
     const first = await dispatchCell(rig.ctx, 'caller', rig.root, 'c-1', 'n-1')
     assert.equal(first.ok, true, JSON.stringify(first))
@@ -794,7 +794,7 @@ test('Per-node and per-cycle host routing: node > cycle > project > driving host
     // the project travels into machines that may not run that harness. Line and node are where it lives.
     await engine.config.set('host', 'antigravity', { cycle: 'c-1' })
     await engine.config.set('host', 'dsh', { node: 'n-dsh' })
-    await engine.config.set('host', 'codex', { node: 'n-bad' })
+    await engine.config.set('host', 'unavailable', { node: 'n-bad' })
 
     // n-ag inherits the cycle host 'antigravity', which is above the driving host 'dsh'.
     const agRes = await dispatchCell(host.ctx, 'caller', root, 'c-1', 'n-ag')
@@ -812,7 +812,7 @@ test('Per-node and per-cycle host routing: node > cycle > project > driving host
     const badRes = await dispatchCell(host.ctx, 'caller', root, 'c-1', 'n-bad')
     assert.equal(badRes.ok, false)
     assert.equal(badRes.code, 'dispatch-refused')
-    assert.match(badRes.detail ?? '', /unsupported dispatch host "codex"/)
+    assert.match(badRes.detail ?? '', /unsupported dispatch host "unavailable"/)
     assert.equal(agents.created.length, 1, 'no DSH fallback for unsupported host')
     assert.equal(machine.createdCount(), 1, 'no AG fallback for unsupported host')
   })

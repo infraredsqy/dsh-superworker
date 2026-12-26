@@ -5,8 +5,8 @@ import { isFileThere } from '../fs-helpers.ts';
 import { assertLedgerInitialized } from '../initledger.ts';
 import { launchPromptPath, startedMarkerPath } from '../paths.ts';
 import type { NextPlan } from '../plan-types.ts';
-import { planNext, promptTextOf } from '../planner.ts';
-import { prepareDispatch } from '../prepare.ts';
+import { planNext, promptTextOf, short } from '../planner.ts';
+import { dispatchReadinessOf, prepareDispatch } from '../prepare.ts';
 import { collectGates } from '../plugins/host.ts';
 import { readRelayFaults, washRelayFault } from '../relay-faults.ts';
 import type { ConductorNamespace, DispatchReceipt } from '../conductor.ts';
@@ -107,6 +107,11 @@ export function conductorDispatchVerbs(ctx: ConductorContext): DispatchVerbs {
       }
       const host = await ctx.hostOf(cycle, nodeId, input?.host);
       const selection = await ctx.selectionOf(cycle, nodeId, input?.model, input?.effort, host);
+      // The final route (a call-time override folded in already) is judged where a catalog is
+      // wired: an unlisted route or a contradicted effort rides the receipt as a WARNING line, so
+      // the person paying for the session reads the fact before the session runs — never as a
+      // refusal invented on this side.
+      warnings.push(...(await ctx.selectionWarnings(host, selection)));
       const dryRun = envSpawnDryRun();
       const request: DispatchRequest = {
         cycle: cycleId,
@@ -188,8 +193,11 @@ export function conductorDispatchVerbs(ctx: ConductorContext): DispatchVerbs {
 
     /**
      * The rehearsal of one dispatch: the same gates (a dispatch-time block is reported, not thrown) and the same
-     * resolution chains, with the material only *named*. Nothing is claimed, nothing is landed, and the executor is
-     * not asked for a session — a rehearsal is a reading of what the real call would hand over.
+     * eligibility reads (a dispatch-time block and the plan's own refusal are reported in `blocked`,
+     * not thrown; a cell whose session is already out reads like the `already_open` the real call
+     * answers) and the same resolution chains, with the material only *named*. Nothing is claimed,
+     * nothing is landed, and the executor is not asked for a session — a rehearsal is a reading of
+     * what the real call would hand over, and `ready` says whether it would hand anything at all.
      */
     dispatchPreview: async (input) => {
       const { cycle, cycleId, nodeId, known, material: cell } = await ctx.dispatchScene(input);
@@ -202,6 +210,26 @@ export function conductorDispatchVerbs(ctx: ConductorContext): DispatchVerbs {
       const prompt = launchPromptPath(paths, cycleId, nodeId);
       const host = await ctx.hostOf(cycle, nodeId, input?.host);
       const selection = await ctx.selectionOf(cycle, nodeId, input?.model, input?.effort, host);
+      // The claim of an earlier dispatch is the first gate of the real call (`already_open` — no
+      // gates, no preparation after it): the rehearsal names it in `blocked` instead of reading the
+      // cell as one a session could still open. The route display stays — it is what the cell
+      // carries — but `ready` says the dispatch would open nothing.
+      if (cell.started) {
+        blocked.push(
+          `${short(nodeId)} already has its session out (the started claim is on disk): ` +
+            'the real dispatch answers already_open and opens nothing',
+        );
+      } else if (!cell.prompt_on_disk) {
+        // The eligibility read the real dispatch runs through its preparation when the material
+        // still has to land — the very same read, asked here and reported in `blocked` instead of
+        // thrown: a cell whose ticket is already in (or that the plan refuses for any other reason)
+        // is never rehearsed as one about to start. A prompt already on disk is the material gate's
+        // own answer — that cell dispatches as it stands, and the rehearsal reads it the same way.
+        const readiness = await dispatchReadinessOf(root, { cycle: cycleId, node: nodeId }, ctx.prepareOptions(assembly));
+        if (!readiness.ready && readiness.reason !== undefined) blocked.push(readiness.reason);
+      }
+      // The route warnings, from the same judgement the real call rides on its receipt.
+      const routeWarnings = await ctx.selectionWarnings(host, selection);
       return {
         action: 'dispatch' as const,
         dry_run: true as const,
@@ -211,11 +239,12 @@ export function conductorDispatchVerbs(ctx: ConductorContext): DispatchVerbs {
         prompt,
         prompt_text: promptTextOf(nodeId),
         material: (cell.prompt_on_disk ? 'on_disk' : 'to_land') as 'on_disk' | 'to_land',
+        ready: blocked.length === 0,
         ...(selection.model === undefined ? {} : { model: selection.model }),
         ...(selection.effort === undefined ? {} : { effort: selection.effort }),
         ...(host === undefined ? {} : { host }),
         blocked,
-        warnings,
+        warnings: [...warnings, ...routeWarnings],
       };
     },
 

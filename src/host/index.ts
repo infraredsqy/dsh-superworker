@@ -100,7 +100,7 @@ export function apply(ctx: Context, config?: unknown): unknown {
    * trigger as one the panel's button opened. */
   const wakeOff = installToolWake({
     ctx,
-    executorOf: (sessionId, root) => trackedExecutorOf(ctx, sessionId, root),
+    executorOf: (sessionId, root, feedback) => trackedExecutorOf(ctx, sessionId, root, feedback),
     disabledPluginsOf: () => disabledPluginsOf(config),
     onConfigWrite: skills.afterConfigWrite,
     preflightHost: hostPreflightProbeOf(ctx, config),

@@ -18,6 +18,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { stat } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
 import { answer, describe, longResultPointerOf, type Executor, type HostPreflightProbe } from 'superworker-core'
+import type { DispatchFeedback } from './harness-adapter.ts'
 import { markSuperworkerVerbRun } from './instruction-context.ts'
 import { workspaceRootOf } from './seams.ts'
 import { answerHandleOf, configWriteTouchesCode } from './write.ts'
@@ -186,7 +187,7 @@ export interface SuperworkerToolValue {
  */
 export interface SuperworkerToolHost {
   readonly ctx: Context
-  executorOf(sessionId: SessionId, workspaceRoot: string): Executor
+  executorOf(sessionId: SessionId, workspaceRoot: string, feedback: DispatchFeedback): Executor
   readonly disabledPluginsOf?: () => readonly string[]
   /**
    * The skills provider's config-write entry (`apply` wires it): a landed word line goes through
@@ -253,8 +254,11 @@ export function defineSuperworkerTool(host: SuperworkerToolHost): SuperworkerToo
       // globals reach this session's context (see `instruction-context.ts`). The word may still
       // refuse the line — an attempt is arriving all the same.
       if (!isCrossWorkspace && runsAVerb(args, argv)) markSuperworkerVerbRun(sessionId)
+      // Keep machine-readable stdout intact when the target needs human confirmation.
+      const notices: string[] = []
+      const executor = host.executorOf(sessionId, root, { word: argv[0]!, warn: (line) => notices.push(line) })
       const outcome = await answer(argv, {
-        ...answerHandleOf(root, { executor: host.executorOf(sessionId, root) }, host.disabledPluginsOf?.(), host.preflightHost),
+        ...answerHandleOf(root, { executor }, host.disabledPluginsOf?.(), host.preflightHost),
         // The caller's session identity: the words that create or first bind a line note it as the
         // line's route-session anchor, which the acceptance-review rounds fork from. A CLI caller
         // hands none in and records nothing.
@@ -275,7 +279,8 @@ export function defineSuperworkerTool(host: SuperworkerToolHost): SuperworkerToo
       const word = argv.length >= 2 ? `${argv[0]} ${argv[1]}` : (argv[0] ?? '')
       const pointer = longResultPointerOf(outcome.stdout, word)
       const stdout = pointer === null ? outcome.stdout : `${outcome.stdout}\n(${pointer})\n`
-      return { code: outcome.code, stdout, stderr: outcome.stderr }
+      const stderr = notices.length === 0 ? outcome.stderr : `${outcome.stderr}\n${notices.join('\n')}\n`
+      return { code: outcome.code, stdout, stderr }
     },
   }
 }

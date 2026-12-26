@@ -1,4 +1,5 @@
 import { resolveConfig, selectionForHostOf } from '../config';
+import { effortsOf } from '../hosts/catalog';
 import type { DiscoveredHost, HostModel, HostModelsReading } from '../hosts/types';
 import { pyIndented, run } from './out';
 
@@ -13,16 +14,6 @@ function hostLines(host: DiscoveredHost, lines: string[], indent: string): void 
 
 function modelLabelOf(model: HostModel | { readonly id: string; readonly label: string }): string {
   return model.label === model.id ? model.id : `${model.label} (${model.id})`;
-}
-
-/** The efforts one model lists in a catalog reading, or `undefined` when the host names none for it. */
-function effortsOf(reading: HostModelsReading, modelId: string): readonly string[] | undefined {
-  const listed = reading.models.find((entry) => entry.id === modelId);
-  if (listed?.efforts !== undefined) return listed.efforts;
-  if (reading.defaultModel?.id === modelId && reading.defaultModel.efforts !== undefined) {
-    return reading.defaultModel.efforts;
-  }
-  return undefined;
 }
 
 /**

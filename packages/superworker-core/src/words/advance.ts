@@ -184,8 +184,11 @@ export const dispatchVerb = run('dispatch', async (call) => {
         cell.model === undefined ? '' : `(model ${cell.model})`,
         cell.effort === undefined ? '' : `(effort ${cell.effort})`,
       ].filter((part) => part !== '').join(' ');
+      // The readiness word is the route display's own boundary: the line names the route the cell
+      // would open with, and `ready` says whether it would open at all — a blocked cell prints as
+      // one that would not, so the reasons below read as a refusal, not as a start.
       lines.push(
-        `would open ${short(cell.node_id)}  ${JSON.stringify(cell.node_title)}` +
+        `${cell.ready ? 'would open' : 'would NOT open'} ${short(cell.node_id)}  ${JSON.stringify(cell.node_title)}` +
           `${route === '' ? '' : `  ${route}`}`,
       );
       lines.push(

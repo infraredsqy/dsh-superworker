@@ -1,4 +1,6 @@
 import { resolveConfig, selectionForHostOf, type KnobSpec } from './config';
+import { envModel } from './env';
+import { effortsOf } from './hosts/catalog';
 import type { HostModelsReading } from './hosts/types';
 import { cycleHost } from './cycles';
 import { isJsonObject, messageOf } from './fs-helpers';
@@ -29,6 +31,14 @@ export interface HostPreflightInput {
    */
   readonly selections?: readonly { readonly model: string; readonly effort?: string }[];
   readonly nodeIds: readonly string[];
+  /**
+   * The nodes of this group that resolve no bound selection for their own host — the names a host
+   * that requires an explicit model must refuse one by one. The list is kept per node on purpose:
+   * a count of nodes against a count of models cannot say *which* node is missing its route, and
+   * a group of two nodes with one model configured is one refusal (the unconfigured node, named),
+   * not a pass.
+   */
+  readonly unselected: readonly string[];
 }
 
 export type HostPreflightProbe = (input: HostPreflightInput) => Promise<readonly HostPreflightCheck[]>;
@@ -125,7 +135,12 @@ export async function preflightCycle(
 
   const groups = new Map<
     string,
-    { nodeIds: string[]; models: Set<string>; selections: Map<string, { model: string; effort?: string }> }
+    {
+      nodeIds: string[];
+      models: Set<string>;
+      selections: Map<string, { model: string; effort?: string }>;
+      unselected: string[];
+    }
   >();
   for (const nodeId of cycle.nodes ?? []) {
     const node = graph.nodes[nodeId];
@@ -134,19 +149,26 @@ export async function preflightCycle(
 
     const host = (await cycleHost(root, { ...chainOpts, node: nodeId })) ?? fallbackHost;
     // The bound selection the chain answers for this node's own host: the model with the effort
-    // bound to it, when one is — the same reading a dispatch resolves its request from.
-    const selection = selectionForHostOf(
+    // bound to it, when one is — the same reading a dispatch resolves its request from, the
+    // machine's own default included: it fills the driving host's key and no other, so a cell the
+    // real dispatch would open on that default is not read here as one that names no model.
+    let selection = selectionForHostOf(
       (await resolveConfig(root, { ...chainOpts, node: nodeId }))['model']?.value,
       host,
       options.drivingHost,
     );
+    if (selection === undefined && host === options.drivingHost) {
+      const fromEnv = envModel();
+      if (fromEnv !== undefined) selection = { model: fromEnv };
+    }
 
     let group = groups.get(host);
     if (group === undefined) {
-      group = { nodeIds: [], models: new Set<string>(), selections: new Map() };
+      group = { nodeIds: [], models: new Set<string>(), selections: new Map(), unselected: [] };
       groups.set(host, group);
     }
     group.nodeIds.push(nodeId);
+    if (selection === undefined) group.unselected.push(nodeId);
     if (selection !== undefined) {
       group.models.add(selection.model);
       const key = `${selection.model}\u0000${selection.effort ?? ''}`;
@@ -173,6 +195,7 @@ export async function preflightCycle(
           models,
           ...(selections.length === 0 ? {} : { selections }),
           nodeIds: group.nodeIds,
+          unselected: group.unselected,
         });
         checks.push(...probed);
       } catch (error) {
@@ -197,28 +220,36 @@ export async function preflightCycle(
       });
     }
 
-    // The catalog judgement, when the caller wired the seam: one fetch per host, and a configured
-    // effort is judged only where the catalog itself speaks (the model found, its `efforts` list
-    // stated). Every other shape — no seam, no catalog, no list, no effort configured — is silent.
-    if (options.modelsCatalog !== undefined && selections.length > 0) {
+    // The catalog judgement, when the caller wired the seam: one fetch per host, two readings off
+    // it. A host that requires an explicit model blocks every node of this group that resolves
+    // none — one check per node, each naming its node, never a count. A configured effort is
+    // judged only where the catalog itself speaks (the model found, its `efforts` list stated).
+    // Every other shape — no seam, no catalog, no list, no effort configured — is silent.
+    if (options.modelsCatalog !== undefined) {
       let catalog: HostModelsReading | null = null;
       try {
         catalog = await options.modelsCatalog(host);
       } catch {
         catalog = null;
       }
+      if (catalog !== null && catalog.requireExplicitModel === true) {
+        for (const nodeId of group.unselected) {
+          checks.push({
+            check: 'model-unselected',
+            severity: 'block',
+            summary:
+              `host "${host}" requires an explicit model, and node "${nodeId}" resolves none: ` +
+              'no layer of the settings chain states a model for this host',
+            remediation:
+              `Set one for this node or its line (config set model <route> --host ${host} --node ${nodeId}), ` +
+              'or name the model in the dispatch call itself.',
+          });
+        }
+      }
       if (catalog !== null) {
-        const effortsOf = (modelId: string): readonly string[] | undefined => {
-          const listed = catalog.models.find((entry) => entry.id === modelId);
-          if (listed?.efforts !== undefined) return listed.efforts;
-          if (catalog.defaultModel?.id === modelId && catalog.defaultModel.efforts !== undefined) {
-            return catalog.defaultModel.efforts;
-          }
-          return undefined;
-        };
         for (const selection of selections) {
           if (selection.effort === undefined) continue;
-          const efforts = effortsOf(selection.model);
+          const efforts = effortsOf(catalog, selection.model);
           if (efforts === undefined || efforts.includes(selection.effort)) continue;
           checks.push({
             check: 'model-effort-unknown',
@@ -234,11 +265,24 @@ export async function preflightCycle(
       }
     }
 
+    // One entry per distinct finding: a host plugin can wire both seams at once — its own probe
+    // and the catalog judgement — and when both state the identical check (the per-node model
+    // gate, the same words from each), the merged list keeps the first. Only entries identical in
+    // every field collapse; anything differing in check, severity, summary or remediation is a
+    // different statement and survives untouched.
+    const seenChecks = new Set<string>();
+    const mergedChecks = checks.filter((check) => {
+      const key = JSON.stringify([check.check, check.severity, check.summary, check.remediation ?? null]);
+      if (seenChecks.has(key)) return false;
+      seenChecks.add(key);
+      return true;
+    });
+
     hosts.push({
       host,
       nodes: group.nodeIds,
       models,
-      checks,
+      checks: mergedChecks,
     });
   }
 

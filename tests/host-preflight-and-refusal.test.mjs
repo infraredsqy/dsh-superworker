@@ -135,7 +135,7 @@ test('hostPreflightProbeOf checks dsh, antigravity offline/unregistered/approval
   assert.equal(sidecarChecks[0].severity, 'ok')
   assert.equal(sidecarChecks[0].check, 'antigravity-reachable')
 
-  const unknownChecks = await agSidecarOk({ host: 'codex', workspaceRoot: '/repo', models: [], nodeIds: ['n1'] })
+  const unknownChecks = await agSidecarOk({ host: 'unavailable', workspaceRoot: '/repo', models: [], nodeIds: ['n1'] })
   assert.equal(unknownChecks[0].severity, 'block')
   assert.equal(unknownChecks[0].check, 'unknown-host')
 })

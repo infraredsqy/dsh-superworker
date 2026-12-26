@@ -58,6 +58,12 @@ dsh plugin --profile <name> remove dsh-superworker   # uninstall
 2. Run `/sw-route <your goal>` — or click **Quick start with /sw-route** / the bottom-right `+` button — to initialize `.superworker/` and break your goal into planned steps.
 3. Run `/sw-conduct` (or launch it from the `+` menu) to drive steps forward and review results while tracking progress in the panel.
 
+### Handing a step to Codex
+
+Start one Codex Desktop instance through its shared server entry with a compatible Superworker plugin. Use the same workspace in both hosts. Choose `codex` for the pipeline or step and explicitly select a Codex model and reasoning effort. Preflight checks the live catalog without creating a chat.
+
+After dispatch, confirm the new chat is visible in Codex and ask Codex to send that step's first turn with `--visible`. The step stays in progress until its worker files a result. Each host can advance the shared pipeline. If the handoff loses its receipt, DSH pauses the pipeline. Check the existing chat and delivery record before resuming.
+
 ## Development
 
 ```sh

@@ -1,11 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import { knobInForce, resolveConfig, selectionForHostOf, withNodeLayer } from './config';
 import type { ConfigReading } from './config';
-import type { ConductorTarget } from './plan-types';
+import type { ConductorTarget, DispatchPlan, PlanNodeEntry } from './plan-types';
 import { cycleHoldingIds, cyclePolicy, cycleViewFromLedger, readStateLedger } from './cycles';
 import { nodeFromTable } from './dag';
 import { readNodeTable } from './graph';
-import { isExistingPath } from './fs-helpers';
+import { isExistingPath, messageOf } from './fs-helpers';
 import { assertLedgerInitialized } from './initledger';
 import { atomicWriteBytes, exclusiveCreateBytes, textBytes, utf8Text } from './jsonio';
 import { launchPromptPath, nodeRunDocPath, nodeSpecPath, recordPaths } from './paths';
@@ -315,32 +315,35 @@ function buildRunDoc(input: {
 }
 
 /**
- * Prepare the material of one dispatch. It reads a read-only plan first: only when the plan hands back a
- * dispatch does it land the prompt of every node in hand that has no session open yet at that prompt's
- * location (atomic write, the same bytes on a repeated preparation, no second copy), set up this round's run
- * doc in the node directory (the first preparation writes it, and once written it belongs to the session),
- * and hand the handoff template back with the material. When the plan hands back something other than a
- * dispatch it says so on the spot with nothing written — read `conductor.next`'s answer first.
+ * The read-only eligibility one dispatch is judged by before any material lands: the plan must hand
+ * back a dispatch, and the named node must be on its list. This is the exact block
+ * {@link prepareDispatch} refuses with — the read the real dispatch runs through its preparation —
+ * handed back as a reading instead of a throw, so a rehearsal (`dispatchPreview`) and a caller can
+ * ask "would this dispatch run right now" and name the refusal without writing a byte.
  */
-export async function prepareDispatch(
+export interface DispatchReadiness {
+  /** The plan hands this node back as a dispatch: material may be prepared and a session opened. */
+  readonly ready: boolean;
+  /** When not ready: the refusal sentence the real dispatch raises (the same words the preparation throws). */
+  readonly reason?: string;
+}
+
+/**
+ * The one plan read and slot pick a preparation runs, shared by the preparation itself and the
+ * readiness reading above: the dispatch plan, narrowed to the named node (the whole list when none
+ * is named). Its two refusals are the preparation's own sentences — a plan that is not a dispatch,
+ * and a node that is not on the one it names.
+ */
+async function dispatchPlanSlots(
   root: string,
-  target: ConductorTarget = {},
-  options: PrepareOptions = {},
-): Promise<PreparedDispatch> {
-  const paths: RecordPaths = recordPaths(root);
-  // The template's reading cells come from the plugin declarations (the `source: ticket` ones); with no
-  // plugins installed this cell never appears. The folder set is the one factory's (`pluginAssemblyOf`,
-  // the single scan-and-memo entry the other doors read through), so a caller that hands no assembly in
-  // still reads the folder the way every other caller does instead of loading it a second way.
+  target: ConductorTarget,
+  options: PrepareOptions,
+): Promise<{ plan: DispatchPlan; slots: readonly PlanNodeEntry[] }> {
   const folders = await (
     options.assembly ?? pluginAssemblyOf(root, options.pluginsDir, undefined, options.disabledPlugins)
   ).folders();
-  // One reading of the whole settings chain for the whole preparation: the plan's width, the run doc's
-  // three settings readings and the knobs the ticket readings gate on are the same chain, and the layers
-  // every slot shares (machine, project, this line's own) are read once here instead of once per slot — a
-  // preparation of many slots does not re-read the chain once per slot on top. The line named, the reading
-  // happens here and the plan takes its width from it; the line unnamed, the plan names it first and the
-  // reading happens after, with the line layer it named.
+  // One reading of the whole settings chain for the plan's width and stop policy, exactly the way
+  // the preparation reads it — the same chain the slots below are judged on.
   const declaredKnobs = declaredKnobSpecs(folders);
   const earlyChain =
     target.cycle === undefined || target.cycle === null
@@ -377,13 +380,57 @@ export async function prepareDispatch(
         'is already in).',
     );
   }
+  return { plan, slots };
+}
+
+/**
+ * The readiness reading of one dispatch: the eligibility block
+ * ({@link dispatchPlanSlots}) run as a question instead of a refusal. `ready: false` carries the
+ * real dispatch's own refusal sentence in `reason` — the same words the preparation throws — so a
+ * rehearsal can report the block and a caller can read it without catching anything.
+ */
+export async function dispatchReadinessOf(
+  root: string,
+  target: ConductorTarget = {},
+  options: PrepareOptions = {},
+): Promise<DispatchReadiness> {
+  try {
+    await dispatchPlanSlots(root, target, options);
+    return { ready: true };
+  } catch (error) {
+    return { ready: false, reason: messageOf(error) };
+  }
+}
+
+/**
+ * Prepare the material of one dispatch. It reads a read-only plan first: only when the plan hands back a
+ * dispatch does it land the prompt of every node in hand that has no session open yet at that prompt's
+ * location (atomic write, the same bytes on a repeated preparation, no second copy), set up this round's run
+ * doc in the node directory (the first preparation writes it, and once written it belongs to the session),
+ * and hand the handoff template back with the material. When the plan hands back something other than a
+ * dispatch it says so on the spot with nothing written — read `conductor.next`'s answer first.
+ */
+export async function prepareDispatch(
+  root: string,
+  target: ConductorTarget = {},
+  options: PrepareOptions = {},
+): Promise<PreparedDispatch> {
+  const paths: RecordPaths = recordPaths(root);
+  // The plan and its slots come off the one shared read (`dispatchPlanSlots`), so the eligibility
+  // the rehearsal asks is byte-for-byte the eligibility this preparation enforces; the template's
+  // reading cells and the knobs they gate on come from the same plugin folder set afterwards.
+  const { plan, slots } = await dispatchPlanSlots(root, target, options);
+  const folders = await (
+    options.assembly ?? pluginAssemblyOf(root, options.pluginsDir, undefined, options.disabledPlugins)
+  ).folders();
+  const declaredKnobs = declaredKnobSpecs(folders);
   assertLedgerInitialized(paths);
   // The records are read once for the whole preparation: the line comes off the account read here
   // (`cycleViewFromLedger`), and every slot's node record comes off one table (`nodeFromTable`) —
   // no re-reading of state.json per line or of ideas.json per slot on top of what the plan read.
   const { nodes } = await readNodeTable(paths);
   const cycle = cycleViewFromLedger(paths, await readStateLedger(paths), plan.cycle);
-  const chain = earlyChain ?? await resolveConfig(root, {
+  const chain = await resolveConfig(root, {
     homeDir: options.homeDir,
     declaredKnobs,
     cycle: plan.cycle,

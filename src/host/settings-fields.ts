@@ -152,8 +152,8 @@ export const UPDATE_CHANNELS = ['follow', 'stable', 'rc', 'alpha'] as const
 export type UpdateChannel = (typeof UPDATE_CHANNELS)[number]
 
 /**
- * The harnesses the dispatch relay can open a cell on: this host's own sessions, or the
- * Antigravity app the cross-harness route drives. The factory word is the first.
+ * Legacy defaults for a cell with no explicit host. Codex requires its own Core route so that
+ * the engine binds its model and effort before handing the request to the relay.
  */
 export const DISPATCH_HOSTS = ['dsh', 'antigravity'] as const
 

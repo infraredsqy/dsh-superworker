@@ -4,6 +4,8 @@ import { envModel } from '../env.ts';
 import { RecordError } from '../errors.ts';
 import { discardNodeArtifacts } from '../dag.ts';
 import type { Executor, OpenedSession } from '../executor.ts';
+import { effortsOf, modelListedIn } from '../hosts/catalog.ts';
+import type { HostModelsReading } from '../hosts/types.ts';
 import {
   errorCodeOf,
   isExistingPath,
@@ -283,6 +285,21 @@ export interface ConductorContext {
   ): Promise<{ readonly model?: string; readonly effort?: string }>;
   /** Which harness opens this cell: call override > node > cycle > project; absent leaves the driving host in charge. */
   hostOf(line: CycleRecord, nodeId: string, named: string | undefined): Promise<string | undefined>;
+  /**
+   * The catalog warnings the final selection of one dispatch (a call-time override included — the
+   * resolution has already folded it in) carries, when the caller wired the `modelsCatalog` seam:
+   * a route the served catalog does not list is named, and so is a bound effort the model's own
+   * list contradicts. Every answer is a warning line, never a block — the route is the serving
+   * host's own word, and an unconfirmed route is a fact to read before paying, not a refusal this
+   * layer may invent. No seam, no catalog, a degraded (`supported: false`) or truncated
+   * (`complete: false`) reading judging the model unknown: all silent. The route is matched whole,
+   * the way the host spells it, so two providers listing one bare model name never lend each
+   * other's entries.
+   */
+  selectionWarnings(
+    host: string | undefined,
+    selection: { readonly model?: string; readonly effort?: string },
+  ): Promise<readonly string[]>;
   /**
    * The mechanical steps behind a plan, in one place: claim the nodes the line has free slots for, hand the
    * cells in hand to the executor, and park a line that stopped with nothing left to run.
@@ -639,6 +656,45 @@ export function createConductorContext(
     return cycleHost(root, { homeDir: options.homeDir, cycle: String(line.id ?? ''), node: nodeId });
   }
 
+  async function selectionWarnings(
+    host: string | undefined,
+    selection: { readonly model?: string; readonly effort?: string },
+  ): Promise<readonly string[]> {
+    const model = selection.model;
+    // The subject host is the one the selection itself resolved by (`selectionOf`'s own reading):
+    // the cell's host, or the driving host when no layer names one.
+    const target = host ?? options.drivingHost;
+    if (model === undefined || target === undefined) return [];
+    const read = options.modelsCatalog;
+    if (read === undefined) return [];
+    let catalog: HostModelsReading | null;
+    try {
+      catalog = await read(target);
+    } catch {
+      return [];
+    }
+    if (catalog === null) return [];
+    const warnings: string[] = [];
+    // The model-unlisted judgement asks the reading's own reach first: a truncated or degraded
+    // reading names less than the host serves, and may not stand for "the host lacks it".
+    if (catalog.supported && catalog.complete && !modelListedIn(catalog, model)) {
+      warnings.push(
+        `host "${target}" does not list model ${JSON.stringify(model)} in the catalog it serves; ` +
+          'the route is unconfirmed here (a prefixed route must spell the model the way this host lists it)',
+      );
+    }
+    if (selection.effort !== undefined) {
+      const efforts = effortsOf(catalog, model);
+      if (efforts !== undefined && !efforts.includes(selection.effort)) {
+        warnings.push(
+          `host "${target}" serves ${JSON.stringify(model)} without the configured effort ` +
+            `${JSON.stringify(selection.effort)} (its catalog lists: ${efforts.join(', ')})`,
+        );
+      }
+    }
+    return warnings;
+  }
+
   async function applySteps(
     cycleId: string,
     steps: {
@@ -701,6 +757,7 @@ export function createConductorContext(
     landOffers,
     settleNode,
     selectionOf,
+    selectionWarnings,
     hostOf,
     applySteps,
   };
