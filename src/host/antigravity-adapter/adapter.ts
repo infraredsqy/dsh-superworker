@@ -4,6 +4,7 @@
  */
 import type { DispatchRequest, OpenedSession } from 'superworker-core'
 import { DRILL_OPEN, dispatchFrontMatterOf, type HarnessAdapter } from '../harness-adapter.ts'
+import { noteOpenedSession } from '../session-note.ts'
 import type { AntigravityApprovalHandling } from '../settings-fields.ts'
 import { conversationCall, conversationIdOf, ensureHub } from './hub.ts'
 import { defaultAntigravityDeps, type AntigravityDeps, type LoopbackResponse } from './machine.ts'
@@ -56,11 +57,18 @@ export function antigravityAdapterOf(options: AntigravityAdapterOptions): Harnes
       if (front.drill) return DRILL_OPEN
       const { cycle, node } = front
       if (request.prompt.trim().length === 0) throw new Error(`prompt-missing: ${cycle}/${node}`)
+      // The session already exists. A missing history entry must not turn its receipt into a failure.
+      const recordRun = async (receipt: OpenedSession) => {
+        if (receipt.sessionId) {
+          await noteOpenedSession(workspaceRoot, node, receipt.sessionId, 'antigravity').catch(() => undefined)
+        }
+        return receipt
+      }
       /* The sidecar road first: a control plane that survives the discovery chain takes the open.
        * An auth refusal is the dispatch's answer; every other skip falls through to the hub road. */
       const sidecar = await discoverSidecar(deps, sidecarDiscoveryFile)
       if (sidecar.ok) {
-        return openThroughSidecar(deps, sidecar.sidecar, workspaceRoot, request, `cell=${cycle}/${node}`, logWarn)
+        return recordRun(await openThroughSidecar(deps, sidecar.sidecar, workspaceRoot, request, `cell=${cycle}/${node}`, logWarn))
       }
       if (sidecar.code === 'sidecar-unauthorized') throw new Error(sidecar.detail)
       const hub = await ensureHub(deps, launchCommand)
@@ -99,7 +107,7 @@ export function antigravityAdapterOf(options: AntigravityAdapterOptions): Harnes
       if (conversationId === undefined) {
         throw new Error(`open-failed: CreateConversation named no conversation id: ${bound(answer.text)}`)
       }
-      return { sessionId: conversationId, host: 'antigravity' }
+      return recordRun({ sessionId: conversationId, host: 'antigravity' })
     },
   }
 }

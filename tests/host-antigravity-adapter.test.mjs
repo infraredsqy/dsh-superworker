@@ -21,6 +21,7 @@ import http from 'node:http'
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
+import { open } from 'superworker-core'
 import { antigravityAdapterOf } from '../src/host/antigravity-adapter/adapter.ts'
 import { conversationIdsOfList } from '../src/host/antigravity-adapter/hub.ts'
 import { batchTargetOfText, defaultAntigravityDeps, loopbackRequest } from '../src/host/antigravity-adapter/machine.ts'
@@ -191,6 +192,27 @@ function alivePlace() {
 
 const ALIVE_PORTS = new Map([[4, [4]]])
 const ALIVE_MAP = { '/healthz': ALIVE, ListConversations: LIST_OK, CreateConversation: CREATE_OK }
+
+for (const [channel, session] of [['sidecar', 'sc-1'], ['hub', 'conv-9']]) {
+  test(`DSH records the Antigravity run on the node after a successful ${channel} open`, async (t) => {
+    const place = alivePlace()
+    t.after(place.restore)
+    const { repo } = worktreeOf(place.home)
+    mkdirSync(repo)
+    const engine = open(repo)
+    await engine.ledger.init({ ownRepo: false })
+    const { id: node } = await engine.ledger.dag.add({ title: 'AG run' })
+    if (channel === 'sidecar') writeSidecar(place.home, 5)
+    const { deps } = rig({ home: place.home, ports: ALIVE_PORTS, map: { ...ALIVE_MAP, ...sidecarMap(5) } })
+    const adapter = antigravityAdapterOf({ workspaceRoot: repo, deps })
+    const request = { cycle: 'c1', node, prompt: 'go' }
+    await adapter.open({ ...request, dryRun: true })
+    assert.deepEqual((await engine.sessions.show(node)).run, [])
+    assert.deepEqual(await adapter.open(request), { sessionId: session, host: 'antigravity' })
+    const note = await engine.sessions.show(node)
+    assert.deepEqual(note.run.map(({ host, session }) => [host, session]), [['antigravity', session]])
+  })
+}
 
 test('Stale and mislisted hub files are skipped newest-to-oldest for the one alive hub', async () => {
   const place = alivePlace()
