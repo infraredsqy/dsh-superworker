@@ -131,4 +131,70 @@ describe('relay-faults', () => {
     await sw2.conductor.dispatch({ cycle: 'c1', node: added.id });
     expect(await readRelayFaults(root)).toEqual({});
   });
+
+  it('standalone dispatch writes a dispatch fault on executor failure, skips pre-claim errors, and washes on success', async () => {
+    const root = makeWorkspace();
+    const home = makeWorkspace();
+    const failing = {
+      dispatch: async () => {
+        throw new Error('door unreachable\n  retry later');
+      },
+    };
+    const sw = open(root, { homeDir: home, drivingHost: 'codex', executor: failing });
+    await sw.ledger.init();
+    const added = await sw.ledger.dag.add({ title: 'Test node', description: 'Check standalone dispatch fault write' });
+    await sw.ledger.cycles.start({ id: 'c1', title: 'Cycle 1', nodes: [added.id] });
+
+    // Pre-claim errors do not stamp a fault on the node.
+    await expect(sw.conductor.dispatch({ cycle: 'c1', node: 'no-such-node' })).rejects.toThrow();
+    expect(await readRelayFaults(root)).toEqual({});
+
+    await expect(sw.conductor.dispatch({ cycle: 'c1', node: added.id })).rejects.toThrow('door unreachable');
+    const fault = (await readRelayFaults(root))[added.id]!;
+    expect(fault.source).toBe('dispatch');
+    expect(fault.code).toBe('dispatch-failed');
+    expect(fault.host).toBe('codex');
+    expect(fault.cycle).toBe('c1');
+    expect(fault.count).toBe(1);
+    expect(fault.detail).toBe('door unreachable retry later');
+
+    const sw2 = open(root, { homeDir: home, executor: new SimulatedExecutor() });
+    await sw2.conductor.dispatch({ cycle: 'c1', node: added.id });
+    expect(await readRelayFaults(root)).toEqual({});
+  });
+
+  it('advance does not overwrite a replacement fault when a late executor failure lost its claim', async () => {
+    const root = makeWorkspace();
+    const home = makeWorkspace();
+    const sw = open(root, {
+      homeDir: home,
+      drivingHost: 'dsh',
+      executor: {
+        async dispatch() {
+          throw new Error('should not run yet');
+        },
+      },
+    });
+    await sw.ledger.init();
+    const added = await sw.ledger.dag.add({ title: 'Test node', description: 'Check late advance failure' });
+    await sw.ledger.cycles.start({ id: 'c1', title: 'Cycle 1', nodes: [added.id] });
+
+    const { writeFileSync } = await import('node:fs');
+    const placeholder = join(root, '.superworker', 'meta', 'launch', 'c1', added.id, 'dispatching');
+    const lateAdvance = open(root, {
+      homeDir: home,
+      drivingHost: 'dsh',
+      executor: {
+        async dispatch() {
+          writeFileSync(placeholder, `${process.pid} dispatching replacement\n`);
+          await recordRelayFault(root, { cycle: 'c1', node: added.id, code: 'replacement', source: 'dispatch' });
+          throw new Error('late failure');
+        },
+      },
+    });
+
+    const receipt = (await lateAdvance.conductor.advance({ cycle: 'c1' })) as { failures?: Array<{ node_id: string }> };
+    expect(receipt.failures).toHaveLength(1);
+    expect((await readRelayFaults(root))[added.id]?.code).toBe('replacement');
+  });
 });

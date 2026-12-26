@@ -9,49 +9,32 @@ import { planNext, promptTextOf, short } from '../planner.ts';
 import { dispatchReadinessOf, prepareDispatch } from '../prepare.ts';
 import { collectGates } from '../plugins/host.ts';
 import { readRelayFaults } from '../relay-faults.ts';
-import type { ConductorNamespace, DispatchReceipt } from '../conductor.ts';
+import type { ConductorDispatchInput, ConductorNamespace, DispatchReceipt } from '../conductor.ts';
 import { cycleHoldingIds } from '../cycles.ts';
 import type { ConductorContext } from './context.ts';
 import { setWarnings } from './warnings.ts';
 
+export interface DispatchFaultHook {
+  readonly source: string;
+  readonly handled: () => void;
+}
+
 type DispatchVerbs = Pick<
   ConductorNamespace,
   'next' | 'prepare' | 'dispatch' | 'dispatchPreview' | 'startedHolding'
->;
+> & {
+  /** Internal dispatch entry allowing `advance` to keep its `source` word without double-recording. */
+  dispatchWithFault(input?: ConductorDispatchInput, fault?: DispatchFaultHook): Promise<DispatchReceipt>;
+};
 
 /** The planning and dispatch-side verbs: the next plan, material preparation, dispatch and its rehearsal, and started-claim reads. */
 export function conductorDispatchVerbs(ctx: ConductorContext): DispatchVerbs {
   const { root, paths, options, executor } = ctx;
 
-  return {
-    next: async (input) => {
-      const query = input ?? {};
-      const plan = await planNext(root, query, { homeDir: options.homeDir });
-      const faults = await readRelayFaults(root);
-      const directId = 'node_id' in plan && typeof plan.node_id === 'string' ? plan.node_id : undefined;
-      const listIds = 'nodes' in plan && Array.isArray(plan.nodes)
-        ? plan.nodes
-            .map((item) => (typeof item === 'object' && item !== null && 'node_id' in item && typeof item.node_id === 'string' ? item.node_id : undefined))
-            .filter((id): id is string => id !== undefined)
-        : [];
-      const faultNodeId = [directId, ...listIds].find((id) => id !== undefined && faults[id] !== undefined);
-      if (faultNodeId !== undefined) {
-        return { ...plan, last_relay_fault: faults[faultNodeId] } as NextPlan;
-      }
-      return plan;
-    },
-
-    prepare: async (input) => {
-      const cycle = await ctx.resolveCycle(input?.cycle);
-      const cycleId = String(cycle.id ?? '');
-      return prepareDispatch(
-        root,
-        { cycle: cycleId, ...(input?.node === undefined || input.node === '' ? {} : { node: input.node }) },
-        ctx.prepareOptions(),
-      );
-    },
-
-    dispatch: async (input) => {
+  async function dispatchWithFault(
+    input?: ConductorDispatchInput,
+    fault?: DispatchFaultHook,
+  ): Promise<DispatchReceipt> {
       // The cell's disk facts come off the one scene reading; the prompt material this call hands over stays `material`.
       const { cycle, cycleId, nodeId, known, material: cell } = await ctx.dispatchScene(input);
       const nodeTitle = String(known.title ?? '');
@@ -152,7 +135,15 @@ export function conductorDispatchVerbs(ctx: ConductorContext): DispatchVerbs {
       } catch (error) {
         // The session did not open: the placeholder goes back so the cell reads dispatchable
         // again (the same disk this call found), and the executor's own error is handed out.
-        if (claim) await ctx.finishDispatch(claim, null).catch(() => undefined);
+        if (claim) {
+          const owned = await ctx.finishDispatch(claim, null).catch(() => false);
+          if (owned) {
+            await ctx.noteDispatchFault(cycleId, nodeId, error, fault?.source ?? 'dispatch');
+          }
+          fault?.handled();
+        } else if (dryRun) {
+          fault?.handled();
+        }
         throw error;
       }
       // A receiver can settle before its opener replies. Only the same live hold still needs a
@@ -175,7 +166,38 @@ export function conductorDispatchVerbs(ctx: ConductorContext): DispatchVerbs {
       };
       setWarnings(receipt, warnings);
       return receipt;
+  }
+
+  return {
+    next: async (input) => {
+      const query = input ?? {};
+      const plan = await planNext(root, query, { homeDir: options.homeDir });
+      const faults = await readRelayFaults(root);
+      const directId = 'node_id' in plan && typeof plan.node_id === 'string' ? plan.node_id : undefined;
+      const listIds = 'nodes' in plan && Array.isArray(plan.nodes)
+        ? plan.nodes
+            .map((item) => (typeof item === 'object' && item !== null && 'node_id' in item && typeof item.node_id === 'string' ? item.node_id : undefined))
+            .filter((id): id is string => id !== undefined)
+        : [];
+      const faultNodeId = [directId, ...listIds].find((id) => id !== undefined && faults[id] !== undefined);
+      if (faultNodeId !== undefined) {
+        return { ...plan, last_relay_fault: faults[faultNodeId] } as NextPlan;
+      }
+      return plan;
     },
+
+    prepare: async (input) => {
+      const cycle = await ctx.resolveCycle(input?.cycle);
+      const cycleId = String(cycle.id ?? '');
+      return prepareDispatch(
+        root,
+        { cycle: cycleId, ...(input?.node === undefined || input.node === '' ? {} : { node: input.node }) },
+        ctx.prepareOptions(),
+      );
+    },
+
+    dispatch: (input) => dispatchWithFault(input),
+    dispatchWithFault,
 
     /**
      * The rehearsal of one dispatch: the same gates (a dispatch-time block is reported, not thrown) and the same

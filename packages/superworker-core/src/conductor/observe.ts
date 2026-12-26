@@ -10,23 +10,29 @@ import { recordRelayFault } from '../relay-faults.ts';
 
 export interface FaultObserver {
   /**
-   * The core's own relay-fault write on an advance dispatch failure: whichever host drives this
-   * process, the failure of one cell's opening lands in that node's slot with the core's one
-   * source word, and the writer flattens and truncates the detail before it lands.
+   * The core's own relay-fault write on a dispatch failure: whichever host drives this process,
+   * the failure of one cell's opening lands in that node's slot with the caller's source word
+   * (`advance` by default, or `dispatch` on a direct call), and the writer flattens and truncates
+   * the detail before it lands.
    */
-  noteDispatchFault(cycleId: string, nodeId: string, error: unknown): Promise<void>;
+  noteDispatchFault(cycleId: string, nodeId: string, error: unknown, source?: string): Promise<void>;
 }
 
-/** Build the observer one conductor context records its advance failures through. */
+/** Build the observer one conductor context records its dispatch failures through. */
 export function createFaultObserver(root: string, drivingHost: string | undefined): FaultObserver {
-  async function noteDispatchFault(cycleId: string, nodeId: string, error: unknown): Promise<void> {
+  async function noteDispatchFault(
+    cycleId: string,
+    nodeId: string,
+    error: unknown,
+    source = 'advance',
+  ): Promise<void> {
     try {
       await recordRelayFault(root, {
         node: nodeId,
         cycle: cycleId,
         code: isRecordError(error) ? error.code : 'dispatch-failed',
         detail: messageOf(error),
-        source: 'advance',
+        source,
         ...(drivingHost === undefined ? {} : { host: drivingHost }),
       });
     } catch {

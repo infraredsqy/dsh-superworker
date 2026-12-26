@@ -413,5 +413,5 @@ export function createConductorNamespace(
     doctor: doctor.doctor,
     preflight: doctor.preflight,
   };
-  return { ...base, advance: createAdvanceVerb(context, base) };
+  return { ...base, advance: createAdvanceVerb(context, dispatch.dispatchWithFault) };
 }

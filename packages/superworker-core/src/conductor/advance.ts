@@ -1,5 +1,11 @@
-import type { AdvanceReceipt, ConductorAdvanceInput, ConductorNamespace } from '../conductor.ts';
+import type {
+  AdvanceReceipt,
+  ConductorAdvanceInput,
+  ConductorDispatchInput,
+  DispatchReceipt,
+} from '../conductor.ts';
 import { normalizeNamedSelection, type ConductorContext } from './context.ts';
+import type { DispatchFaultHook } from './dispatch.ts';
 
 /**
  * The whole step: fill the line's free slots, hand the cells in hand to the executor, and park a line that
@@ -11,7 +17,7 @@ import { normalizeNamedSelection, type ConductorContext } from './context.ts';
  */
 export function createAdvanceVerb(
   ctx: ConductorContext,
-  base: Omit<ConductorNamespace, 'advance'>,
+  dispatchWithFault: (input?: ConductorDispatchInput, fault?: DispatchFaultHook) => Promise<DispatchReceipt>,
 ): (input?: ConductorAdvanceInput) => Promise<AdvanceReceipt> {
   return async (input) => {
     const explicit = normalizeNamedSelection(ctx.paths.stateJson, input?.model, input?.effort);
@@ -24,7 +30,8 @@ export function createAdvanceVerb(
     };
     return ctx.applySteps(cycleId, {
       openSessions: input?.openSessions !== false,
-      dispatch: (nodeId) => base.dispatch({ cycle: cycleId, node: nodeId, ...shared }),
+      dispatch: (nodeId, skipFault) =>
+        dispatchWithFault({ cycle: cycleId, node: nodeId, ...shared }, { source: 'advance', handled: skipFault }),
     });
   };
 }

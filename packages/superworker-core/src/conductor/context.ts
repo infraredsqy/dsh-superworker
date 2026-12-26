@@ -168,8 +168,10 @@ export interface ConductorContext {
    * creation. A caller that lost the race answers `already_open` without consulting the executor.
    */
   claimDispatch(cycle: CycleRecord, nodeId: string): Promise<DispatchClaim | undefined>;
-  /** Release this attempt's placeholder, stamping only a successful opening of the same hold. */
-  finishDispatch(claim: DispatchClaim, opened: { warnings: string[] } | null): Promise<void>;
+  /** Release this attempt's placeholder, stamping only a successful opening of the same hold; returns whether this call still owned the claim. */
+  finishDispatch(claim: DispatchClaim, opened: { warnings: string[] } | null): Promise<boolean>;
+  /** Write one machine-local relay-fault slot without throwing into the caller. */
+  noteDispatchFault(cycleId: string, nodeId: string, error: unknown, source?: string): Promise<void>;
   /**
    * The opening of one dispatch-shaped call, shared by the dispatch, its rehearsal and the settle scene:
    * the line, the node, the node's graph record, and the cell's disk facts (`node … not found` is the one
@@ -335,7 +337,7 @@ export interface ConductorContext {
     cycleId: string,
     options: {
       openSessions: boolean;
-      dispatch?: (nodeId: string) => Promise<DispatchReceipt>;
+      dispatch?: (nodeId: string, skipFault: () => void) => Promise<DispatchReceipt>;
     },
   ): Promise<AdvanceReceipt>;
 }
@@ -493,22 +495,25 @@ export function createConductorContext(
     });
   }
 
-  async function finishDispatch(claim: DispatchClaim, opened: { warnings: string[] } | null): Promise<void> {
+  async function finishDispatch(claim: DispatchClaim, opened: { warnings: string[] } | null): Promise<boolean> {
     const { cycleId, nodeId, owner, settled } = claim;
     const placeholder = dispatchingMarkerPath(paths, cycleId, nodeId);
-    await withLedgerLock(paths, async () => {
+    return withLedgerLock(paths, async () => {
       // No lock spans the executor. A replacement opener owns its own marker and fault.
       const current = placeholderOwner(placeholder);
-      if (current !== undefined && current !== owner) return;
+      if (current !== undefined && current !== owner) return false;
       try {
-        if (opened === null) return;
-        if (holdOrdinal(await resolveCycle(cycleId), nodeId) !== settled) return;
+        if (opened === null) {
+          return current === owner && holdOrdinal(await resolveCycle(cycleId), nodeId) === settled;
+        }
+        if (holdOrdinal(await resolveCycle(cycleId), nodeId) !== settled) return false;
         if (current === undefined) {
-          if (isFileThere(startedMarkerPath(paths, cycleId, nodeId))) return;
+          if (isFileThere(startedMarkerPath(paths, cycleId, nodeId))) return false;
           throw new Error(`dispatching placeholder missing for ${nodeId}`);
         }
         await writeStartedMarker(cycleId, nodeId);
         await washRelayFault(root, nodeId, opened.warnings);
+        return true;
       } finally {
         if (current === owner) await tryUnlinkWithRetry(placeholder);
       }
@@ -745,7 +750,7 @@ export function createConductorContext(
     cycleId: string,
     steps: {
       openSessions: boolean;
-      dispatch?: (nodeId: string) => Promise<DispatchReceipt>;
+      dispatch?: (nodeId: string, skipFault: () => void) => Promise<DispatchReceipt>;
     },
   ): Promise<AdvanceReceipt> {
     const line = await resolveCycle(cycleId);
@@ -761,15 +766,21 @@ export function createConductorContext(
       // One cell at a time, serially isolated: each dispatch is awaited here, and a refusal lands
       // in `failures` instead of aborting the siblings that follow it.
       for (const cell of plan.nodes) {
+        let faultHandled = false;
         try {
           // An earlier opener may have already driven the rest of this wave to completion.
           // A stale sibling on the old list is no dispatch failure, even on a now archived line.
           if (plan.nodes.length > 1 && !cycleHoldingIds(await resolveCycle(cycleId)).includes(cell.node_id)) continue;
-          dispatches.push({ node_id: cell.node_id, receipt: await steps.dispatch(cell.node_id) });
+          dispatches.push({
+            node_id: cell.node_id,
+            receipt: await steps.dispatch(cell.node_id, () => {
+              faultHandled = true;
+            }),
+          });
         } catch (error) {
           const message = messageOf(error);
           failures.push({ node_id: cell.node_id, error: message });
-          await noteDispatchFault(cycleId, cell.node_id, error);
+          if (!faultHandled) await noteDispatchFault(cycleId, cell.node_id, error);
         }
       }
     }
@@ -797,6 +808,7 @@ export function createConductorContext(
     claimMissingError,
     claimDispatch,
     finishDispatch,
+    noteDispatchFault,
     dispatchScene,
     refuseBlockedSchedule,
     settleScene,
