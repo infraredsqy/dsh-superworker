@@ -157,7 +157,7 @@ export async function preflightCycle(
       host,
       options.drivingHost,
     );
-    if (selection === undefined && host === options.drivingHost) {
+    if (selection === undefined && host === fallbackHost) {
       const fromEnv = envModel();
       if (fromEnv !== undefined) selection = { model: fromEnv };
     }
@@ -232,7 +232,7 @@ export async function preflightCycle(
       } catch {
         catalog = null;
       }
-      if (catalog !== null && catalog.requireExplicitModel === true && host !== options.drivingHost) {
+      if (catalog !== null && catalog.requireExplicitModel === true && host !== fallbackHost) {
         for (const nodeId of group.unselected) {
           checks.push({
             check: 'model-unselected',

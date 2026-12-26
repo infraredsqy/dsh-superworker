@@ -1,7 +1,7 @@
 /** Hand one claimed node to the shared Codex desktop door. */
 import type { HostPreflightCheck, HostPreflightInput, ProbedHost } from 'superworker-core'
 import { dispatchFrontMatterOf, DRILL_OPEN, type HarnessAdapter } from './harness-adapter.ts'
-import { CODEX_AUTH_FAILURE, codexDoor, fetchHostModels } from './hosts-probe.ts'
+import { CODEX_AUTH_FAILURE, codexDoor, fetchHostModels, loopbackUrlOf } from './hosts-probe.ts'
 import { loopbackRequest, type LoopbackResponse } from './loopback.ts'
 import { noteOpenedSession } from './session-note.ts'
 import { tryParseObject } from './try-parse.ts'
@@ -91,7 +91,7 @@ export function codexAdapterOf(workspaceRoot: string): HarnessAdapter {
       const door = await readyDoor([{ model, effort }])
       let answer: LoopbackResponse
       try {
-        answer = await loopbackRequest(`http://127.0.0.1:${door.capability.port}/open`, {
+        answer = await loopbackRequest(loopbackUrlOf(door.address, door.capability.port, '/open'), {
           method: 'POST',
           token: door.token,
           headers: { 'content-type': 'application/json' },

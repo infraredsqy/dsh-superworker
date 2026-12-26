@@ -29,7 +29,7 @@ export const CODEX_AUTH_FAILURE = 'host-auth-failed: Codex rejected the door tok
 const MODELS_TIMEOUT_MS = 8000
 
 /** One probe's loopback URL: an IPv6 literal rides in brackets, the way a URL spells it. */
-function loopbackUrlOf(address: string, port: number, path: string): string {
+export function loopbackUrlOf(address: string, port: number, path: string): string {
   const host = address.includes(':') ? `[${address}]` : address
   return `http://${host}:${port}${path}`
 }
