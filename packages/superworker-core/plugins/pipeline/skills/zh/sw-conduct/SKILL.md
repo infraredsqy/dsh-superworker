@@ -71,7 +71,7 @@ disable-model-invocation: true
 
 ### 1. 约束与策略
 
-全局及当前 cycle 的指令已随上下文注入，需要核对时执行 `instruction list --project <项目根绝对路径>`。
+若宿主已随上下文注入全局及当前 cycle 的指令，直接遵守（需要核对时执行 `instruction list --project <项目根绝对路径>`）；未自动注入的宿主先执行一次 `instruction list --project <项目根绝对路径>` 读齐生效约束。
 - 新增指令只能走 `/sw-instruct`，归档/恢复只能由用户操作，`scope: global` 指令长期有效无需核销。
 - 本线策略在 `cycle current` 的 `Policy:` 行查看，用 `config set <键> <值> --cycle <cycle>` 修改（`config unset <键> --cycle <cycle>` 摘掉那一层的条目）。
 

@@ -71,7 +71,7 @@ If the workspace is a git repo or `.superworker/.git` has a remote, pull/rebase 
 
 ### 1. Instructions and Policies
 
-Active global and cycle instructions are injected into context; verify with `instruction list --project <abs project root>` if needed.
+If the host injects active global and cycle instructions into context, follow them directly (verify with `instruction list --project <abs project root>` if needed); on hosts without automatic context injection, run `instruction list --project <abs project root>` once up front to load active constraints.
 - Instructions are added only via `/sw-instruct` and archived/restored only by the user; `scope: global` instructions remain active and need no sign-off.
 - Cycle policies appear on the `Policy:` line of `cycle current` and are updated via `config set <key> <value> --cycle <cycle>` (`config unset <key> --cycle <cycle>` clears a layer's entry).
 
