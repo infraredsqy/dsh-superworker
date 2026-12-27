@@ -817,10 +817,8 @@ export function MapBody(props: {
    * one back. No focused card, no plate. */
   const focusNode = focusId === null || props.project === null ? null : (props.project.nodeById[focusId] ?? null)
   const inspector = props.inspector
-  /* Whether this seat can open a node's configuration at all — the inspector slot with a session
-   * to write through. A seat-level fact: it never names a card, so every card carries its quick
-   * entry on the same answer, with none selected as well as one. */
-  const inspectable = inspector !== undefined && inspector.sessionId.length > 0
+  /* The same target as the map's frame: an explicit workspace or the current session. */
+  const inspectable = inspector !== undefined && (inspector.workspaceRoot.length > 0 || inspector.sessionId.length > 0)
   const canInspect = focusNode !== null && inspectable
   const inspectorShown = canInspect && inspectorOpen
   const readoutShown = focusNode !== null && lod !== 'dot' && !inspectorShown

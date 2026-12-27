@@ -93,7 +93,7 @@ export interface ConfigNodeRef {
 
 export interface ConfigPaneProps {
   readonly port: PanelPort
-  /** Session identity: the workspace file gateway resolves paths by it. */
+  /** Empty when the workspace was selected outside a chat. */
   readonly sessionId: string
   /** Which workspace to read and write: the root picked at the top of the panel; an empty string means this session's own. */
   readonly workspaceRoot: string
@@ -201,7 +201,7 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
   const globalEntries = scopeNow === 'project' ? reading?.globalEntries : undefined
   const routes: readonly ModelRoute[] = scopeNow === 'line' ? (lineReading?.routes ?? []) : (reading?.routes ?? [])
   const write: Write = scopeNow === 'line' ? writeLine : writeProject
-  const pluginEventsTarget = initialized && sessionId.length > 0 && scopeNow !== 'global'
+  const pluginEventsTarget = initialized && scopeNow !== 'global'
     ? `${sessionId}\0${workspaceRoot}`
     : null
   const [pluginEventsState, setPluginEventsState] = React.useState<{
@@ -478,7 +478,7 @@ export function useConfigLoadsWithWrite(options: {
   /* The wide page, read only while this pane is actually visible: one read costs a tool command, and
    * panes nobody is looking at need not spend it. */
   React.useEffect(() => {
-    if (options.readonly === true || !initialized || !active || sessionId.length === 0 || scope === 'global') return undefined
+    if (options.readonly === true || !initialized || !active || scope === 'global') return undefined
     return readInto(
       () => port.readConfig(sessionId, workspaceRoot),
       setLoad,
@@ -490,7 +490,7 @@ export function useConfigLoadsWithWrite(options: {
    * costs one read, and a reader who never opens a line should not pay for its chain. Kept a second
    * effect rather than folded into the first so picking another line reads that line alone. */
   React.useEffect(() => {
-    if (options.readonly === true || !initialized || !active || sessionId.length === 0 || scope !== 'line' || line === null) return undefined
+    if (options.readonly === true || !initialized || !active || scope !== 'line' || line === null) return undefined
     return readInto(
       () => port.readLineConfig(sessionId, workspaceRoot, line),
       (next) => setLineLoad({ line, load: next }),

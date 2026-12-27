@@ -151,7 +151,6 @@ export function NodeInspector(props: NodeInspectorProps): React.ReactElement {
   }, [])
 
   React.useEffect(() => {
-    if (sessionId.length === 0) return undefined
     return loop.read(
       () => port.readNodeConfig(sessionId, workspaceRoot, node.id),
       (next) => setNodeLoad({ nodeId: node.id, load: next }),

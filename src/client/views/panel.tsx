@@ -669,6 +669,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   const configAlone = props.includeGlobalSettings === true && effectiveTab === 'config' && nothing !== null
   const configPane = (
     <ConfigPane
+      key={workspaceRoot || sessionId}
       port={port}
       sessionId={sessionId ?? ''}
       workspaceRoot={workspaceRoot}
