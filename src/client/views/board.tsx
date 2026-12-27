@@ -65,12 +65,12 @@ export function BoardPane(props: {
   readonly onRefresh: () => void
   /** The cell whose open-session write is in flight; its own action stands disabled meanwhile. */
   readonly openingNode: string | null
-  /** Open a session for a ready cell under the line the row resolved. */
-  readonly onOpenNode: (nodeId: string, cycle: string) => void
+  /** Open a session for a ready cell under the line the row resolved. Absent on a seat that dispatches nothing. */
+  readonly onOpenNode?: ((nodeId: string, cycle: string) => void) | undefined
   /** Whether a consult session open is currently in flight. */
   readonly consulting: boolean
-  /** Open a consult session to classify the unassigned cells. */
-  readonly onConsultUnassigned: () => void
+  /** Open a consult session to classify the unassigned cells. Absent on a seat that dispatches nothing. */
+  readonly onConsultUnassigned?: (() => void) | undefined
   /** Read one delivered line's own topology on the map: its own id. */
   readonly onTopology: (cycleId: string) => void
   /**
@@ -147,14 +147,16 @@ export function BoardPane(props: {
             <b className="superworker-num">{String(unassigned.length)}</b>
             {t('board.unassigned.word')}
           </span>
-          <button
-            type="button"
-            className="superworker-mini"
-            disabled={props.consulting}
-            onClick={props.onConsultUnassigned}
-          >
-            {t('board.unassigned.hand')}
-          </button>
+          {props.onConsultUnassigned === undefined ? null : (
+            <button
+              type="button"
+              className="superworker-mini"
+              disabled={props.consulting}
+              onClick={props.onConsultUnassigned}
+            >
+              {t('board.unassigned.hand')}
+            </button>
+          )}
         </section>
       )}
       <section className="superworker-band is-board">

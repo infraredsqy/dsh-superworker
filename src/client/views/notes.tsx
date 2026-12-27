@@ -58,6 +58,8 @@ export function NotesPane(props: {
   readonly active: boolean
   readonly noNodes: boolean
   readonly project: ProjectReading | null
+  /** The seat reads only: the ledger's forms and the cards' hands stand down; the reading stays. */
+  readonly readonly?: boolean | undefined
   /** Whether the archived entries join the column, and the press that flips it — the pane's own control, the way the issues and spark pages carry theirs. */
   readonly showArchived: boolean
   readonly onShowArchived: (on: boolean) => void
@@ -104,6 +106,7 @@ export function NotesPane(props: {
             <InstructionBook
               project={props.project}
               showArchived={props.showArchived}
+              readonly={props.readonly === true}
               onArchive={props.onArchive}
               onRevive={props.onRevive}
               onDelete={props.onDelete}
@@ -111,7 +114,7 @@ export function NotesPane(props: {
           </div>
         </React.Fragment>
       )}
-      {props.project === null ? null : (
+      {props.project === null || props.readonly === true ? null : (
         <LaunchCorner pinLabel={t('notes.launch.pin')}>
           {(close, open) => <InstructionForm cycles={cycles} onAdd={props.onAdd} close={close} open={open} />}
         </LaunchCorner>
@@ -191,6 +194,7 @@ function InstructionForm(props: {
 function InstructionBook(props: {
   readonly project: ProjectReading
   readonly showArchived: boolean
+  readonly readonly: boolean
   readonly onArchive: (id: string) => void
   readonly onRevive: (id: string) => void
   readonly onDelete: (instruction: InstructionReading) => void
@@ -227,6 +231,7 @@ function InstructionBook(props: {
           entry={entry}
           at={project.at}
           nameOf={nameOf}
+          readonly={props.readonly}
           onArchive={props.onArchive}
           onRevive={props.onRevive}
           onDelete={props.onDelete}
@@ -246,6 +251,7 @@ function InstructionCard(props: {
   readonly at: Date
   /** A cycle scope's name, resolved the record's way; the id for a line the reading no longer carries. */
   readonly nameOf: (cycleId: string) => string
+  readonly readonly: boolean
   readonly onArchive: (id: string) => void
   readonly onRevive: (id: string) => void
   readonly onDelete: (instruction: InstructionReading) => void
@@ -266,19 +272,21 @@ function InstructionCard(props: {
           <span className="superworker-ins-mark">{mark}</span>
           {day.length === 0 ? null : <span className="superworker-num">{day}</span>}
         </span>
-        <span className="superworker-ins-acts">
-          {entry.standing
-            ? <button type="button" className="superworker-mini" title={t('notes.archive.tip')} onClick={() => props.onArchive(entry.id)}>{t('common.archive')}</button>
-            : <button type="button" className="superworker-mini" title={t('notes.revive.tip')} onClick={() => props.onRevive(entry.id)}>{t('common.revive')}</button>}
-          <button
-            type="button"
-            className="superworker-mini"
-            title={t('notes.delete.tip')}
-            onClick={() => props.onDelete(entry)}
-          >
-            {t('common.delete')}
-          </button>
-        </span>
+        {props.readonly ? null : (
+          <span className="superworker-ins-acts">
+            {entry.standing
+              ? <button type="button" className="superworker-mini" title={t('notes.archive.tip')} onClick={() => props.onArchive(entry.id)}>{t('common.archive')}</button>
+              : <button type="button" className="superworker-mini" title={t('notes.revive.tip')} onClick={() => props.onRevive(entry.id)}>{t('common.revive')}</button>}
+            <button
+              type="button"
+              className="superworker-mini"
+              title={t('notes.delete.tip')}
+              onClick={() => props.onDelete(entry)}
+            >
+              {t('common.delete')}
+            </button>
+          </span>
+        )}
       </div>
     </article>
   )

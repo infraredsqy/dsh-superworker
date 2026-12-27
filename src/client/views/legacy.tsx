@@ -16,6 +16,8 @@ export function LegacyNotice(props: {
   readonly notice: LegacyNoticeWords
   /** Whether the consult call is in flight: the action stands down until it settles. */
   readonly busy: boolean
+  /** The seat reads only: migration opens a session, so the one move is drawn out, not armed. */
+  readonly readonly?: boolean | undefined
   readonly onConsult: () => void
 }): React.ReactElement {
   return (
@@ -23,11 +25,13 @@ export function LegacyNotice(props: {
       <div className="superworker-legacy-card">
         <h2 className="superworker-legacy-title">{props.notice.title}</h2>
         <p className="superworker-legacy-body">{props.notice.body}</p>
-        {/* The panel's own secondary action (`superworker-btn`), not a new object: a second spelling
-            of one button is where copies start drifting apart. */}
-        <button type="button" className="superworker-btn" disabled={props.busy} onClick={props.onConsult}>
-          {props.notice.link}
-        </button>
+        {props.readonly === true ? null : (
+          /* The panel's own secondary action (`superworker-btn`), not a new object: a second spelling
+              of one button is where copies start drifting apart. */
+          <button type="button" className="superworker-btn" disabled={props.busy} onClick={props.onConsult}>
+            {props.notice.link}
+          </button>
+        )}
       </div>
     </div>
   )

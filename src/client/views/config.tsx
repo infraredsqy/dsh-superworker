@@ -122,6 +122,8 @@ export interface ConfigPaneProps {
   readonly prefs?: PrefsSource | undefined
   /** Which host desktop app runs this panel (`'dsh'` by default); drives the local `model` row. */
   readonly host?: PanelHost | undefined
+  /** The seat reads only: the business scopes (project and line) stand down; the global view stays only with `includeGlobal`. */
+  readonly readonly?: boolean | undefined
   /** Nodes carrying a non-empty `.superworker/nodes/<id>/config.json` override file. */
   readonly nodeConfigs?: ReadonlySet<string> | undefined
   /** Lightweight node references for the single-pipeline overridden-nodes jump list. */
@@ -133,6 +135,7 @@ export interface ConfigPaneProps {
 export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
   const { port, sessionId, workspaceRoot, initialized, active, cycles, disabledPlugins = [], width, onWidth, onWidthCommit, includeGlobal = false } = props
   const panelHost: PanelHost = props.host ?? LOCAL_HOST
+  const readonlySeat = props.readonly === true
   /* Every word this pane prints comes from here; the translator reads the active language at call
    * time, so a redraw after a language switch says the new one. */
   const t = useT()
@@ -153,15 +156,19 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
    * initialized workspace can still edit its project settings before the graph has its first
    * cell. When `includeGlobal` is active, all three scope buttons remain visible (with
    * unavailable ones disabled) so the user can see that project and line scopes exist. */
-  const enabledScopes: readonly ConfigPaneScope[] = includeGlobal
+  const enabledScopes: readonly ConfigPaneScope[] = readonlySeat
+    ? (includeGlobal ? ['global'] : [])
+    : includeGlobal
     ? (initialized
       ? (cycles.length > 0 ? ['global', ...PROJECT_SCOPES] : ['global', 'project'])
       : ['global'])
     : (cycles.length > 0 ? PROJECT_SCOPES : ['project'])
-  const displayedScopes: readonly ConfigPaneScope[] = includeGlobal
+  const displayedScopes: readonly ConfigPaneScope[] = readonlySeat
+    ? enabledScopes
+    : includeGlobal
     ? ['global', ...PROJECT_SCOPES]
     : enabledScopes
-  const scopeNow: ConfigPaneScope = enabledScopes.includes(scope) ? scope : enabledScopes[0]!
+  const scopeNow: ConfigPaneScope = enabledScopes.includes(scope) ? scope : enabledScopes[0] ?? 'project'
   const projectScope: ConfigScope = scopeNow === 'line' ? 'line' : 'project'
   /* The two loads, the pending keys and the locked writes live in the hook
    * (`useConfigLoadsWithWrite`): the whole read → write → read-back road is its own function, out
@@ -172,6 +179,7 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
     workspaceRoot,
     initialized,
     active,
+    readonly: readonlySeat,
     scope: scopeNow,
     line,
     onNote: props.onNote,
@@ -301,7 +309,7 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
     )
   }, [standing, entries, port, sessionId, workspaceRoot, send])
 
-  const showStage = scopeNow === 'global' || reading !== null
+  const showStage = scopeNow === 'global' || (!readonlySeat && reading !== null)
 
   return (
     <PaneFrame id="config" active={active} noNodes={!includeGlobal && !initialized} fill ariaLabel={t('common.settings')}>
@@ -348,7 +356,7 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
             >
               {scopeNow === 'global' ? (
                 <div className="superworker-cfg-global">
-                  <SettingsSection source={props.prefs} port={port} host={panelHost} />
+                  <SettingsSection source={props.prefs} port={port} host={panelHost} readonly={readonlySeat} />
                 </div>
               ) : page === null ? null : (
               <React.Fragment>
@@ -427,6 +435,8 @@ export function useConfigLoadsWithWrite(options: {
   readonly initialized: boolean
   /** The pane off stage reads nothing: one read costs a tool command. */
   readonly active: boolean
+  /** The seat reads only: no project or line page is read, because neither is drawn. */
+  readonly readonly?: boolean | undefined
   /** The scope in force; `global` reads neither page here. */
   readonly scope: ConfigPaneScope
   /** The picked line while the line scope stands. */
@@ -468,7 +478,7 @@ export function useConfigLoadsWithWrite(options: {
   /* The wide page, read only while this pane is actually visible: one read costs a tool command, and
    * panes nobody is looking at need not spend it. */
   React.useEffect(() => {
-    if (!initialized || !active || sessionId.length === 0 || scope === 'global') return undefined
+    if (options.readonly === true || !initialized || !active || sessionId.length === 0 || scope === 'global') return undefined
     return readInto(
       () => port.readConfig(sessionId, workspaceRoot),
       setLoad,
@@ -480,7 +490,7 @@ export function useConfigLoadsWithWrite(options: {
    * costs one read, and a reader who never opens a line should not pay for its chain. Kept a second
    * effect rather than folded into the first so picking another line reads that line alone. */
   React.useEffect(() => {
-    if (!initialized || !active || sessionId.length === 0 || scope !== 'line' || line === null) return undefined
+    if (options.readonly === true || !initialized || !active || sessionId.length === 0 || scope !== 'line' || line === null) return undefined
     return readInto(
       () => port.readLineConfig(sessionId, workspaceRoot, line),
       (next) => setLineLoad({ line, load: next }),

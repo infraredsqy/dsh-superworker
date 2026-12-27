@@ -174,7 +174,7 @@ test('the celebration owns the stage: the drawer stands down while it stands, an
 
 test('the panel hands the stage its style, its retry target, and the initialization move', () => {
   assert.ok(panelText.includes('mapStyle={stored.mapStyle}'), 'the windows draw in the reader\u2019s chosen look')
-  assert.ok(panelText.includes('onRetry={retry === null ? undefined : pressRetry}'), 'the floating retry draws only on a target')
+  assert.ok(panelText.includes('onRetry={readonlySeat || retry === null ? undefined : pressRetry}'), 'the floating retry draws only on a target a read seat may answer')
   assert.ok(panelText.includes('onPress: consultInit'), 'the welcome move is the initialization session')
   assert.ok(panelText.includes("glyph: 'init'"), 'the welcome press wears the initialization glyph')
 })

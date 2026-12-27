@@ -14,6 +14,23 @@
  * React travels inside the artifact — that is what makes it standalone — so the mount hand is the
  * road a host without a React of its own renders through; the component is exported beside it for
  * a host that already keeps one and wants to seat the panel in a tree of its own.
+ *
+ * The mount contract, in one place:
+ *
+ * - A host fills in the seams as props on {@link SuperworkerPanelMount}: the port (every read and
+ *   write), the workspace list, the preferences source, the language, and the host word (`host`)
+ *   for the usage notice. A port with `source: 'none'` draws the refusals instead of readings; a
+ *   host without a seam simply omits it.
+ * - Workspace identity and session identity are separate. With a `sessionId` the panel reads that
+ *   session's own workspace until the reader picks another. **Without a `sessionId`**, pass an
+ *   explicit `workspaces` list: the picked workspace's path drives every read, nothing is read
+ *   before a pick (an empty selection reads no workspace at all — never a guessed root), the
+ *   ungrouped bucket is not offered, and switching or unmounting releases the previous
+ *   subscription.
+ * - `readonly: true` is the read-only browsing seat. It draws the record — the map, the node
+ *   detail, the pools, the instruction ledger and the in-panel navigation — and keeps the display
+ *   preferences writable, but hides every ledger write, dispatch, consult door, business-settings
+ *   edit and session jump, so no write request can be sent at all.
  */
 import * as React from 'react'
 import { createRoot } from 'react-dom/client'

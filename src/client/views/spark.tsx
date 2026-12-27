@@ -106,6 +106,8 @@ function SparkCard(props: {
   readonly row: SparkReading
   readonly project: ProjectReading
   readonly at: Date
+  /** The seat reads only: an open idea carries no hands; a promotion's own way over stays. */
+  readonly readonly?: boolean | undefined
   readonly onDrop: (id: string) => void
   readonly onDone: (id: string) => void
   readonly onOpen: (target: JumpTarget) => void
@@ -134,7 +136,7 @@ function SparkCard(props: {
           )}
       </span>
     )
-    : row.state === 'open'
+      : row.state === 'open' && props.readonly !== true
       ? (
         <span className="superworker-spark-acts">
           <button type="button" className="superworker-mini" title={t('spark.done.tip')} onClick={() => props.onDone(row.id)}>
@@ -164,6 +166,8 @@ function SparkCard(props: {
 
 export function SparkPool(props: {
   readonly project: ProjectReading
+  /** The seat reads only: the park-one corner and the cards' hands stand down; the reading stays. */
+  readonly readonly?: boolean | undefined
   /** Whether the band's `full` segment puts the promoted and dropped sparks back on the page. */
   readonly showClosed: boolean
   /** Flip that filter from this pane, the way the issues pane flips its own. */
@@ -183,7 +187,7 @@ export function SparkPool(props: {
   const hidden = hiddenSparkCount(pool, props.showClosed)
   /* The park-one form is the corner's own disc (a control, not a drawing of the pool), so it stands
    * on an empty pool too — the first idea has to have somewhere to land. */
-  const corner = (
+  const corner = props.readonly === true ? null : (
     <LaunchCorner pinLabel={t('spark.launch.pin')}>
       {(close, open) => <SparkForm onAdd={props.onAdd} close={close} open={open} />}
     </LaunchCorner>
@@ -228,7 +232,7 @@ export function SparkPool(props: {
           aria-label={t('spark.list.aria')}
         >
           {rows.map((row) => (
-            <SparkCard key={row.id} row={row} project={props.project} at={props.project.at} onDrop={props.onDrop} onDone={props.onDone} onOpen={props.onOpen} />
+            <SparkCard key={row.id} row={row} project={props.project} at={props.project.at} readonly={props.readonly} onDrop={props.onDrop} onDone={props.onDone} onOpen={props.onOpen} />
           ))}
         </div>
       </div>

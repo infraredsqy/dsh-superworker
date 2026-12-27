@@ -8,7 +8,7 @@ import type { WordKey } from '../locales/index.ts'
 import type { SceneState } from './tour-scenes.tsx'
 import { DoorButton, useDismiss } from '../shared/widgets.tsx'
 
-export type PanelHost = 'dsh' | 'antigravity'
+export type PanelHost = 'dsh' | 'antigravity' | 'codex'
 
 interface NoticeItem {
   readonly title: WordKey
@@ -29,6 +29,13 @@ const HOST_SPECS: Record<PanelHost, { readonly name: WordKey; readonly items: re
       { title: 'notice.ag.i1.title', desc: 'notice.ag.i1.desc' },
       { title: 'notice.ag.i2.title', desc: 'notice.ag.i2.desc' },
       { title: 'notice.ag.i3.title', desc: 'notice.ag.i3.desc' },
+    ],
+  },
+  codex: {
+    name: 'notice.host.codex',
+    items: [
+      { title: 'notice.codex.i1.title', desc: 'notice.codex.i1.desc' },
+      { title: 'notice.codex.i2.title', desc: 'notice.codex.i2.desc' },
     ],
   },
 }

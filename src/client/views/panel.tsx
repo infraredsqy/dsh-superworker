@@ -95,6 +95,14 @@ export interface PanelProps {
   readonly includeGlobalSettings?: boolean | undefined
   /** Which host desktop app runs this panel (`'dsh'` by default); drives the host-specific usage notice. */
   readonly host?: PanelHost | undefined
+  /**
+   * The seat reads only. Every road that writes the record — the ledger's forms, the pools'
+   * hands, dispatch and the consult doors, business settings, session navigation — stands down:
+   * the affordances are drawn out rather than armed and refused, so a read-only seat cannot send
+   * a write request no matter what is pressed. Display preferences (the panel's own switches and
+   * the map's look) stay writable through their own seam.
+   */
+  readonly readonly?: boolean | undefined
   /** DSH-only plugin update checker and Plugins-page opener; omitted on standalone hosts. */
   readonly pluginUpdate?: PluginUpdateSource | undefined
   /**
@@ -127,6 +135,13 @@ type ConsultHand = (typeof CONSULT_HANDS)[number]
 
 export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   const { port, sessionId, openSession, knownSessions } = props
+  /* The read-only seat: one fact the whole shell reads, so a host that cannot write never has a
+   * write affordance to press. */
+  const readonlySeat = props.readonly === true
+  /* Whether this mount carries a session identity at all. Without one the panel is the global
+   * browsing seat: the workspace selector drives the read alone, nothing is read before a
+   * workspace is picked, and the ungrouped bucket (a session-side reading) is not offered. */
+  const hasSession = sessionId !== undefined && sessionId.length > 0
   /* Every word this pane prints comes from here. The translator reads the active language at call
    * time, so a redraw after a language switch says the new one without anything being re-created. */
   const t = useT()
@@ -255,7 +270,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * place a reader can still see where it came from. Missing either the roster or the navigation
    * gateway, every cell on this screen sits quietly. */
   const cellGo = React.useMemo<NodeGo | null>(() => {
-    if (openSession === undefined) return null
+    if (readonlySeat || openSession === undefined) return null
     const known = knownSessions ?? NO_SESSIONS
     return {
       targetOf: (node) => {
@@ -264,7 +279,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
       },
       open: openSession,
     }
-  }, [birthplaces, notes, knownSessions, openSession])
+  }, [readonlySeat, birthplaces, notes, knownSessions, openSession])
 
   /* The press on a window: the same two questions the map's cards are admitted by, asked of a session
    * instead of a node — DSH's navigation gateway has to be here, and the conversation has to be one
@@ -273,13 +288,13 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * what keeps a press off a conversation the list has already let go: a child's last breath on the
    * page, while its leave animation runs and its session is no longer there to open. */
   const windowGo = React.useMemo<WindowGo | null>(() => {
-    if (openSession === undefined) return null
+    if (readonlySeat || openSession === undefined) return null
     const known = knownSessions ?? NO_SESSIONS
     return {
       targetOf: (session) => (session.length > 0 && known.has(session) ? session : null),
       open: openSession,
     }
-  }, [knownSessions, openSession])
+  }, [readonlySeat, knownSessions, openSession])
 
   /* Whether this workspace has any nodes: not a single cell in the reading means none. When there
    * are none, the node-following panes each collapse to one sentence, and the header's count
@@ -425,6 +440,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     preferences,
     stored,
     prefsGiven: props.prefs !== undefined,
+    readonly: readonlySeat,
     keep,
     port,
     sessionId,
@@ -603,8 +619,8 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   const noRecord = reading !== null && reading.state === 'uninitialized'
   const nothing = pickedNone
     ? t('panel.ungrouped-empty')
-    : load.phase === 'no-session'
-      ? t('panel.no-session')
+    : load.phase === 'no-workspace'
+      ? t('panel.no-workspace')
       : load.phase === 'failed'
         ? failureWord(t, load.failure)
         : noRecord
@@ -667,9 +683,10 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
       includeGlobal={props.includeGlobalSettings === true}
       prefs={props.prefs}
       host={host}
+      readonly={readonlySeat}
       nodeConfigs={configAlone ? undefined : nodeConfigs}
       nodes={configAlone ? [] : configNodes}
-      onInspectNode={openInspectorNode}
+      onInspectNode={readonlySeat ? undefined : openInspectorNode}
     />
   )
 
@@ -719,11 +736,12 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
           <div className="superworker-head-top">
             <span className="superworker-brand">{t('brand.mark')}</span>
             {items.length === 0 ? null : (
-              <WorkspacePicker
-                items={items}
-                chosenId={chosen?.workspaceId ?? ''}
-                onPick={(workspaceId) => setPickedSpace(workspaceId.length === 0 ? null : workspaceId)}
-              />
+            <WorkspacePicker
+              items={items}
+              chosenId={chosen?.workspaceId ?? ''}
+              sessionless={!hasSession}
+              onPick={(workspaceId) => setPickedSpace(workspaceId.length === 0 ? null : workspaceId)}
+            />
             )}
           </div>
         </div>
@@ -745,6 +763,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             onOpenPlugins={() => updateSource.openPlugins()}
             noticeOpen={noticeOpen}
             onToggleNotice={() => pressDoor('notice')}
+            showGuide={!readonlySeat}
             guideOpen={guideOpen}
             onToggleGuide={() => pressDoor('guide')}
             showSettings={props.includeGlobalSettings === true || ((nothing === null || noRecord) && legacy === null)}
@@ -766,7 +785,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
       </header>
 
       {legacy !== null ? (
-        <LegacyNotice notice={legacy} busy={consulting} onConsult={consultMigration} />
+      <LegacyNotice notice={legacy} busy={consulting} readonly={readonlySeat} onConsult={consultMigration} />
       ) : nothing === null ? (
       <div className="superworker-stage">
         {/* The frame fills the footprint in every view — each pane scrolls what does not fit inside
@@ -786,7 +805,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
                   skin={stored.mapStyle}
                   title={t('overview.idle.ready.title', { title: featuredPlan === undefined ? '' : featuredPlan.title ?? featuredPlan.id })}
                   detail={featuredPlan === undefined ? undefined : readyPlanSaid(t, featuredPlan)}
-                  primary={{
+                  primary={readonlySeat ? undefined : {
                     label: t('overview.idle.ready.cta'),
                     glyph: 'start',
                     busy: launching !== null || consulting,
@@ -810,7 +829,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
                   skin={stored.mapStyle}
                   title={t('overview.idle.done.title')}
                   detail={t('overview.idle.done.body')}
-                  primary={{ label: t('overview.idle.done.cta'), glyph: 'init', busy: consulting, onPress: consultRoute }}
+                  primary={readonlySeat ? undefined : { label: t('overview.idle.done.cta'), glyph: 'init', busy: consulting, onPress: consultRoute }}
                   foot={lastDoneFoot}
                 />
               )
@@ -826,7 +845,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
                     mode={overviewMode}
                     onMode={pickOverviewMode}
                     mapStyle={stored.mapStyle}
-                    onRetry={retry === null ? undefined : pressRetry}
+                    onRetry={readonlySeat || retry === null ? undefined : pressRetry}
                     retryLabel={t('overview.retry')}
                     retryBusy={retrying !== null}
                   />
@@ -847,18 +866,18 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             relayFaults={relayFaults}
             onRefresh={refresh}
             openingNode={openingNode}
-            onOpenNode={(nodeId, cycle) => {
+            nodeConfigs={readonlySeat ? undefined : nodeConfigs}
+            onInspectNode={readonlySeat ? undefined : openInspectorNode}
+            inspector={readonlySeat ? undefined : inspector}
+            onOpenNode={readonlySeat ? undefined : (nodeId, cycle) => {
               if (openingNode === nodeId) return
               setOpeningNode(nodeId)
               void onWrite(() => port.openNodeSession(sessionId ?? '', workspaceRoot, cycle, nodeId)).finally(() => setOpeningNode(null))
             }}
             consulting={consulting}
-            onConsultUnassigned={consultUnassigned}
+            onConsultUnassigned={readonlySeat ? undefined : consultUnassigned}
             onTopology={openTopology}
             jump={jump}
-            nodeConfigs={nodeConfigs}
-            onInspectNode={openInspectorNode}
-            inspector={inspector}
           />
 
           <NotesPane
@@ -867,6 +886,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             project={project}
             showArchived={archived}
             onShowArchived={pickArchived}
+            readonly={readonlySeat}
             onAdd={(text, scope, cycle) => (
               onWrite(() => port.say(sessionId ?? '', workspaceRoot, text, scope, cycle))
             )}
@@ -894,6 +914,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
                 project={project}
                 showClosed={closedSparks}
                 onShowClosed={pickClosedSparks}
+                readonly={readonlySeat}
                 onAdd={(title, note) => (
                   onWrite(() => port.addSpark(sessionId ?? '', workspaceRoot, title, note))
                 )}
@@ -925,7 +946,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
               skin={stored.mapStyle}
               title={t('overview.idle.welcome.title')}
               detail={t('overview.idle.welcome.body')}
-              primary={{ label: t('overview.idle.welcome.cta'), glyph: 'init', busy: consulting, onPress: consultInit }}
+              primary={readonlySeat ? undefined : { label: t('overview.idle.welcome.cta'), glyph: 'init', busy: consulting, onPress: consultInit }}
               foot={<p className="superworker-oidle-hint">{t('overview.idle.welcome.hint')}</p>}
             />
           </div>
@@ -943,7 +964,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
           hidden with the pane's tab, and it never stood over a notice (the stage's own gate), so
           the gate here keeps both. The celebration stands over it and the whole control stands
           down (`hidden`), as before. */}
-      {legacy === null && nothing === null && effectiveTab === 'overview' ? (
+      {!readonlySeat && legacy === null && nothing === null && effectiveTab === 'overview' ? (
         <OverviewLaunch
           ready={ready}
           featured={featuredId}

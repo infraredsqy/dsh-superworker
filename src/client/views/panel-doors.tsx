@@ -18,6 +18,8 @@ export interface PanelDoorsProps {
   readonly onOpenPlugins: () => void
   readonly noticeOpen: boolean
   readonly onToggleNotice: () => void
+  /** Whether the quick-start door stands at all: a read-only seat teaches no moves, so it has no door. */
+  readonly showGuide?: boolean | undefined
   readonly guideOpen: boolean
   readonly onToggleGuide: () => void
   readonly showSettings: boolean
@@ -40,10 +42,12 @@ export function PanelDoors(props: PanelDoorsProps): React.ReactElement {
         active={props.noticeOpen}
         onPress={props.onToggleNotice}
       />
-      <GuideDoor
-        active={props.guideOpen}
-        onPress={props.onToggleGuide}
-      />
+      {props.showGuide !== false ? (
+        <GuideDoor
+          active={props.guideOpen}
+          onPress={props.onToggleGuide}
+        />
+      ) : null}
       {props.showSettings ? (
         <SettingsDoor active={props.settingsActive} onPress={props.onPressSettings} />
       ) : null}

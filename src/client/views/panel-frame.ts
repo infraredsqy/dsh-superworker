@@ -46,8 +46,12 @@ import { READING_CAPACITY } from './overview-geom.ts'
  */
 export type FrameLoad =
   | (LoadOf<SuperworkerReading> & { readonly space?: string })
-  /** No session is selected, so there is no workspace to read and no failure to speak of. */
-  | { readonly phase: 'no-session' }
+  /**
+   * Nothing to read and no failure to speak of: a seat with no session of its own has not picked a
+   * workspace yet. The reading never falls back to a guessed root here — an empty pick reads
+   * nothing, so a frameless seat draws this phase instead of some other workspace's record.
+   */
+  | { readonly phase: 'no-workspace' }
 
 /** The notes when there is no session yet: no pane has anywhere to go. */
 const NO_NOTES: Readonly<Record<string, string>> = Object.freeze({})
@@ -203,13 +207,19 @@ export function useFrameChannel(options: {
    * deployment without one, the re-arm is what re-reads. */
   React.useEffect(() => {
     if (sessionId === undefined || sessionId.length === 0) {
-      setLoad({ phase: 'no-session' })
+      /* A seat with no session reads only a workspace it named: the host resolves an empty root
+       * through the session side, and there is no session to fall back through — so before the
+       * reader picks one, nothing is read and the stage says the pick is missing. */
+      if (workspaceRoot.length === 0) {
+        setLoad((held) => (held.phase === 'no-workspace' ? held : { phase: 'no-workspace' }))
+        return undefined
+      }
+    } else if (pickedNone) {
       return undefined
     }
-    if (pickedNone) return undefined
     let live = true
     setLoad((held) => (held.phase === 'ok' ? held : { phase: 'loading' }))
-    const off = port.watch(sessionId, workspaceRoot, (frame) => {
+    const off = port.watch(sessionId ?? '', workspaceRoot, (frame) => {
       if (!live) return
       setAt(new Date(frame.at))
       setNow(frame.at)

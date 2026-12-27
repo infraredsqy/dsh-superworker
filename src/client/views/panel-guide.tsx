@@ -28,6 +28,12 @@ export function useQuickStart(options: {
   readonly stored: PanelPrefs
   /** Whether the seat handed a settings source at all: without one the answer is the factory default, never "not read yet". */
   readonly prefsGiven: boolean
+  /**
+   * The seat reads only. The tour walks a reader through starting work — a preset write and a
+   * consult door — and neither road exists here, so the tour never opens: not automatically, and
+   * not from a door (the shell hides the door beside this).
+   */
+  readonly readonly?: boolean
   readonly keep: (field: PrefField, value: unknown) => void
   readonly port: PanelPort
   readonly sessionId: string | undefined
@@ -76,8 +82,9 @@ export function useQuickStart(options: {
    * migration draws the modal for a frame and takes it back. */
   const [guideReady, setGuideReady] = React.useState(false)
   const storedCoreVersion = guideVersionOf(stored, CORE_GUIDE_ID)
-  const guideOpen = guideDoor
+  const guideOpen = options.readonly !== true && (guideDoor
     || (guideReady && guideMemory !== 'pending' && (guideMemory === 'default' || storedCoreVersion < CORE_GUIDE_VERSION) && coreGuideVersion < CORE_GUIDE_VERSION)
+  )
   /* The one-time hand-over from the key an earlier build kept in `localStorage`: it is read once the
    * document has answered — or once there is no document that could answer — and the automatic open
    * waits for it. A legacy `localStorage` flag migrates to `guideVersions.core = 1` (not 2), so

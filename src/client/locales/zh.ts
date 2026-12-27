@@ -32,7 +32,7 @@ export const zh = {
   'panel.no-record.start': '用 /sw-route 快速开始',
   'panel.ungrouped-empty': '未分组名下没有记录；这条会话属于清单里的某个工作区。',
   'panel.unreadable': '无法读取当前工作区的记录。',
-  'panel.no-session': '尚未选中会话，无法确定工作区。',
+  'panel.no-workspace': '尚未选择工作区。',
 
   /* The pane-level crash guard's sentence (`pane-boundary.tsx`): one pane that cannot be drawn
    * says so in its own place instead of the whole cell going dark. The wording is the reader's
@@ -49,6 +49,7 @@ export const zh = {
   /* ── The workspace selector ───────────────────────────────────────────────────────────────── */
   'workspace.aria': '工作区',
   'workspace.ungrouped': '未分组',
+  'workspace.unpicked': '选择工作区',
   'workspace.search': '搜索工作区名称或路径',
   'workspace.search.clear': '清空搜索',
   'workspace.empty': '没有匹配的工作区',
@@ -1001,6 +1002,11 @@ export const zh = {
   'notice.ag.i2.desc': 'Antigravity 无法通过接口自动注册新工作区目录，首次使用或跨宿主派发前请先打开该文件夹一次。',
   'notice.ag.i3.title': '保持应用开启',
   'notice.ag.i3.desc': '自动推进与跨宿主派发依赖本机应用在线，运行期间请保持 Antigravity 打开。',
+  'notice.host.codex': 'Codex',
+  'notice.codex.i1.title': '只读浏览',
+  'notice.codex.i1.desc': '此宿主当前只读：可浏览记录、地图与各池；写台账、派发与改配置请回到承载它的宿主应用。',
+  'notice.codex.i2.title': '先选要浏览的工作区',
+  'notice.codex.i2.desc': '面板不依附某条会话；在顶部选择一个工作区后即可浏览它的记录，切换时不会串读。',
   'tour.notice.title': '运行前的小须知',
   'tour.notice.hint.lead': '* 随时点右上角',
   'tour.notice.hint.tail': '再次查看本须知',

@@ -48,6 +48,8 @@ export interface SettingsSectionProps {
   readonly locale?: LocaleSource | undefined
   readonly port?: PanelPort | undefined
   readonly host?: PanelHost | undefined
+  /** The seat reads only: the display preferences stay, the machine layer's writes stand down. */
+  readonly readonly?: boolean | undefined
   /** DSH host only: render the plugin update notice settings. */
   readonly includeUpdateSettings?: boolean | undefined
 }
@@ -61,6 +63,7 @@ export function SettingsSection(props: SettingsSectionProps): React.ReactElement
       source: props.source,
       port: props.port,
       host: props.host,
+      readonly: props.readonly,
       includeUpdateSettings: props.includeUpdateSettings,
     }),
   )
@@ -71,7 +74,10 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
   const pref = usePanelPrefs(props.source ?? DEFAULT_SOURCE)
   const snapshot = pref.snapshot
   const prefs = snapshot.prefs
-  const machine = useMachineLayer(props.port)
+  const readonlySeat = props.readonly === true
+  /* A read-only seat asks the machine layer nothing: no read, and every write road underneath is
+   * drawn out with the layer's own groups. */
+  const machine = useMachineLayer(readonlySeat ? undefined : props.port)
   const machineReady = machine.connected && machine.load?.phase === 'ok' && machine.load.reading.ok
   const machineEntries = machine.load?.phase === 'ok' && machine.load.reading.ok
     ? machine.load.reading.entries
@@ -93,7 +99,7 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
 
   return (
     <div className="superworker-settings-page">
-      <PresetModeBar machine={machine} />
+      {readonlySeat ? null : <PresetModeBar machine={machine} />}
       {machineReady
         ? (
           <div className="superworker-settings-token-sticky">
@@ -120,6 +126,7 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
         includeUpdateSettings={props.includeUpdateSettings === true}
         machine={machine}
         machineEntries={machineEntries}
+        readonly={readonlySeat}
         disabledPluginsPending={disabledPluginsPending}
         inboundDoorPending={inboundDoorPending}
         requireExplicitModelPending={requireExplicitModelPending}

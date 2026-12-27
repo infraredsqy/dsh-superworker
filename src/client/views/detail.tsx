@@ -64,7 +64,7 @@ export function DetailBody(props: {
   readonly relayFaults?: Readonly<Record<string, RelayFaultReading>> | undefined
   /** The cell whose open-session write is in flight; its own action stands disabled meanwhile. */
   readonly openingNode: string | null
-  readonly onOpenNode: (nodeId: string, cycle: string) => void
+  readonly onOpenNode?: ((nodeId: string, cycle: string) => void) | undefined
   /** Read one line's own topology on the map: the line's own id. */
   readonly onTopology: (cycleId: string) => void
   /** Nodes carrying a non-empty `.superworker/nodes/<id>/config.json` override file. */
@@ -116,7 +116,7 @@ function DetailSection(props: {
   readonly stranded: Readonly<Record<string, string>>
   readonly relayFaults?: Readonly<Record<string, RelayFaultReading>> | undefined
   readonly openingNode: string | null
-  readonly onOpenNode: (nodeId: string, cycle: string) => void
+  readonly onOpenNode?: ((nodeId: string, cycle: string) => void) | undefined
   readonly onTopology: (cycleId: string) => void
   readonly nodeConfigs?: ReadonlySet<string> | undefined
   readonly onInspectNode?: ((nodeId: string) => void) | undefined
@@ -198,7 +198,7 @@ function Row(props: {
   readonly stranded: Readonly<Record<string, string>>
   readonly relayFaults?: Readonly<Record<string, RelayFaultReading>> | undefined
   readonly openingNode: string | null
-  readonly onOpenNode: (nodeId: string, cycle: string) => void
+  readonly onOpenNode?: ((nodeId: string, cycle: string) => void) | undefined
   readonly hasOverride: boolean
   readonly onInspectNode?: ((nodeId: string) => void) | undefined
 }): React.ReactElement {
@@ -221,6 +221,7 @@ function Row(props: {
       ? { word: t('gate.checkpoint'), quiet: true }
       : null
   const fault = props.relayFaults?.[node.id]
+  const openNode = props.onOpenNode
   const press = useRowPress({
     admitted: target !== null,
     press: () => {
@@ -287,14 +288,14 @@ function Row(props: {
           states and carry no action. While this cell's own open is in flight the action stands
           disabled until the write settles (settling takes the model minutes, and a second click
           would open a second session on the same cell). */}
-      {node.ready && cycle !== null ? (
+      {node.ready && cycle !== null && openNode !== undefined ? (
         <button
           type="button"
           className="superworker-mini"
           disabled={props.openingNode === node.id}
           onClick={(event) => {
             event.stopPropagation()
-            props.onOpenNode(node.id, cycle)
+            openNode(node.id, cycle)
           }}
         >
           {t('node.open')}

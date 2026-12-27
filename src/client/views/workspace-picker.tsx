@@ -69,6 +69,12 @@ export function workspaceMatches(
 export function WorkspacePicker(props: {
   /** The workspaces to pick from, in DSH's own order. The caller renders nothing when it is empty. */
   readonly items: readonly WorkspaceChoice[]
+  /**
+   * This mount carries no session identity: the list is the read's whole address, so the ungrouped
+   * bucket (a session-side reading) is not offered, and a missing pick reads "nothing picked"
+   * rather than the ungrouped bucket's word.
+   */
+  readonly sessionless?: boolean | undefined
   /** The picked workspace's id as the header holds it; `''` is the ungrouped bucket. */
   readonly chosenId: string
   /** The pick write: handed the picked row's id, or `''` for the ungrouped bucket. */
@@ -87,14 +93,15 @@ export function WorkspacePicker(props: {
   const [term, setTerm] = React.useState('')
   const [hot, setHot] = React.useState(-1)
 
+  const sessionless = props.sessionless === true
   const chosen = items.find((item) => item.workspaceId === chosenId)
   /* The rows the list holds: DSH's workspaces in its own order, and the ungrouped bucket last —
    * the pile of sessions belonging to no workspace, which DSH itself calls "ungrouped". */
   const rows: readonly WorkspaceRow[] = React.useMemo(() => {
     const list: WorkspaceRow[] = items.map((item) => ({ workspaceId: item.workspaceId, title: item.title, path: item.path }))
-    list.push({ workspaceId: '', title: t('workspace.ungrouped'), path: '' })
+    if (!sessionless) list.push({ workspaceId: '', title: t('workspace.ungrouped'), path: '' })
     return list
-  }, [items, t])
+  }, [items, sessionless, t])
   const chosenAt = chosen === undefined ? items.length : items.indexOf(chosen)
   const matches = React.useMemo(() => workspaceMatches(rows, term), [rows, term])
 
@@ -217,7 +224,8 @@ export function WorkspacePicker(props: {
     setHot(standOn(event.target.value))
   }, [standOn])
 
-  const said = chosen === undefined || chosen.path.length === 0 ? chosen?.title ?? t('workspace.ungrouped') : chosen.path
+  const unpickedWord = sessionless ? t('workspace.unpicked') : t('workspace.ungrouped')
+  const said = chosen === undefined || chosen.path.length === 0 ? chosen?.title ?? unpickedWord : chosen.path
 
   return (
     <div className="superworker-space" ref={rootRef}>
@@ -232,8 +240,8 @@ export function WorkspacePicker(props: {
         onClick={() => { if (open) closeMenu(true); else openMenu() }}
         onKeyDown={onTriggerKeyDown}
       >
-        <SpaceMark kind={chosen === undefined ? 'ungrouped' : 'workspace'} />
-        <span className="superworker-space-name">{chosen?.title ?? t('workspace.ungrouped')}</span>
+        <SpaceMark kind={chosen === undefined && !sessionless ? 'ungrouped' : 'workspace'} />
+        <span className="superworker-space-name">{chosen?.title ?? unpickedWord}</span>
         <CaretMark open={open} />
       </button>
       <div className="superworker-space-menu" ref={menuRef} hidden={!open}>

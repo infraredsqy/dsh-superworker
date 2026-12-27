@@ -25,7 +25,7 @@ export const en: Readonly<Record<WordKey, string>> = {
   'panel.no-record.start': 'Quick start with /sw-route',
   'panel.ungrouped-empty': 'The ungrouped bucket holds no record; this session belongs to a workspace in the list.',
   'panel.unreadable': 'This workspace’s record cannot be read.',
-  'panel.no-session': 'No session is selected, so the workspace cannot be determined.',
+  'panel.no-workspace': 'No workspace is picked yet.',
 
   /* The pane-level crash guard's sentence (`pane-boundary.tsx`). The Chinese wording is the
    * reader's own, approved verbatim; this is its English rendering of the same sentence. */
@@ -41,6 +41,7 @@ export const en: Readonly<Record<WordKey, string>> = {
   /* ── The workspace selector ───────────────────────────────────────────────────────────────── */
   'workspace.aria': 'Workspace',
   'workspace.ungrouped': 'Ungrouped',
+  'workspace.unpicked': 'Pick a workspace',
   'workspace.search': 'Search workspaces by name or path',
   'workspace.search.clear': 'Clear search',
   'workspace.empty': 'No matching workspace',
@@ -925,6 +926,11 @@ export const en: Readonly<Record<WordKey, string>> = {
   'notice.ag.i2.desc': 'Antigravity cannot register a new workspace directory via API. Open the folder once in the app before first use or cross-host dispatch.',
   'notice.ag.i3.title': 'Keep the app open',
   'notice.ag.i3.desc': 'Auto-advance and cross-host dispatch require the local app to stay online. Keep Antigravity open while running.',
+  'notice.host.codex': 'Codex',
+  'notice.codex.i1.title': 'Read-only browsing',
+  'notice.codex.i1.desc': 'This host reads only: browse the record, the map and the pools. Writing the ledger, dispatching and changing settings live in the hosts that carry them.',
+  'notice.codex.i2.title': 'Pick the workspace to browse',
+  'notice.codex.i2.desc': 'The panel is not bound to a conversation. Pick a workspace at the top to browse its record; switching never mixes one frame into another.',
   'tour.notice.title': 'Before You Start',
   'tour.notice.hint.lead': '* Click',
   'tour.notice.hint.tail': 'at top right anytime to reopen',

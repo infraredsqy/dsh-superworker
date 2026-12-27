@@ -500,6 +500,8 @@ function CollapsibleGroup(props: {
 export function ModulesTree(props: {
   readonly port?: PanelPort | undefined
   readonly host?: PanelHost | undefined
+  /** The seat reads only: the display preferences stay; the machine layer's groups stand down. */
+  readonly readonly?: boolean | undefined
   /** The live catalogue the machine's model row offers: the reading's own routes, or none while it is unread. */
   readonly routes: readonly ModelRoute[]
   readonly mapStyle: MapStyle
@@ -676,6 +678,7 @@ export function ModulesTree(props: {
         />
       </CollapsibleGroup>
 
+      {props.readonly === true ? null : (
       <CollapsibleGroup id="interop" title={t('settings.advanced.group.interop')}>
         <CollapsibleModule
           id="interop"
@@ -758,7 +761,10 @@ export function ModulesTree(props: {
           </CollapsibleModule>
         ) : null}
       </CollapsibleGroup>
+      )}
 
+      {props.readonly === true ? null : (
+      <>
       <CollapsibleGroup id="general" title={t('settings.advanced.group.general')}>
         <CollapsibleModule
           id="core"
@@ -848,6 +854,8 @@ export function ModulesTree(props: {
           <React.Fragment key={plugin.id}>{pluginCardOf(plugin)}</React.Fragment>
         ))}
       </CollapsibleGroup>
+      </>
+      )}
 
       {props.machine.failure === null ? null : (
         <p className="superworker-settings-msg" role="status">
@@ -855,6 +863,7 @@ export function ModulesTree(props: {
         </p>
       )}
 
+      {props.readonly === true ? null : (
       <div className="superworker-settings-adv-footer">
         <span className="superworker-settings-adv-note">{t('settings.advanced.footer')}</span>
         <button
@@ -871,6 +880,7 @@ export function ModulesTree(props: {
           {t('settings.advanced.reset')}
         </button>
       </div>
+      )}
 
       {confirmReset ? (
         <div className="superworker-settings-confirm-bar" role="region" aria-live="polite">
