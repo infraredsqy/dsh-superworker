@@ -270,6 +270,7 @@ test('a sessionless seat reads nothing before a workspace is picked, then reads 
     await until(() => port.watchCalls.length === 2, 'switching did not open the second channel')
     assert.equal(port.watchCalls[1].workspaceRoot, ROOT_B, 'the second channel opened on another root than the pick')
     await until(() => port.disposedCount === 1, 'switching did not release the previous channel')
+    assert.ok(!drawnTitles(container).includes(TITLE_A), 'the new pick still shows the old record while its first frame is pending')
     port.push(frameOf(ROOT_B, record({
       nodes: { n2: node({ title: TITLE_B, status: 'todo', cycle: 'c2', created_at: '2026-03-01T00:00:00.000Z' }) },
       cycles: [cycle({ id: 'c2', title: 'line b', nodes: ['n2'], created_at: '2026-03-01T00:00:00.000Z', updated_at: '2026-03-01T00:00:00.000Z' })],
@@ -277,10 +278,14 @@ test('a sessionless seat reads nothing before a workspace is picked, then reads 
     await until(() => drawnTitles(container).includes(TITLE_B), 'the switched workspace record did not reach the board')
     await until(() => !drawnTitles(container).includes(TITLE_A), 'the previous workspace record stayed drawn after the switch')
 
+    container.querySelector('#map-refresh').click()
+    await until(() => port.watchCalls.length === 3, 'refresh did not re-open the current channel')
+    assert.ok(drawnTitles(container).includes(TITLE_B), 'refreshing the same pick blanked the board')
+
     /* Unmount is the last release. */
     handle.unmount()
     await until(() => container.querySelector('.superworker-page') === null, 'unmount left the panel on the page')
-    assert.equal(port.disposedCount, 2, 'unmount did not release the open channel')
+    assert.equal(port.disposedCount, 3, 'unmount did not release the open channel')
   })
 })
 

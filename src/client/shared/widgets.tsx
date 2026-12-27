@@ -815,7 +815,9 @@ export function CommitNumberInput(props: {
    * lands after a commit brings the reading's copy back, even when that copy reads as it did
    * before (a write the engine answers with the value the box already stood at). */
   const [editing, setEditing] = React.useState(false)
-  React.useEffect(() => { if (!editing) setText(resting) }, [resting, props.revision])
+  /* Settle the reading before the field accepts input. A deferred reset on a newly mounted
+   * workspace can otherwise overwrite the first keystroke. */
+  React.useLayoutEffect(() => { if (!editing) setText(resting) }, [resting, props.revision])
   const commit = (): void => {
     if (props.pending === true) return
     setEditing(false)

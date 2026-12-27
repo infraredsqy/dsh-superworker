@@ -27,7 +27,7 @@ import {
   readStage,
   strandedCycleOf,
 } from '../../model/index.ts'
-import type { SuperworkerReading } from '../../host/contract.ts'
+import type { SuperworkerFrame, SuperworkerReading } from '../../host/contract.ts'
 import type { Load as LoadOf } from '../shared/outcome.ts'
 import type { PanelPort } from '../seams/data.ts'
 import type { ViewId } from '../seams/prefs.ts'
@@ -155,30 +155,36 @@ export function useFrameChannel(options: {
   readonly tab: ViewId
 }): FrameChannel {
   const { port, sessionId, workspaceRoot, pickedNone, tab } = options
-  const [load, setLoad] = React.useState<FrameLoad>({ phase: 'loading' })
-  const [notes, setNotes] = React.useState<Readonly<Record<string, string>>>(NO_NOTES)
-  /* Where each node was born: the conversation that created it. A different question from `notes`,
-     which names the session that works the node — a card's press goes to the birthplace, a window is
-     drawn only for a working session. Kept in one state so the two can never stand in for each other. */
-  const [birthplaces, setBirthplaces] = React.useState<Readonly<Record<string, string>>>(NO_NOTES)
-  /* The dispatch claims and the live-agent roster: the two machine-side facts the stranded reading
-     judges. An unreadable reading holds neither fact, and an unknown roster (null) never reads as
-     "gone". */
-  const [claims, setClaims] = React.useState<Readonly<Record<string, string>>>(NO_CLAIMS)
-  /* The handoff tickets on disk, keyed by node: a cell present here handed a verdict in. Together with
-     the node's own state it is how a stopped conversation is told from one that stopped before
-     delivering — the conversation's log cannot make that distinction (its last turn reads `completed`
-     either way), which is exactly the case this reading exists for. */
-  const [tickets, setTickets] = React.useState<Readonly<Record<string, string>>>(NO_TICKETS)
-  /* The per-node background relay faults read off the session side, verbatim keyed by file name. */
-  const [relayFaultsRaw, setRelayFaultsRaw] = React.useState<Readonly<Record<string, string>> | undefined>(undefined)
-  /* Node ids carrying a non-empty `.superworker/nodes/<id>/config.json` override file. */
-  const [nodeConfigs, setNodeConfigs] = React.useState<ReadonlySet<string>>(NO_NODE_CONFIGS)
-  const [alive, setAlive] = React.useState<ReadonlySet<string> | null>(null)
-  /* Whether the record's session side has answered on this pass. An empty set of notes is only "the
-     record names no session" once it has: before that it means "not read yet", and the overview's
-     empty stage would say the wrong one of its three sentences for a beat and take it back. */
-  const [sessionsRead, setSessionsRead] = React.useState(false)
+  /* A refresh can keep its last frame. A new pick must lose both halves of the old frame
+   * in the same render as the picker changes. Key by the request, since a worktree's answer
+   * can name the main repository and an empty root can resolve through the session. */
+  const source = React.useMemo(
+    () => pickedNone || (!sessionId && !workspaceRoot) ? null : { sessionId: sessionId ?? '', workspaceRoot },
+    [sessionId, workspaceRoot, pickedNone],
+  )
+  const [held, setHeld] = React.useState<{ source: NonNullable<typeof source>; frame: SuperworkerFrame } | null>(null)
+  const frame = held?.source === source ? held.frame : null
+  const load: FrameLoad = source === null
+    ? { phase: 'no-workspace' }
+    : frame !== null && frame.reading !== null
+      ? { phase: 'ok', reading: frame.reading, space: frame.workspaceRoot }
+      : frame?.failure !== undefined
+        ? { phase: 'failed', failure: { code: 'transport-failed', ...(frame.failure.detail !== undefined ? { detail: frame.failure.detail } : {}) } }
+        : { phase: 'loading' }
+
+  /* A missing session side means nobody has read it yet. An empty one means nobody was named. */
+  const sessions = frame?.sessions ?? null
+  const sessionsRead = sessions !== null
+  const notes = React.useMemo(() => sessions === null ? NO_NOTES : readSessions(sessions.notes), [sessions])
+  const birthplaces = React.useMemo(() => sessions === null ? NO_NOTES : readBirthplaces(sessions.notes), [sessions])
+  const claims = sessions?.claims ?? NO_CLAIMS
+  const tickets = sessions?.tickets ?? NO_TICKETS
+  const relayFaultsRaw = React.useMemo(() => sessions === null ? undefined : sessions.relayFaults ?? {}, [sessions])
+  const nodeConfigs = React.useMemo(
+    () => sessions?.nodeConfigs?.length ? new Set(sessions.nodeConfigs) : NO_NODE_CONFIGS,
+    [sessions],
+  )
+  const alive = React.useMemo(() => sessions === null || sessions.alive === null ? null : new Set(sessions.alive), [sessions])
   /* The session-event windows behind the overview: one external store, read the same way every
      pushed state here is read — its durable events and, beside them, the windows' transient live
      chunks (the streaming step's own half, redrawn at the animation frame by the forwarding half).
@@ -189,77 +195,27 @@ export function useFrameChannel(options: {
   /* Which moment the read happened at: fixed on the fetch beat. Everything displays by it — the
      reading already carries this moment; "now" is never fetched separately. It is the frame's moment
      and only ever the frame's: the stopwatch beat below does not move it. */
-  const [at, setAt] = React.useState<Date>(() => new Date())
+  const at = React.useMemo(() => new Date(frame?.at ?? Date.now()), [frame])
   /* The stopwatch beat's own moment, in epoch milliseconds: the one reading a running span is measured
      to while the frames stand still. It is deliberately *not* `at` — see the beat's own note below. */
   const [now, setNow] = React.useState<number>(() => Date.now())
   const [tick, setTick] = React.useState(0)
 
-  /* The one channel: every reading this panel draws arrives as a frame — the five records and the
-   * record's session side, read together at one moment by the host and pushed whenever they change
-   * (a word writing files, a session starting or ending, this panel's own write). So there is no
-   * fetch beat to keep in step with anything: the panes render one fact, and the frame's own moment
-   * (`at`) is what every display is measured from. A frame whose halves could not be read leaves the
-   * last good reading in place and states the refusal, rather than drawing an invented empty one.
-   *
-   * The effect re-subscribes when the workspace changes and after a write of ours lands (`tick`):
-   * on a host with a stream the pump has already sent the new frame, and this only re-arms; on a
-   * deployment without one, the re-arm is what re-reads. */
+  /* A write or a manual refresh re-arms the same source on hosts without a live stream. */
   React.useEffect(() => {
-    if (sessionId === undefined || sessionId.length === 0) {
-      /* A seat with no session reads only a workspace it named: the host resolves an empty root
-       * through the session side, and there is no session to fall back through — so before the
-       * reader picks one, nothing is read and the stage says the pick is missing. */
-      if (workspaceRoot.length === 0) {
-        setLoad((held) => (held.phase === 'no-workspace' ? held : { phase: 'no-workspace' }))
-        return undefined
-      }
-    } else if (pickedNone) {
-      return undefined
-    }
+    setHeld((previous) => previous?.source === source && previous.frame.reading !== null ? previous : null)
+    if (source === null) return
     let live = true
-    setLoad((held) => (held.phase === 'ok' ? held : { phase: 'loading' }))
-    const off = port.watch(sessionId ?? '', workspaceRoot, (frame) => {
+    const off = port.watch(source.sessionId, source.workspaceRoot, (next) => {
       if (!live) return
-      setAt(new Date(frame.at))
-      setNow(frame.at)
-      if (frame.reading !== null) {
-        setLoad({ phase: 'ok', reading: frame.reading, space: frame.workspaceRoot })
-      } else if (frame.failure !== undefined) {
-        setLoad({ phase: 'failed', failure: { code: 'transport-failed', ...(frame.failure.detail !== undefined ? { detail: frame.failure.detail } : {}) } })
-      }
-      /* The session side arrives on the same frame: notes, the dispatch claims, and the live roster
-       * the stranded reading judges. A refused half is no reading at all — the overview keeps its
-       * silence rather than claiming the record names nothing when the truth is that nobody looked. */
-      if (frame.sessions === null) {
-        setNotes(NO_NOTES)
-        setBirthplaces(NO_NOTES)
-        setClaims(NO_CLAIMS)
-        setTickets(NO_TICKETS)
-        setRelayFaultsRaw(undefined)
-        setNodeConfigs(NO_NODE_CONFIGS)
-        setAlive(null)
-        setSessionsRead(false)
-        return
-      }
-      setNotes(readSessions(frame.sessions.notes))
-      setBirthplaces(readBirthplaces(frame.sessions.notes))
-      setClaims(frame.sessions.claims)
-      setTickets(frame.sessions.tickets ?? NO_TICKETS)
-      setRelayFaultsRaw(frame.sessions.relayFaults ?? {})
-      setNodeConfigs(
-        frame.sessions.nodeConfigs === undefined || frame.sessions.nodeConfigs.length === 0
-          ? NO_NODE_CONFIGS
-          : new Set(frame.sessions.nodeConfigs),
-      )
-      setAlive(frame.sessions.alive === null ? null : new Set(frame.sessions.alive))
-      setSessionsRead(true)
+      setNow(next.at)
+      setHeld({ source, frame: next })
     })
     return () => {
       live = false
       off()
     }
-  }, [port, sessionId, workspaceRoot, tick, pickedNone])
+  }, [port, source, tick])
 
   const reading = load.phase === 'ok' ? load.reading : null
   /* The record this drawing's reading was read for, and the identity of the overview's page. The
