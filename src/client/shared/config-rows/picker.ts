@@ -95,6 +95,8 @@ export function defaultRouteOfFolded(model: PickerModel): string {
 function pickerModelsOf(routes: readonly ModelRoute[]): readonly PickerModel[] {
   const pools = new Map<string, { bare?: ModelRoute; variants: { route: ModelRoute; effort: string }[] }>()
   for (const route of routes) {
+    // A providerless catalog supplies opaque native IDs and separate effort metadata.
+    if (!route.provider) continue
     const parsed = effortVariantOf(route.model)
     if (parsed === null) continue
     const pool = pools.get(parsed.base) ?? { variants: [] }
@@ -154,7 +156,7 @@ function pickerModelsOf(routes: readonly ModelRoute[]): readonly PickerModel[] {
     }
     if (consumed.has(route)) continue
     out.push({
-      value: `${route.provider}/${route.model}`,
+      value: route.provider ? `${route.provider}/${route.model}` : route.model,
       name: route.name,
       ...(route.efforts === undefined ? {} : { efforts: route.efforts }),
       ...(route.defaultEffort === undefined ? {} : { defaultEffort: route.defaultEffort }),

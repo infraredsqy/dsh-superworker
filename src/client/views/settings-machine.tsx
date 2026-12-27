@@ -544,13 +544,15 @@ export function ModulesTree(props: {
     if (started) props.machine.refresh()
   }
 
-  const factory = PANEL_PREF_DEFAULTS.disabledPlugins
+  // Codex starts with all bundled plugins available. Its launcher owns the inbound door.
+  const hasDoorSettings = props.host !== 'codex'
+  const factory = props.host === 'codex' ? [] : PANEL_PREF_DEFAULTS.disabledPlugins
   const pluginsAtFactory = factory.length === disabledSet.size && factory.every((id) => disabledSet.has(id))
   const anyGlobalEntry = Object.values(entries).some((entry) => entry.layer === 'global')
   const atFactory = pluginsAtFactory
     && props.mapStyle === PANEL_PREF_DEFAULTS.mapStyle
-    && props.inboundDoor === PANEL_PREF_DEFAULTS.inboundDoor
-    && props.requireExplicitModel === PANEL_PREF_DEFAULTS.requireExplicitModel
+    && (!hasDoorSettings || (props.inboundDoor === PANEL_PREF_DEFAULTS.inboundDoor
+      && props.requireExplicitModel === PANEL_PREF_DEFAULTS.requireExplicitModel))
     && !anyGlobalEntry
 
   /* One plugin's limit or extra row: the row table names and kinds it, the plugin's own state
@@ -680,7 +682,7 @@ export function ModulesTree(props: {
 
       {props.readonly === true ? null : (
       <CollapsibleGroup id="interop" title={t('settings.advanced.group.interop')}>
-        <CollapsibleModule
+        {hasDoorSettings && <CollapsibleModule
           id="interop"
           title={t('settings.interop.inbound.name')}
           desc={t('settings.interop.inbound.desc')}
@@ -708,7 +710,7 @@ export function ModulesTree(props: {
               onClick={() => props.write(PANEL_PREF_FIELDS.requireExplicitModel, !props.requireExplicitModel)}
             />
           </div>
-        </CollapsibleModule>
+        </CollapsibleModule>}
 
         <CollapsibleModule
           id="roster"
@@ -905,8 +907,10 @@ export function ModulesTree(props: {
                 setResetStarted(true)
                 props.write(PANEL_PREF_FIELDS.disabledPlugins, [...factory])
                 props.write(PANEL_PREF_FIELDS.mapStyle, PANEL_PREF_DEFAULTS.mapStyle)
-                props.write(PANEL_PREF_FIELDS.inboundDoor, PANEL_PREF_DEFAULTS.inboundDoor)
-                props.write(PANEL_PREF_FIELDS.requireExplicitModel, PANEL_PREF_DEFAULTS.requireExplicitModel)
+                if (hasDoorSettings) {
+                  props.write(PANEL_PREF_FIELDS.inboundDoor, PANEL_PREF_DEFAULTS.inboundDoor)
+                  props.write(PANEL_PREF_FIELDS.requireExplicitModel, PANEL_PREF_DEFAULTS.requireExplicitModel)
+                }
                 props.machine.resetAll()
               }}
             >

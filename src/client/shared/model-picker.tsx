@@ -546,6 +546,8 @@ export function ModelPicker(props: {
                         aria-selected={picked}
                         className={`superworker-mdlg-row${at === hot ? ' is-hot' : ''}`}
                         title={row.folded !== null ? row.folded.name : row.value === null ? row.name : row.value}
+                        // Keep focus in the search field until the click commits the option.
+                        onMouseDown={(event) => event.preventDefault()}
                         onClick={() => pickModelRow(at)}
                         onMouseMove={() => { if (at !== hot) setHot(at) }}
                       >
@@ -584,6 +586,7 @@ export function ModelPicker(props: {
                     className={`superworker-mdlg-row${option.kind === 'default' ? ' is-quiet' : ''}${at === effortHot ? ' is-hot' : ''}`}
                     data-effort={option.effort ?? ''}
                     title={optionWord}
+                    onMouseDown={(event) => event.preventDefault()}
                     onClick={() => pickEffortOption(option)}
                     onMouseMove={() => { if (at !== effortHot) setEffortHot(at) }}
                   >

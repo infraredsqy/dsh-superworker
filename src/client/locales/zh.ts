@@ -564,6 +564,7 @@ export const zh = {
   'config.row.model.name': '本机模型',
   'config.row.model.caption': '本项目各管线在本机 DSH 上使用的模型，仅对本机生效，其余宿主各自独立配置',
   'config.row.model.caption.antigravity': '本项目各管线在本机 Antigravity 上使用的模型，仅对本机生效，其余宿主各自独立配置',
+  'config.row.model.caption.codex': '本项目各管线在本机 Codex 上使用的模型，仅对本机生效，其余宿主各自独立配置',
   'config.row.host.name': '默认执行宿主',
   'config.row.host.caption': '本项目各管线默认派发到的执行宿主（如 dsh 或 antigravity），留空则由当前驱动宿主负责；这一项跟机器走，不写进项目文件',
   /* The line category's rows: the engine's own line-layer knobs, then the kit's, the per-node
@@ -576,6 +577,7 @@ export const zh = {
   'config.line.row.model.name': '本机模型',
   'config.line.row.model.caption': '该管线的会话在本机 DSH 上使用的模型，留空则继承项目配置',
   'config.line.row.model.caption.antigravity': '该管线的会话在本机 Antigravity 上使用的模型，留空则继承项目配置',
+  'config.line.row.model.caption.codex': '该管线的会话在本机 Codex 上使用的模型，留空则继承项目配置',
   'config.line.row.host.name': '指定宿主',
   'config.line.row.host.caption': '该管线默认派发到的执行宿主（如 dsh 或 antigravity），留空则沿用当前驱动宿主',
   /* The route control's one non-route choice: a line inherits the project's route, and the project's
@@ -583,6 +585,7 @@ export const zh = {
   'config.model.inherit': '继承项目配置',
   'config.model.host-default': '跟随 DSH 默认模型',
   'config.model.host-default.antigravity': '跟随 Antigravity 默认模型',
+  'config.model.host-default.codex': '跟随 Codex 默认模型',
   /* The model + thinking-effort picker: the floating layer's two standing rows, its drill views,
    * and the effort row's own three states — the two states a model with no levels and no model at
    * all say in words, never by hiding the row. */
@@ -631,6 +634,7 @@ export const zh = {
    * borrows the line's copy. */
   'config.node.row.model.caption': '该节点的会话在本机 DSH 上使用的模型，留空则继承上级配置',
   'config.node.row.model.caption.antigravity': '该节点的会话在本机 Antigravity 上使用的模型，留空则继承上级配置',
+  'config.node.row.model.caption.codex': '该节点的会话在本机 Codex 上使用的模型，留空则继承上级配置',
   'config.node.row.host.caption': '该节点派发到的执行宿主（如 dsh 或 antigravity），留空则沿用驱动宿主',
   'config.node.row.parallel.name': '并发数',
   'config.node.row.parallel.caption': '该节点同时执行的会话数量，留空则继承上级配置',
@@ -1003,10 +1007,12 @@ export const zh = {
   'notice.ag.i3.title': '保持应用开启',
   'notice.ag.i3.desc': '自动推进与跨宿主派发依赖本机应用在线，运行期间请保持 Antigravity 打开。',
   'notice.host.codex': 'Codex',
-  'notice.codex.i1.title': '只读浏览',
-  'notice.codex.i1.desc': '此宿主当前只读：可浏览记录、地图与各池；写台账、派发与改配置请回到承载它的宿主应用。',
-  'notice.codex.i2.title': '先选要浏览的工作区',
-  'notice.codex.i2.desc': '面板不依附某条会话；在顶部选择一个工作区后即可浏览它的记录，切换时不会串读。',
+  'notice.codex.launch.title': '用 SuperWorker Desktop 启动 Codex',
+  'notice.codex.launch.desc': '共享模式可自动接单，但助手暂时无法读取其他聊天。要用这类功能，请完全退出后从原入口启动。',
+  'notice.codex.workspace.title': '核对顶部选中的工作区',
+  'notice.codex.workspace.desc': '项目设置、指令和灵感会保存在这里。首次接单时，Codex 可能会询问你是否信任该文件夹。',
+  'notice.codex.permissions.title': '检查新聊天的权限',
+  'notice.codex.permissions.desc': '子对话沿用 Codex 权限。「完全访问」允许助手直接改文件、运行命令，请仅在可信环境下开启。',
   'tour.notice.title': '运行前的小须知',
   'tour.notice.hint.lead': '* 随时点右上角',
   'tour.notice.hint.tail': '再次查看本须知',

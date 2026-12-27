@@ -776,6 +776,15 @@
   grid-template-columns: 1fr;
   row-gap: 20px;
 }
+.superworker-page .superworker-tour-mask:has(.superworker-tour-scene.is-on .superworker-notice-stage[data-host='codex']) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.superworker-page .superworker-notice-stage[data-host='codex'] .superworker-notice-grid {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: safe center;
+  padding-block: 10px;
+  row-gap: 12px;
+}
 .superworker-page .superworker-notice-item {
   display: flex; flex-direction: column; gap: 4px;
   min-width: 0;

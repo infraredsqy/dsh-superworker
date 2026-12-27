@@ -34,8 +34,9 @@ const HOST_SPECS: Record<PanelHost, { readonly name: WordKey; readonly items: re
   codex: {
     name: 'notice.host.codex',
     items: [
-      { title: 'notice.codex.i1.title', desc: 'notice.codex.i1.desc' },
-      { title: 'notice.codex.i2.title', desc: 'notice.codex.i2.desc' },
+      { title: 'notice.codex.launch.title', desc: 'notice.codex.launch.desc' },
+      { title: 'notice.codex.workspace.title', desc: 'notice.codex.workspace.desc' },
+      { title: 'notice.codex.permissions.title', desc: 'notice.codex.permissions.desc' },
     ],
   },
 }

@@ -377,7 +377,7 @@ test('a read-only codex seat draws the record and sends no write request, whatev
     noticeDoor.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
     await until(() => container.querySelector('.superworker-tour.is-notice') !== null, 'the notice modal did not open')
     assert.equal(container.querySelector('.superworker-notice-stage')?.getAttribute('data-host'), 'codex', 'the notice did not dress for codex')
-    assert.equal(container.querySelectorAll('.superworker-notice-item').length, 2, 'the codex notice did not carry its items')
+    assert.equal(container.querySelectorAll('.superworker-notice-item').length, 3, 'the codex notice did not carry its items')
     container.querySelector('.superworker-tour.is-notice .superworker-tour-btn.is-primary')?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
     await until(() => container.querySelector('.superworker-tour.is-notice') === null, 'the notice modal did not close')
 

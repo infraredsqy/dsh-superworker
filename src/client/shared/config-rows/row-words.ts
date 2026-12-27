@@ -24,6 +24,12 @@ const MODEL_ANTIGRAVITY_CAPTIONS: Readonly<Partial<Record<WordKey, WordKey>>> = 
   'config.node.row.model.caption': 'config.node.row.model.caption.antigravity',
 }
 
+const MODEL_CODEX_CAPTIONS: Readonly<Partial<Record<WordKey, WordKey>>> = {
+  'config.row.model.caption': 'config.row.model.caption.codex',
+  'config.line.row.model.caption': 'config.line.row.model.caption.codex',
+  'config.node.row.model.caption': 'config.node.row.model.caption.codex',
+}
+
 /** The empty word that carries the host's own name, per host: the panel's own default, never another harness's. */
 const MODEL_ANTIGRAVITY_EMPTY_WORDS: Readonly<Partial<Record<WordKey, WordKey>>> = {
   'config.model.host-default': 'config.model.host-default.antigravity',
@@ -41,6 +47,7 @@ export function emptyWordOf(scope: ConfigScope, host: string = LOCAL_HOST): Word
     : scope === 'line'
       ? 'config.model.inherit'
       : 'config.model.host-default'
+  if (host === 'codex' && base === 'config.model.host-default') return 'config.model.host-default.codex'
   return host === 'antigravity' ? MODEL_ANTIGRAVITY_EMPTY_WORDS[base] ?? base : base
 }
 
@@ -53,7 +60,8 @@ export function rowCapabilityNote(key: string, host: PanelHost = LOCAL_HOST): Wo
 }
 
 export function rowWords(t: Translate, row: ConfigRow, host: PanelHost = LOCAL_HOST): { readonly name: string; readonly caption: string } {
-  const captionKey = host === 'antigravity' ? (MODEL_ANTIGRAVITY_CAPTIONS[row.caption] ?? row.caption) : row.caption
+  const captions = host === 'antigravity' ? MODEL_ANTIGRAVITY_CAPTIONS : host === 'codex' ? MODEL_CODEX_CAPTIONS : undefined
+  const captionKey = captions?.[row.caption] ?? row.caption
   return { name: row.name === null ? row.key : t(row.name), caption: t(captionKey) }
 }
 
