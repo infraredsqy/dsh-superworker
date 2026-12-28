@@ -35,7 +35,7 @@ type DoctorVerbs = Pick<ConductorNamespace, 'pluginCommand' | 'pluginCommands' |
 
 /** The check-up and plugin-surface verbs: `doctor`, the plugin command route/listing and `preflight`. */
 export function conductorDoctorVerbs(ctx: ConductorContext): DoctorVerbs {
-  const { root, paths, options } = ctx;
+  const { root, paths, options, executor } = ctx;
 
   return {
     pluginCommand: async (input) => {
@@ -123,7 +123,7 @@ export function conductorDoctorVerbs(ctx: ConductorContext): DoctorVerbs {
         modelsCatalog: options.modelsCatalog,
         pluginsDir: options.pluginsDir,
         disabledPlugins: options.disabledPlugins,
-        forkCapable: await ctx.reviewFork(cycle.id),
+        forkCapable: executor?.reviewFork,
       });
     },
   };

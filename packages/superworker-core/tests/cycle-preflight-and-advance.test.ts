@@ -177,17 +177,17 @@ describe('cycle preflight', () => {
     expect(agCheck.remediation).toContain('review_auto');
     expect(agCheck.remediation).toContain('off');
 
-    const dshOk = await answer(['cycle', 'preflight', 'rev-warn', '--json'], {
+    const dshMissing = await answer(['cycle', 'preflight', 'rev-warn', '--json'], {
       root,
       homeDir,
       pluginsDir,
       drivingHost: 'dsh',
       preflightHost: async ({ host }) => [{ check: `${host}-ok`, severity: 'ok', summary: `${host} ready` }],
     });
-    expect(dshOk.code).toBe(0);
-    const dshReport = JSON.parse(dshOk.stdout);
-    expect(dshReport.status).toBe('ok');
-    expect(dshReport.hosts.flatMap((h: any) => h.checks).some((c: any) => c.check === 'review-auto-fork-unavailable')).toBe(false);
+    expect(dshMissing.code).toBe(0);
+    const dshReport = JSON.parse(dshMissing.stdout);
+    expect(dshReport.status).toBe('warn');
+    expect(dshReport.hosts.flatMap((h: any) => h.checks).some((c: any) => c.check === 'review-auto-fork-unavailable')).toBe(true);
 
     await recordRouteSession(root, 'rev-warn', 'codex-plan', 'codex');
     const preflightHost = async () => [{ check: 'online', severity: 'ok' as const, summary: 'ready' }];

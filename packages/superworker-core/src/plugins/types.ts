@@ -313,8 +313,8 @@ export interface PluginMaintenanceWords {
  * a plugin therefore cannot read behind the project.
  */
 export interface PluginContext {
-  /** Whether the current cycle's host-bound route can be forked, or undefined for the legacy check. */
-  reviewFork?(): Promise<boolean | undefined>;
+  /** The reason the current cycle cannot fork a local review, or null when it can. */
+  reviewForkBlock?(): Promise<string | null>;
   /** The project root (the spelling open received, as it is). */
   readonly root: string;
   /** Whether this round is a rehearsal (`--dry-run`), and the door being asked is its preview: the context can read, and `run` refuses. */

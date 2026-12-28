@@ -238,7 +238,7 @@ export interface ContextOptions {
   readonly sig?: unknown;
   readonly dag?: PluginGraphSnapshot;
   readonly target?: PluginInsertTarget | null;
-  readonly reviewFork?: PluginContext['reviewFork'];
+  readonly reviewForkBlock?: PluginContext['reviewForkBlock'];
   /**
    * Whether this round is a rehearsal: the context then carries `preview: true`, and `run` refuses (its
    * effect belongs to the real timing). The read side — knobs, readings, `nodesInsertedBy`, `capture` —
@@ -427,7 +427,7 @@ export function createContext(options: ContextOptions): PluginContext {
         }
       : async (argv) => (await routeCommand(argv, folders, context, warnings, (await tables).routable)).ran,
     specPath: (nodeIdIn: string) => nodeSpecPath(paths, nodeIdIn),
-    ...(options.reviewFork === undefined ? {} : { reviewFork: options.reviewFork }),
+    ...(options.reviewForkBlock === undefined ? {} : { reviewForkBlock: options.reviewForkBlock }),
     base: BASE,
   };
 

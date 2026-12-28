@@ -3,10 +3,10 @@ import { envModel } from './env';
 import { effortsOf } from './hosts/catalog';
 import type { HostModelsReading } from './hosts/types';
 import { cycleHost } from './cycles';
-import { isJsonObject, messageOf } from './fs-helpers';
+import { messageOf } from './fs-helpers';
 import { readGraphSnapshot } from './graph';
-import { readJsonFile } from './jsonio';
-import { hostCapabilityPath, recordPaths, type RecordPaths } from './paths';
+import { recordPaths } from './paths';
+import { reviewForkBlock } from './conductor/review-fork.ts';
 import { pluginAssemblyOf } from './plugins/assembly';
 import type { CycleRecord } from './types';
 
@@ -74,41 +74,8 @@ export interface CyclePreflightOptions {
   readonly pluginsDir?: string;
   readonly disabledPlugins?: readonly string[];
   readonly declaredKnobs?: Readonly<Record<string, KnobSpec>>;
-  /** Explicit override for whether the driving host can fork a review session. */
+  /** The driving executor's declaration that it can fork a review session. */
   readonly forkCapable?: boolean;
-}
-
-async function canForkReviewSession(
-  paths: RecordPaths,
-  options: CyclePreflightOptions,
-): Promise<boolean> {
-  if (options.forkCapable !== undefined) return options.forkCapable;
-  let stated: Record<string, unknown> = {};
-  let hasStatement = false;
-  try {
-    const read = await readJsonFile(hostCapabilityPath(paths), 'host capability');
-    if (read.kind === 'present' && isJsonObject(read.value)) {
-      stated = read.value;
-      hasStatement = true;
-    }
-  } catch {
-    // Unreadable capability file is treated as not stated.
-  }
-  if (hasStatement) {
-    if (stated.fork === false) return false;
-    if (stated.fork === true) {
-      if (
-        options.drivingHost !== undefined
-        && typeof stated.host === 'string'
-        && stated.host !== ''
-        && stated.host !== options.drivingHost
-      ) {
-        return options.drivingHost === 'dsh';
-      }
-      return true;
-    }
-  }
-  return options.drivingHost === 'dsh';
 }
 
 function worstSeverity(severities: readonly PreflightSeverity[]): PreflightSeverity {
@@ -294,13 +261,16 @@ export async function preflightCycle(
       cycle: cycleId,
       declaredKnobs,
     });
-    if (chain['review_auto']?.value === 'on' && !(await canForkReviewSession(paths, options))) {
+    const reviewBlock = chain['review_auto']?.value === 'on'
+      ? await reviewForkBlock(root, cycleId, { ...options, reviewFork: options.forkCapable })
+      : null;
+    if (reviewBlock !== null) {
       const target = hosts.find((entry) => entry.host === fallbackHost) ?? hosts[0]!;
       target.checks.push({
         check: 'review-auto-fork-unavailable',
         severity: 'warn',
         summary:
-          `review_auto is "on", but the driving host (${options.drivingHost ?? 'unknown'}) cannot fork a review session; ` +
+          `review_auto is "on": ${reviewBlock}. ` +
           'cycle-drain auto acceptance will be skipped with a warning (single-node node_review_rounds is unaffected).',
         remediation:
           `Set review_auto to "off" on this cycle (superworker config set review_auto off --cycle ${cycleId}) ` +

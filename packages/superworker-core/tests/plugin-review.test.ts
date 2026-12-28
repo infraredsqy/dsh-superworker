@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { warningsOf } from '../src/conductor';
 import { open } from '../src/open';
+import { answer } from '../src/words/router';
 import { readRouteSession, recordRouteSession } from '../src/sessions';
 import { closer, installShippedPlugin, makeLab, putSignal, SCENE_SINCE, stageCycle, type PluginLab } from './helpers/plugin-lab';
 import { makePristineRig, type PristineRig } from './helpers/pristine';
@@ -129,6 +130,25 @@ function specOf(lab: PluginLab, nodeId: string): string {
 }
 
 describe('the drain inserts an acceptance round', () => {
+  it('an explicitly fork-capable DSH driver still reviews a legacy anchor without a host', async () => {
+    const { lab, work } = await seeded('sw-review-dsh-legacy-', { fork: false });
+    try {
+      expect(await lab.superworker.sessions.route('c1')).toEqual({ session: 'session-route' });
+      const host = open(lab.root, {
+        homeDir: lab.home,
+        drivingHost: 'dsh',
+        executor: { reviewFork: true, dispatch: async () => ({ sessionId: 'review-chat' }) },
+      });
+      await host.conductor.settle({ cycle: 'c1', node: work });
+      const [review] = await insertedRows(lab);
+      expect(review).toBeDefined();
+      const advanced = await host.conductor.advance({ cycle: 'c1' });
+      expect(advanced.dispatches.map(({ node_id }) => node_id)).toEqual([review!.id]);
+    } finally {
+      lab.cleanup();
+    }
+  });
+
   it.each(['codex', 'antigravity'])('scopes a host-bound review to its driver (%s)', async (drivingHost) => {
     const { lab, work } = await seeded('sw-review-scoped-');
     try {
@@ -444,6 +464,32 @@ describe('a line without fork grounds archives with one warning', () => {
 });
 
 describe('the route-session anchor record', () => {
+  it('looks up the caller only for an unanchored line in the verified project', async () => {
+    const first = makeLab('sw-review-origin-');
+    const second = makeLab('sw-review-other-');
+    try {
+      await first.superworker.ledger.init();
+      await second.superworker.ledger.init();
+      const node = await first.superworker.ledger.dag.add({ title: 'First node' });
+      const other = await second.superworker.ledger.dag.add({ title: 'Other node' });
+      await second.superworker.ledger.cycles.create({ id: 'c2' });
+      let lookups = 0;
+      const io = {
+        root: first.root, homeDir: first.home, callerSessionHost: 'codex',
+        callerSession: async () => { lookups++; return 'verified-chat'; },
+      };
+      expect((await answer(['cycle', 'create', 'c1'], io)).code).toBe(0);
+      expect((await answer(['cycle', 'add', 'c1', node.id], io)).code).toBe(0);
+      expect((await answer(['hold', other.id, '--cycle', 'c2', '--project', second.root], io)).code).toBe(0);
+      expect(lookups).toBe(1);
+      expect(await first.superworker.sessions.route('c1')).toEqual({ session: 'verified-chat', host: 'codex' });
+      expect(await second.superworker.sessions.route('c2')).toBeNull();
+    } finally {
+      first.cleanup();
+      second.cleanup();
+    }
+  });
+
   it('first write wins: a later claimant changes nothing, and the answer says so', async () => {
     const lab = makeLab('sw-review-anchor-');
     try {

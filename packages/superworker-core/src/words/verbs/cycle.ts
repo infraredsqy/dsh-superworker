@@ -1,12 +1,12 @@
 /**
  * The cycle words: `hold` and the `cycle` group — the line of work, its claims and its path.
  */
-import { resolve } from 'node:path';
+import { realpathSync } from 'node:fs';
 import { cycleWhenShelved } from '../../cycles';
 import { readNodeTable } from '../../graph';
 import { recordPaths } from '../../paths';
 import { cycleDerivedState } from '../../planner';
-import { recordRouteSession } from '../../sessions';
+import { readRouteSession, recordRouteSession } from '../../sessions';
 import { EXIT, pyCompact, pyIndented, pyScalar, readCount, refuse, run, short, splitWords } from '../out';
 import type { WordsIO } from '../types';
 
@@ -27,10 +27,17 @@ function policyLine(policy: object): string {
  * and a failed note changes no answer (the anchor is never part of a word's own work).
  */
 async function noteRouteSession(call: { readonly root: string; readonly io: WordsIO }, cycleId: string): Promise<void> {
-  const session = call.io.callerSession;
-  if (session === undefined || session === '') return;
-  if (call.io.callerSessionHost !== undefined && resolve(call.root) !== resolve(call.io.root)) return;
+  const source = call.io.callerSession;
+  if (source === undefined || source === '') return;
   try {
+    if (call.io.callerSessionHost !== undefined) {
+      const left = realpathSync.native(call.root);
+      const right = realpathSync.native(call.io.root);
+      if (process.platform === 'win32' ? left.toLowerCase() !== right.toLowerCase() : left !== right) return;
+    }
+    if (typeof source === 'function' && await readRouteSession(call.root, cycleId) !== null) return;
+    const session = typeof source === 'function' ? await source() : source;
+    if (!session) return;
     await recordRouteSession(call.root, cycleId, session, call.io.callerSessionHost);
   } catch {
     /* The anchor is corroboration: a note that could not land is not this word's failure. */

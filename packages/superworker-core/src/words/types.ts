@@ -136,9 +136,10 @@ export interface WordsIO {
    * The session identity of the caller, when the caller is one (`session-…`, opaque to this layer):
    * the words that create or first bind a line note it as the line's route-session anchor
    * (`recordRouteSession`). A CLI caller hands none in and records nothing — the anchor is
-   * machine-local corroboration, never part of a word's answer.
+   * machine-local corroboration, never part of a word's answer. A host may defer its source lookup
+   * until the word has a target line that lacks an anchor.
    */
-  readonly callerSession?: string;
+  readonly callerSession?: string | (() => Promise<string | undefined>);
   /** Host of a verified, host-bound planning session. Omit for legacy anchors. */
   readonly callerSessionHost?: string;
   /**

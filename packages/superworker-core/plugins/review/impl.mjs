@@ -10,8 +10,7 @@
  *     await ctx.knob(name)      the effective value of one knob down the whole chain
  *     ctx.nodesInsertedBy(id)   the ids of unresolved nodes (todo or shelved) that one dedupe identity inserted
  *     await ctx.base.declaration(import.meta.url)   this folder's own declaration, parsed by the engine
- *     await ctx.base.hostCapability(ctx.root)       the host's fork statement and where it lives
- *     await ctx.base.readRouteSession(ctx.root, id) this line's route-session anchor, through the seam
+ *     await ctx.reviewForkBlock()  the shared decision about this line's fork source and host
  *     ctx.root / ctx.cycle / ctx.dag / ctx.specPath
  *
  * The declaration this file works from is read through that one seam (`base.declaration`): the engine
@@ -30,13 +29,9 @@
  *    that has already had its last allowed round archives the same way — the cap round was the
  *    last, and it was asked to pass or to shelve;
  * 3. the fork grounds: the acceptance rounds are dispatched by the host half from a live routing
- *    conversation (Fork, and from the second round a Compact first). Without a host that stated it
- *    can fork (its capability file) and without the line's route-session anchor, there is no ground
- *    to insert on: the plugin **lets the line archive** and raises — the raise is the one
- *    user-visible WARNING channel a plugin door has (`WARNING: plugin review failed: …`), so the skip
- *    is never silent. Both files are machine-local like the session files, both are read through the
- *    base (`hostCapability` / `readRouteSession`), and this folder spells neither `meta` nor a file
- *    name of its own: a landing that moves is one answer in the engine, not a silent loss here;
+ *    conversation (Fork, and from the second round a Compact first). The engine's fork decision
+ *    names a missing source or incapable host. The plugin lets the line archive and raises that
+ *    reason through the plugin door's user-visible warning;
  * 4. otherwise one `mode: auto` review node is offered, deduped by this plugin's own name: while one
  *    review node is still open the subgraph cannot drain, so rounds run strictly one after another.
  *
@@ -45,42 +40,12 @@
 
 import { reviewRoundOf } from './tools/round.mjs';
 
-// ── The one guard this judgement takes on its own line id ────────────────────
-// The route-session anchor of a line is one file inside the record tree, so the id the seam is asked
-// about has to be one file name. This is not a spelling of any landing (`base.readRouteSession` owns
-// that): it is the plugin's own "does this id address anything at all".
-
 /** A line id is one file name inside the record tree; anything else addresses nothing. */
 function safeSegment(value) {
   return typeof value === 'string' && value.length > 0 && value !== '.' && value !== '..' &&
     !value.includes('/') && !value.includes('\\')
     ? value
     : null;
-}
-
-/**
- * The fork grounds of one line, or the reason there are none: the host must have stated it can fork
- * (`fork: true`), and the line must carry a route-session anchor with a session id in it. `null`
- * when both hold; the reason sentence names the piece that is missing (and where it was looked for,
- * as the base hands both locations back).
- */
-async function forkGrounds(ctx, cycleId) {
-  const scoped = await ctx.reviewFork?.();
-  if (scoped !== undefined) {
-    return scoped ? null : 'the driving host cannot fork the local planning session for this line';
-  }
-  const host = await ctx.base.hostCapability(ctx.root);
-  if (!host.fork) {
-    return 'no host on this machine stated it can fork a review session from the routing ' +
-      `conversation (${host.path} is absent or carries fork:false), so the review round has no ` +
-      'ground to stand on';
-  }
-  const anchor = await ctx.base.readRouteSession(ctx.root, cycleId);
-  if (anchor.session === null) {
-    return `no route-session anchor is on record for this line (${anchor.path}), so ` +
-      'the first review round has no routing conversation to fork from';
-  }
-  return null;
 }
 
 // ── The judgement ────────────────────────────────────────────────────────────
@@ -125,7 +90,7 @@ export async function offer(ctx) {
   // the plugin door's one user-visible WARNING channel).
   const cycleId = safeSegment(ctx.cycle.id);
   if (cycleId === null) return null;
-  const grounds = await forkGrounds(ctx, cycleId);
+  const grounds = ctx.reviewForkBlock ? await ctx.reviewForkBlock() : 'review fork capability was not supplied';
   if (grounds !== null) {
     throw new Error(
       `${grounds}; the line archives without an acceptance-review round ` +

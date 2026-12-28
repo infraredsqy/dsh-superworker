@@ -31,9 +31,7 @@ type DispatchVerbs = Pick<
 export function conductorDispatchVerbs(ctx: ConductorContext): DispatchVerbs {
   const { root, paths, options, executor } = ctx;
   const reviewBlock = async (identity: string | undefined, cycle: string, host: string | undefined) =>
-    identity === 'review' && await ctx.reviewFork(cycle, host) === false
-      ? 'the acceptance review requires a fork of this line’s planning session on the driving host'
-      : undefined;
+    identity === 'review' ? ctx.reviewForkBlock(cycle, { targetHost: host }) : null;
 
   async function dispatchWithFault(
     input?: ConductorDispatchInput,
@@ -57,7 +55,7 @@ export function conductorDispatchVerbs(ctx: ConductorContext): DispatchVerbs {
       await ctx.refuseBlockedSchedule(cycle);
       const host = await ctx.hostOf(cycle, nodeId, input?.host);
       const reviewReason = await reviewBlock(known.inserted_by, cycleId, host);
-      if (reviewReason !== undefined) throw new RecordError('dispatch_blocked', paths.stateJson, reviewReason);
+      if (reviewReason !== null) throw new RecordError('dispatch_blocked', paths.stateJson, reviewReason);
       const {
         assembly,
         folders,
@@ -224,7 +222,7 @@ export function conductorDispatchVerbs(ctx: ConductorContext): DispatchVerbs {
       const prompt = launchPromptPath(paths, cycleId, nodeId);
       const host = await ctx.hostOf(cycle, nodeId, input?.host);
       const reviewReason = await reviewBlock(known.inserted_by, cycleId, host);
-      if (reviewReason !== undefined && !cell.started) blocked.push(reviewReason);
+      if (reviewReason !== null && !cell.started) blocked.push(reviewReason);
       const selection = await ctx.selectionOf(cycle, nodeId, input?.model, input?.effort, host);
       // The claim of an earlier dispatch is the first gate of the real call (`already_open` — no
       // gates, no preparation after it): the rehearsal names it in `blocked` instead of reading the
