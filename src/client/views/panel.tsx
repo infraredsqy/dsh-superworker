@@ -138,20 +138,11 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   /* The read-only seat: one fact the whole shell reads, so a host that cannot write never has a
    * write affordance to press. */
   const readonlySeat = props.readonly === true
-  /* Whether this mount carries a session identity at all. Without one the panel is the global
-   * browsing seat: the workspace selector drives the read alone, nothing is read before a
-   * workspace is picked, and the ungrouped bucket (a session-side reading) is not offered. */
+  /* The ungrouped bucket represents a session's own directory. */
   const hasSession = sessionId !== undefined && sessionId.length > 0
   /* Every word this pane prints comes from here. The translator reads the active language at call
    * time, so a redraw after a language switch says the new one without anything being re-created. */
   const t = useT()
-  /* The workspace selector at the top of the panel: the candidates are DSH's own list, the trigger
-   * and the search list are the picker view's, and the read goes to the picked workspace. The
-   * picked one lives only on this screen; the panel's own preferences have nothing to do with it,
-   * and no key is left in local storage. Before anything is picked it follows whichever bucket this
-   * session falls into; a session belonging to no workspace is "ungrouped", which is exactly this
-   * session's own root. The picker hands the row's id, `''` for the ungrouped bucket, and the
-   * bucket is spelled `null` here — an empty string is no workspace's id. */
   const workspaceStore = props.workspaces ?? NO_WORKSPACES
   const workspaceList = React.useSyncExternalStore(
     workspaceStore.subscribe,
@@ -162,11 +153,11 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   const mine = React.useMemo(() => workspaceOf(items, sessionId), [items, sessionId])
   const [pickedSpace, setPickedSpace] = React.useState<string | null | undefined>(undefined)
   const chosen = React.useMemo(() => {
-    if (pickedSpace === undefined) return mine
     if (pickedSpace === null) return undefined
-    /* The picked one is no longer in the list (deleted elsewhere): fall back to this session's own bucket. */
-    return items.find((item) => item.workspaceId === pickedSpace) ?? mine
-  }, [pickedSpace, mine, items])
+    return items.find((item) => item.workspaceId === pickedSpace)
+      ?? mine
+      ?? items.find((item) => item.workspaceId === workspaceList.defaultWorkspaceId)
+  }, [pickedSpace, mine, items, workspaceList.defaultWorkspaceId])
   /* The root handed to the host half: an empty string means nothing was picked, read by this session's own root. */
   const workspaceRoot = chosen?.path ?? ''
   /* The session belongs to some workspace yet the reader picked "ungrouped": ungrouped is no root,
@@ -741,7 +732,10 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
               items={items}
               chosenId={chosen?.workspaceId ?? ''}
               sessionless={!hasSession}
-              onPick={(workspaceId) => setPickedSpace(workspaceId.length === 0 ? null : workspaceId)}
+              onPick={(workspaceId) => {
+                setPickedSpace(workspaceId.length === 0 ? null : workspaceId)
+                workspaceStore.onPick?.(workspaceId)
+              }}
             />
             )}
           </div>

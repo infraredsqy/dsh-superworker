@@ -20,17 +20,19 @@ export interface WorkspaceChoice {
 export interface WorkspaceSnapshot {
   /** Workspaces in DSH's own order. */
   readonly items: readonly WorkspaceChoice[]
+  /** Optional host default when the panel has no matching source session. */
+  readonly defaultWorkspaceId?: string | undefined
 }
 
 /**
  * The gateway to DSH's workspace list.
  *
- * Only the two read methods: this layer never writes the list — creating, renaming, and deleting
- * are the business of DSH's own sidebar.
+ * Creating, renaming, and deleting are the business of the host's own sidebar.
  */
 export interface WorkspaceSource {
   getSnapshot(): WorkspaceSnapshot
   subscribe(listener: () => void): () => void
+  onPick?(workspaceId: string): void
 }
 
 /**

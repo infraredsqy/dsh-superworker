@@ -23,10 +23,8 @@
  *   host without a seam simply omits it.
  * - Workspace identity and session identity are separate. With a `sessionId` the panel reads that
  *   session's own workspace until the reader picks another. **Without a `sessionId`**, pass an
- *   explicit `workspaces` list: the picked workspace's path drives every read, nothing is read
- *   before a pick (an empty selection reads no workspace at all — never a guessed root), the
- *   ungrouped bucket is not offered, and switching or unmounting releases the previous
- *   subscription.
+ *   explicit `workspaces` list. The host can provide a default workspace from that list.
+ *   The workspace path drives the read, and switching releases the previous subscription.
  * - `readonly: true` is the read-only browsing seat. It draws the record — the map, the node
  *   detail, the pools, the instruction ledger and the in-panel navigation — and keeps the display
  *   preferences writable, but hides every ledger write, dispatch, consult door, business-settings
