@@ -160,7 +160,7 @@ export {
   starterPresetStanding,
 } from './presets';
 export type { PresetValue, StarterPresetName, StarterPresetStanding } from './presets';
-export type { SessionNoteRole, SessionNoteSummary, SessionShow, SessionsNamespace } from './sessions';
+export type { RouteSessionAnchor, SessionNoteRole, SessionNoteSummary, SessionShow, SessionsNamespace } from './sessions';
 export type { PreparedDispatch, PreparedNode } from './prepare';
 export type {
   AdvanceFailure,

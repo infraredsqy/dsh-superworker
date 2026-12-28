@@ -65,6 +65,10 @@ function safeSegment(value) {
  * as the base hands both locations back).
  */
 async function forkGrounds(ctx, cycleId) {
+  const scoped = await ctx.reviewFork?.();
+  if (scoped !== undefined) {
+    return scoped ? null : 'the driving host cannot fork the local planning session for this line';
+  }
   const host = await ctx.base.hostCapability(ctx.root);
   if (!host.fork) {
     return 'no host on this machine stated it can fork a review session from the routing ' +

@@ -123,6 +123,7 @@ export function conductorDoctorVerbs(ctx: ConductorContext): DoctorVerbs {
         modelsCatalog: options.modelsCatalog,
         pluginsDir: options.pluginsDir,
         disabledPlugins: options.disabledPlugins,
+        forkCapable: await ctx.reviewFork(cycle.id),
       });
     },
   };

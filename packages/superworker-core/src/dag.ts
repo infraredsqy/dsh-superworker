@@ -3,6 +3,7 @@ import { dagBatchVerbs } from './dag/batch.ts';
 import { createDagCore } from './dag/core.ts';
 import { dagReadVerbs } from './dag/read.ts';
 import { dagWriteVerbs } from './dag/write.ts';
+import { readNodeTable } from './graph.ts';
 import type { DagNamespace } from './ledger.ts';
 
 /** The artifact discard, session-note and node-table-reader seams every other module asks through this entry. */
@@ -63,6 +64,7 @@ export function createDagNamespace(root: string, options: DeclaredKnobSource = {
     approve: write.approve,
     revive: write.revive,
     get: read.get,
+    snapshot: async () => (await readNodeTable(core.paths)).nodes,
     info: read.info,
     context: read.context,
     search: read.search,

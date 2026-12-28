@@ -30,6 +30,10 @@ type DispatchVerbs = Pick<
 /** The planning and dispatch-side verbs: the next plan, material preparation, dispatch and its rehearsal, and started-claim reads. */
 export function conductorDispatchVerbs(ctx: ConductorContext): DispatchVerbs {
   const { root, paths, options, executor } = ctx;
+  const reviewBlock = async (identity: string | undefined, cycle: string, host: string | undefined) =>
+    identity === 'review' && await ctx.reviewFork(cycle, host) === false
+      ? 'the acceptance review requires a fork of this line’s planning session on the driving host'
+      : undefined;
 
   async function dispatchWithFault(
     input?: ConductorDispatchInput,
@@ -51,6 +55,9 @@ export function conductorDispatchVerbs(ctx: ConductorContext): DispatchVerbs {
         };
       }
       await ctx.refuseBlockedSchedule(cycle);
+      const host = await ctx.hostOf(cycle, nodeId, input?.host);
+      const reviewReason = await reviewBlock(known.inserted_by, cycleId, host);
+      if (reviewReason !== undefined) throw new RecordError('dispatch_blocked', paths.stateJson, reviewReason);
       const {
         assembly,
         folders,
@@ -88,7 +95,6 @@ export function conductorDispatchVerbs(ctx: ConductorContext): DispatchVerbs {
         }
         material = slot;
       }
-      const host = await ctx.hostOf(cycle, nodeId, input?.host);
       const selection = await ctx.selectionOf(cycle, nodeId, input?.model, input?.effort, host);
       // The final route (a call-time override folded in already) is judged where a catalog is
       // wired: an unlisted route or a contradicted effort rides the receipt as a WARNING line, so
@@ -217,6 +223,8 @@ export function conductorDispatchVerbs(ctx: ConductorContext): DispatchVerbs {
       const blocked = await collectGates('dispatch', pluginContextValue, folders, warnings, true, assembly);
       const prompt = launchPromptPath(paths, cycleId, nodeId);
       const host = await ctx.hostOf(cycle, nodeId, input?.host);
+      const reviewReason = await reviewBlock(known.inserted_by, cycleId, host);
+      if (reviewReason !== undefined && !cell.started) blocked.push(reviewReason);
       const selection = await ctx.selectionOf(cycle, nodeId, input?.model, input?.effort, host);
       // The claim of an earlier dispatch is the first gate of the real call (`already_open` — no
       // gates, no preparation after it): the rehearsal names it in `blocked` instead of reading the

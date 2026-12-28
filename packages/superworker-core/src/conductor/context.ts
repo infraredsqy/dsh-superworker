@@ -66,6 +66,7 @@ import type { DagNamespace, CyclesNamespace } from '../ledger.ts';
 import { setWarnings } from './warnings.ts';
 import { createSeamLanding } from './seam.ts';
 import { createFaultObserver } from './observe.ts';
+import { reviewForkAvailability } from './review-fork.ts';
 
 /**
  * Whether a pid names a process this machine still has: signal 0 asks existence, not permission —
@@ -216,6 +217,7 @@ export interface ConductorContext {
     scene: PluginScene,
     assembly?: PluginAssembly,
   ): Promise<{ assembly: PluginAssembly; folders: PluginFolder[]; ctx: PluginContext; warnings: string[] }>;
+  reviewFork(cycleId: string, targetHost?: string): Promise<boolean | undefined>;
   /**
    * The options bag both `prepareDispatch` calls share: the machine home, the plugin folder, the
    * host-disabled names and the driving host, spelled once here. `dispatch`'s call hands the round's
@@ -569,12 +571,17 @@ export function createConductorContext(
     return { cycle, cycleId, nodeId, sig: gate.ticket };
   }
 
+  const reviewFork = (cycleId: string, targetHost?: string) => reviewForkAvailability(
+    root, cycleId, { ...options, reviewFork: executor?.reviewFork }, targetHost,
+  );
+
   async function pluginContext(
     scene: PluginScene,
     assembly: PluginAssembly = pluginAssemblyOf(root, options.pluginsDir, CORE_COMMAND_WORDS, options.disabledPlugins),
   ): Promise<{ assembly: PluginAssembly; folders: PluginFolder[]; ctx: PluginContext; warnings: string[] }> {
     const warnings: string[] = [];
     const folders = await assembly.folders();
+    const cycleId = scene.cycle?.id;
     const ctx = createContext({
       root,
       folders,
@@ -586,6 +593,7 @@ export function createConductorContext(
       sig: scene.sig ?? null,
       dag: await readGraphSnapshot(paths),
       target: null,
+      ...(typeof cycleId === 'string' ? { reviewFork: () => reviewFork(cycleId) } : {}),
       ...(scene.preview === true ? { preview: true } : {}),
     });
     return { assembly, folders, ctx, warnings };
@@ -813,6 +821,7 @@ export function createConductorContext(
     refuseBlockedSchedule,
     settleScene,
     pluginContext,
+    reviewFork,
     prepareOptions,
     landOffers,
     settleNode,

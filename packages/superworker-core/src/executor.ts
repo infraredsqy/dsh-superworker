@@ -64,6 +64,8 @@ export interface OpenedSession {
  * line already has a verb for.
  */
 export interface Executor {
+  /** Whether this driving host can open a review from a local, host-bound route session. */
+  readonly reviewFork?: boolean;
   dispatch(request: DispatchRequest): Promise<OpenedSession>;
 }
 

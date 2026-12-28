@@ -283,6 +283,8 @@ export interface DagNamespace {
   revive(id: string): Promise<NodeRecord>;
   /** Read one node's record; null when it is not on the graph. */
   get(id: string): Promise<NodeRecord | null>;
+  /** Read the full node table in one snapshot. */
+  snapshot(): Promise<Readonly<Record<string, NodeRecord>>>;
   /** Read one node's detail: the record, both directions of its edges, readiness, the two readings and the session lists. */
   info(id: string, options?: DagInfoOptions): Promise<DagInfo>;
   /** Read the transitive closure of one node's upstream and downstream. */

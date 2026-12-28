@@ -1,6 +1,7 @@
 /**
  * The cycle words: `hold` and the `cycle` group — the line of work, its claims and its path.
  */
+import { resolve } from 'node:path';
 import { cycleWhenShelved } from '../../cycles';
 import { readNodeTable } from '../../graph';
 import { recordPaths } from '../../paths';
@@ -28,8 +29,9 @@ function policyLine(policy: object): string {
 async function noteRouteSession(call: { readonly root: string; readonly io: WordsIO }, cycleId: string): Promise<void> {
   const session = call.io.callerSession;
   if (session === undefined || session === '') return;
+  if (call.io.callerSessionHost !== undefined && resolve(call.root) !== resolve(call.io.root)) return;
   try {
-    await recordRouteSession(call.root, cycleId, session);
+    await recordRouteSession(call.root, cycleId, session, call.io.callerSessionHost);
   } catch {
     /* The anchor is corroboration: a note that could not land is not this word's failure. */
   }

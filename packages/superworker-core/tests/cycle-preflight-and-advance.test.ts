@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SimulatedExecutor } from '../src/executor';
 import { open } from '../src/open';
+import { recordRouteSession } from '../src/sessions';
 import { answer } from '../src/words/router';
 import { makeTempRoots } from './helpers/temp-roots';
 
@@ -187,6 +188,15 @@ describe('cycle preflight', () => {
     const dshReport = JSON.parse(dshOk.stdout);
     expect(dshReport.status).toBe('ok');
     expect(dshReport.hosts.flatMap((h: any) => h.checks).some((c: any) => c.check === 'review-auto-fork-unavailable')).toBe(false);
+
+    await recordRouteSession(root, 'rev-warn', 'codex-plan', 'codex');
+    const preflightHost = async () => [{ check: 'online', severity: 'ok' as const, summary: 'ready' }];
+    const executor = { reviewFork: true, dispatch: async () => ({}) };
+    const codex = open(root, { homeDir, pluginsDir, drivingHost: 'codex', executor, preflightHost });
+    expect((await codex.conductor.preflight({ cycle: 'rev-warn' })).status).toBe('ok');
+    await setup.config.set('host', 'antigravity', { cycle: 'rev-warn' });
+    const mismatch = await codex.conductor.preflight({ cycle: 'rev-warn' });
+    expect(mismatch.hosts.flatMap(h => h.checks).some(c => c.check === 'review-auto-fork-unavailable')).toBe(true);
 
     await setup.config.set('review_auto', 'off', { cycle: 'rev-warn' });
     const cleared = await answer(['cycle', 'preflight', 'rev-warn', '--json'], {

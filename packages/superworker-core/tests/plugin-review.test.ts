@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { warningsOf } from '../src/conductor';
+import { open } from '../src/open';
 import { readRouteSession, recordRouteSession } from '../src/sessions';
 import { closer, installShippedPlugin, makeLab, putSignal, SCENE_SINCE, stageCycle, type PluginLab } from './helpers/plugin-lab';
 import { makePristineRig, type PristineRig } from './helpers/pristine';
@@ -128,6 +129,35 @@ function specOf(lab: PluginLab, nodeId: string): string {
 }
 
 describe('the drain inserts an acceptance round', () => {
+  it.each(['codex', 'antigravity'])('scopes a host-bound review to its driver (%s)', async (drivingHost) => {
+    const { lab, work } = await seeded('sw-review-scoped-');
+    try {
+      const anchor = join(lab.root, '.superworker', 'meta', 'routes', 'c1.json');
+      writeFileSync(anchor, JSON.stringify({ v: 1, session: 'planning-chat', host: 'codex' }), 'utf8');
+      const host = open(lab.root, {
+        homeDir: lab.home,
+        drivingHost,
+        executor: { ...(drivingHost === 'codex' ? { reviewFork: true } : {}), dispatch: async () => ({ sessionId: 'review-chat' }) },
+      });
+      const settled = await host.conductor.settle({ cycle: 'c1', node: work });
+      const reviews = await insertedRows(lab);
+      if (drivingHost === 'codex') {
+        expect(reviews).toHaveLength(1);
+        await host.conductor.advance({ cycle: 'c1', openSessions: false });
+        const rehearse = await host.conductor.dispatchPreview({ cycle: 'c1', node: reviews[0]!.id, host: 'dsh' });
+        expect(rehearse.ready).toBe(false);
+        expect(rehearse.blocked.join('\n')).toContain('planning session');
+        await expect(host.conductor.dispatch({ cycle: 'c1', node: reviews[0]!.id, host: 'dsh' }))
+          .rejects.toThrow(/planning session/);
+      } else {
+        expect(reviews).toHaveLength(0);
+        expect(warningsOf(settled).join('\n')).toContain('local planning session');
+      }
+    } finally {
+      lab.cleanup();
+    }
+  });
+
   it('a drained line whose last step was ordinary work inserts round 1: auto mode, the identity on it, colored into the line', async () => {
     const { lab, work } = await seeded('sw-review-');
     try {
@@ -419,9 +449,10 @@ describe('the route-session anchor record', () => {
     try {
       await lab.superworker.ledger.init({ preset: 'code' });
       writeFileSync(join(lab.root, '.superworker', 'config.json'), JSON.stringify({ review_auto: 'on' }, null, 2), 'utf8');
-      expect(await recordRouteSession(lab.root, 'c1', 'session-first')).toBe(true);
+      expect(await recordRouteSession(lab.root, 'c1', 'session-first', 'codex')).toBe(true);
       expect(await recordRouteSession(lab.root, 'c1', 'session-second')).toBe(false);
       expect(await readRouteSession(lab.root, 'c1')).toBe('session-first');
+      expect(await lab.superworker.sessions.route('c1')).toEqual({ session: 'session-first', host: 'codex' });
     } finally {
       lab.cleanup();
     }

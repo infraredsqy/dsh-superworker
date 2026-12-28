@@ -1,5 +1,6 @@
 import { readdirSync } from 'node:fs';
 import { nowSeconds } from './clock.ts';
+import { isSafeCycleSegment } from './cycles/record.ts';
 import { readNodeTable, resolveNodeId } from './graph.ts';
 import { isJsonObject, isMissingPath } from './fs-helpers.ts';
 import { atomicWriteJson, jsonOptionsForRecord, readJsonFile } from './jsonio.ts';
@@ -28,6 +29,11 @@ export interface SessionShow extends SessionNoteRecord {
   title: string;
 }
 
+export interface RouteSessionAnchor {
+  readonly session: string;
+  readonly host?: SessionHost;
+}
+
 export interface SessionsNamespace {
   /**
    * Every session file that can say something, by node, sorted by node id. A page that cannot be read
@@ -36,6 +42,8 @@ export interface SessionsNamespace {
   list(): Promise<SessionNoteSummary[]>;
   /** Read one node's session file; when nothing was ever written, both lists are empty. */
   show(node: string): Promise<SessionShow>;
+  /** Read the local planning session that first bound the line. */
+  route(cycle: string): Promise<RouteSessionAnchor | null>;
   /**
    * Note one session under one role: `true` when the file changed, `false` when that same session was
    * already in that list. The read and the write are one act under the project's ledger lock, so the
@@ -193,7 +201,7 @@ export async function appendSessionNote(
  * the same line cannot both read an empty anchor and one overwrite the other — the same hold
  * `appendSessionNote` takes for the session files (the lock is re-entrant for the process).
  */
-export async function recordRouteSession(root: string, cycleId: string, session: string): Promise<boolean> {
+export async function recordRouteSession(root: string, cycleId: string, session: string, host?: SessionHost): Promise<boolean> {
   if (typeof session !== 'string' || session === '') {
     throw new Error('a route-session anchor needs a session id');
   }
@@ -205,15 +213,15 @@ export async function recordRouteSession(root: string, cycleId: string, session:
     // would be a second reading of "what a write sets up", one of them synchronous.
     await atomicWriteJson(
       path,
-      { v: 1, session, at: nowSeconds() },
+      { v: 1, session, ...(host === undefined ? {} : { host: normalizeHost(host) }), at: nowSeconds() },
       jsonOptionsForRecord('session-note'),
     );
     return true;
   });
 }
 
-/** The session id one anchor file names, `null` when it is absent, unreadable, or names none. */
-async function anchorSessionOf(path: string): Promise<string | null> {
+/** The anchor a usable file carries, including its host when recorded. */
+async function anchorSessionOf(path: string): Promise<RouteSessionAnchor | null> {
   let read: Awaited<ReturnType<typeof readJsonFile>>;
   try {
     read = await readJsonFile(path, 'route-session anchor');
@@ -223,8 +231,9 @@ async function anchorSessionOf(path: string): Promise<string | null> {
   if (read.kind !== 'present') return null;
   const record = read.value;
   if (!isJsonObject(record)) return null;
-  const session = (record as Record<string, unknown>).session;
-  return typeof session === 'string' && session !== '' ? session : null;
+  const { session, host } = record;
+  if (typeof session !== 'string' || session === '') return null;
+  return { session, ...(typeof host === 'string' && host.trim() !== '' ? { host: host.trim() } : {}) };
 }
 
 /**
@@ -233,6 +242,11 @@ async function anchorSessionOf(path: string): Promise<string | null> {
  * absence, never a refusal.
  */
 export async function readRouteSession(root: string, cycleId: string): Promise<string | null> {
+  return (await readRouteSessionAnchor(root, cycleId))?.session ?? null;
+}
+
+export async function readRouteSessionAnchor(root: string, cycleId: string): Promise<RouteSessionAnchor | null> {
+  if (!isSafeCycleSegment(cycleId)) return null;
   return anchorSessionOf(routeSessionPath(recordPaths(root), cycleId));
 }
 
@@ -296,6 +310,8 @@ export function createSessionsNamespace(root: string, defaultHost?: SessionHost)
       // an empty title, and the note it left behind is still worth reading.
       return { node: uid, title: titleOn(nodes, uid), ...note };
     },
+
+    route: (cycle) => readRouteSessionAnchor(root, cycle),
 
     /*
      * The one writer on the namespace. It takes the full node id as given: a prefix is an id a
