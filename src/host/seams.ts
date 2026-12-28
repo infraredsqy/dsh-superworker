@@ -24,14 +24,18 @@
  * record gate and the instruction injection all ask it, so the three are one reading of one rule.
  */
 import { realpath } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { projectRootOf } from 'superworker-core'
 /* The declaration merges for these services live on the package entries; type-only, nothing enters the runtime. */
 import type {} from '@deepseek-ai/dsh-agent'
 import type { AgentOptions, AgentRegistry } from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-api-workspace-files'
+import type { WorkspaceFileScope } from '@deepseek-ai/dsh-api-workspace-files'
 import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { AgentToolSource } from './agent-tools.ts'
+import type { SuperworkerScope, WorkspaceFilesPort } from './records.ts'
 
 export type LogLevel = 'info' | 'warn' | 'error'
 
@@ -97,6 +101,42 @@ export function serviceOf(ctx: unknown, name: string): Record<string, unknown> |
   if (typeof read !== 'function') return undefined
   const held = read.call(ctx, name)
   return held === null || typeof held !== 'object' ? undefined : (held as Record<string, unknown>)
+}
+
+/**
+ * DSH 0.4's workspace-files service, bound to the relative-path face this half's record readers use.
+ *
+ * DSH 0.4 replaced one workspace root with explicit per-host root bindings and made every file
+ * location absolute. The panel may read a workspace the caller selected rather than the session's
+ * own, so the binding is the root this half resolved itself — not the session's `scopeOf` result,
+ * which would refuse every other workspace. The relative paths below that root become absolute
+ * locations on the local execution host.
+ */
+export function workspaceFilesPortOf(ctx: Context): WorkspaceFilesPort {
+  const files = ctx.workspaceFiles
+  /* A handing door may reach here before its root has been narrowed to a string. The relative-path
+   * port this replaces answered a value that named no directory as a missing entry ("the prompt
+   * cannot be read"), not as a path-argument exception ("the open failed"). Keep that answer: a
+   * non-string root is read as the empty root, which the gateway answers as absent. */
+  const rootOf = (scope: SuperworkerScope): string => (typeof scope.workspaceRoot === 'string' ? scope.workspaceRoot : '')
+  return {
+    list(scope, path, signal) {
+      const root = rootOf(scope)
+      return files.list(workspaceFileScopeOf(scope, root), { path: resolve(root, path) }, signal)
+    },
+    read(scope, path, range, signal) {
+      const root = rootOf(scope)
+      return files.read(workspaceFileScopeOf(scope, root), { path: resolve(root, path) }, range, signal)
+    },
+  }
+}
+
+/** One resolved workspace root, as DSH 0.4's root binding spells it. */
+function workspaceFileScopeOf(scope: SuperworkerScope, workspaceRoot: string): WorkspaceFileScope {
+  return {
+    sessionId: scope.sessionId,
+    roots: [{ host: { kind: 'local' }, rootDir: workspaceRoot }],
+  }
 }
 
 function memberOf(held: Record<string, unknown> | undefined, name: string): ((...args: unknown[]) => unknown) | undefined {

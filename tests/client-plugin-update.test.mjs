@@ -151,7 +151,7 @@ test('createDshPluginUpdate: local tgz/link install never calls listVersions', a
   let listVersionsCalls = 0
   const source = createDshPluginUpdate({
     get(name) {
-      if (name !== 'remote.pluginManager') return undefined
+      if (name !== 'remote:pluginManager') return undefined
       return {
         listBundles: async () => ({
           ok: true,
@@ -176,7 +176,7 @@ test('createDshPluginUpdate: registry install fetches versions and opens plugin 
   const opened = []
   const source = createDshPluginUpdate({
     get(name) {
-      if (name === 'remote.pluginManager') return {
+      if (name === 'remote:pluginManager') return {
         listBundles: async () => ({
           ok: true,
           value: [{ name: 'dsh-superworker', version: '0.1.4-rc.1', update: 'registry' }],
@@ -215,7 +215,7 @@ test('createDshPluginUpdate: registry install fetches versions and opens plugin 
 })
 
 test('createDshPluginUpdate: reads the namespace through get without touching guarded ctx.remote', async () => {
-  const forbidden = new Error('cannot get property "remote.pluginManager" without inject')
+  const forbidden = new Error('cannot get property "remote:pluginManager" without inject')
   const source = createDshPluginUpdate({
     get(name) {
       if (name === 'remote') {
@@ -225,7 +225,7 @@ test('createDshPluginUpdate: reads the namespace through get without touching gu
           },
         }
       }
-      if (name === 'remote.pluginManager') {
+      if (name === 'remote:pluginManager') {
         return {
           listBundles: async () => ({
             ok: true,
@@ -252,7 +252,7 @@ test('createDshPluginUpdate: reads the namespace through get without touching gu
   })
 })
 
-test('createDshPluginUpdate: waits for a late remote.pluginManager injection', async () => {
+test('createDshPluginUpdate: waits for a late remote:pluginManager injection', async () => {
   const services = new Map()
   const injected = []
   let activate
@@ -262,9 +262,9 @@ test('createDshPluginUpdate: waits for a late remote.pluginManager injection', a
     },
     inject(names, callback) {
       injected.push(names)
-      if (names.includes('remote.pluginManager')) {
+      if (names.includes('remote:pluginManager')) {
         activate = () => {
-          services.set('remote.pluginManager', {
+          services.set('remote:pluginManager', {
             listBundles: async () => ({
               ok: true,
               value: [{ name: 'dsh-superworker', version: '0.1.4-rc.1', update: 'registry' }],
@@ -284,7 +284,7 @@ test('createDshPluginUpdate: waits for a late remote.pluginManager injection', a
     },
   }
   const source = createDshPluginUpdate(ctx)
-  assert.deepEqual(injected, [['remote.pluginManager'], ['pluginNavigation']])
+  assert.deepEqual(injected, [['remote:pluginManager'], ['pluginNavigation']])
   source.subscribe(() => {})
   activate()
   await until(() => source.getSnapshot().installed === '0.1.4-rc.1', 'the late injection served its reading')

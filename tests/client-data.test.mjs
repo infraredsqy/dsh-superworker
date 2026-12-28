@@ -75,7 +75,7 @@ function refusedWith(failure) {
 
 test('remote namespace installed: it is used, reads call read(sessionId, workspaceRoot, {})', async () => {
   const { calls, namespace } = fakeNamespace()
-  const port = createPanelPort({ get: (name) => (name === 'remote.superworker' ? namespace : undefined) })
+  const port = createPanelPort({ get: (name) => (name === 'remote:superworker' ? namespace : undefined) })
 
   assert.equal(port.source, 'remote')
   const reading = await port.read('s1', 'C:\\picked')
@@ -85,7 +85,7 @@ test('remote namespace installed: it is used, reads call read(sessionId, workspa
 
 test('no workspace picked: an empty string goes in that slot, the host roots it by session identity', async () => {
   const { calls, namespace } = fakeNamespace()
-  const port = createPanelPort({ get: (name) => (name === 'remote.superworker' ? namespace : undefined) })
+  const port = createPanelPort({ get: (name) => (name === 'remote:superworker' ? namespace : undefined) })
 
   await port.read('s1', '')
   assert.deepEqual(calls[0], { method: 'read', values: ['s1', '', {}] })
@@ -101,7 +101,7 @@ test('a namespace one level under remote is recognized too', async () => {
 
 test('over the remote road, which endpoint each of the three writes calls', async () => {
   const { calls, namespace } = fakeNamespace({ ok: true, value: { ok: true, text: '' } })
-  const port = createPanelPort({ get: (name) => (name === 'remote.superworker' ? namespace : undefined) })
+  const port = createPanelPort({ get: (name) => (name === 'remote:superworker' ? namespace : undefined) })
 
   await port.write('archive', 's1', 'C:\\picked', 'i-1')
   await port.write('revive', 's1', 'C:\\picked', 'i-1')
@@ -117,7 +117,7 @@ test('over the remote road, which endpoint each of the three writes calls', asyn
 
 test('over the remote road, which endpoint each of the two settings calls calls', async () => {
   const { calls, namespace } = fakeNamespace({ ok: true, value: { workspaceRoot: 'C:\\ws', ok: true, text: '', entries: {} } })
-  const port = createPanelPort({ get: (name) => (name === 'remote.superworker' ? namespace : undefined) })
+  const port = createPanelPort({ get: (name) => (name === 'remote:superworker' ? namespace : undefined) })
 
   const reading = await port.readConfig('s1', 'C:\\picked')
   await port.setConfig('s1', 'C:\\picked', 'test_tier', 'minimal')
@@ -130,7 +130,7 @@ test('over the remote road, which endpoint each of the two settings calls calls'
 
 test('the add-instruction seam: the endpoint is addInstruction, text and scope passed positionally', async () => {
   const { calls, namespace } = fakeNamespace({ ok: true, value: { ok: true, text: 'INSTRUCTION i-0003' } })
-  const port = createPanelPort({ get: (name) => (name === 'remote.superworker' ? namespace : undefined) })
+  const port = createPanelPort({ get: (name) => (name === 'remote:superworker' ? namespace : undefined) })
 
   const outcome = await port.say('s1', 'C:\\picked', 'read the record first, then act', 'cycle', 'panel-to-plugin')
 
@@ -143,7 +143,7 @@ test('the add-instruction seam: the endpoint is addInstruction, text and scope p
 
 test('the remote layer says no: the write face brings its words back, no pretending it worked', async () => {
   const { namespace } = fakeNamespace({ ok: false, error: { code: 'gateway/internal', message: 'the tool refused' } })
-  const port = createPanelPort({ get: (name) => (name === 'remote.superworker' ? namespace : undefined) })
+  const port = createPanelPort({ get: (name) => (name === 'remote:superworker' ? namespace : undefined) })
   const outcome = await port.write('archive', 's1', '', 'i-1')
 
   assert.deepEqual(
@@ -154,7 +154,7 @@ test('the remote layer says no: the write face brings its words back, no pretend
 
   /* Codes this half knows cross the boundary as they are: a tool refusal is a tool refusal, no guessing it is somebody else's sentence. */
   const known = fakeNamespace({ ok: false, error: { code: 'tool-refused', message: 'there is no i-0007 entry' } })
-  const carried = createPanelPort({ get: (name) => (name === 'remote.superworker' ? known.namespace : undefined) })
+  const carried = createPanelPort({ get: (name) => (name === 'remote:superworker' ? known.namespace : undefined) })
   assert.deepEqual(
     await carried.write('archive', 's1', '', 'i-1'),
     { ok: false, code: 'tool-refused', detail: 'there is no i-0007 entry' },
@@ -164,14 +164,14 @@ test('the remote layer says no: the write face brings its words back, no pretend
 
 test('the remote layer fails to read: the reading is rethrown, no empty one made up', async () => {
   const { namespace } = fakeNamespace({ ok: false, error: { message: 'cannot read' } })
-  const port = createPanelPort({ get: (name) => (name === 'remote.superworker' ? namespace : undefined) })
+  const port = createPanelPort({ get: (name) => (name === 'remote:superworker' ? namespace : undefined) })
 
   await assert.rejects(() => port.read('s1', ''), refusedWith({ code: 'transport-failed', detail: 'cannot read' }))
 })
 
 test('the session-note seam: the endpoint is readSessions(sessionId, workspaceRoot); what it brings back comes back as it is', async () => {
   const { calls, namespace } = fakeNamespace({ ok: true, value: { workspaceRoot: 'C:\\ws', recordPath: '.superworker/meta/sessions', state: 'read', notes: { 'n-1.json': '{"run":[]}' } } })
-  const port = createPanelPort({ get: (name) => (name === 'remote.superworker' ? namespace : undefined) })
+  const port = createPanelPort({ get: (name) => (name === 'remote:superworker' ? namespace : undefined) })
 
   const reading = await port.readSessions('s1', 'C:\\picked')
   assert.deepEqual(reading.notes, { 'n-1.json': '{"run":[]}' })
@@ -180,7 +180,7 @@ test('the session-note seam: the endpoint is readSessions(sessionId, workspaceRo
 
 test('the open-session seam: the endpoint is openNodeSession, cycle and node passed positionally; the receipt is never shown as text', async () => {
   const { calls, namespace } = fakeNamespace({ ok: true, value: { ok: true, session: 'session-minted' } })
-  const port = createPanelPort({ get: (name) => (name === 'remote.superworker' ? namespace : undefined) })
+  const port = createPanelPort({ get: (name) => (name === 'remote:superworker' ? namespace : undefined) })
 
   const outcome = await port.openNodeSession('s1', 'C:\\picked', 'panel-to-plugin', 'n1')
 
@@ -192,7 +192,7 @@ test('the open-session seam: the endpoint is openNodeSession, cycle and node pas
   }])
 
   const refused = fakeNamespace({ ok: false, error: { code: 'prompt-missing', message: '' } })
-  const other = createPanelPort({ get: (name) => (name === 'remote.superworker' ? refused.namespace : undefined) })
+  const other = createPanelPort({ get: (name) => (name === 'remote:superworker' ? refused.namespace : undefined) })
   assert.deepEqual(
     await other.openNodeSession('s1', '', 'c1', 'n1'),
     { ok: false, code: 'prompt-missing' },
@@ -202,7 +202,7 @@ test('the open-session seam: the endpoint is openNodeSession, cycle and node pas
 
 test('the standing corner seam: the endpoints are consultRoute/consultConduct(sessionId, workspaceRoot), and a landed call hands back where it opened and nothing to print', async () => {
   const { calls, namespace } = fakeNamespace({ ok: true, value: { ok: true, session: 'session-minted' } })
-  const port = createPanelPort({ get: (name) => (name === 'remote.superworker' ? namespace : undefined) })
+  const port = createPanelPort({ get: (name) => (name === 'remote:superworker' ? namespace : undefined) })
 
   const route = await port.consultRoute('s1', 'C:\\picked')
   const conduct = await port.consultConduct('s1', 'C:\\picked')
@@ -221,7 +221,7 @@ test('the standing corner seam: the endpoints are consultRoute/consultConduct(se
   ])
 
   const refused = fakeNamespace({ ok: true, value: { ok: false, code: 'no-session-service', detail: 'agents' } })
-  const other = createPanelPort({ get: (name) => (name === 'remote.superworker' ? refused.namespace : undefined) })
+  const other = createPanelPort({ get: (name) => (name === 'remote:superworker' ? refused.namespace : undefined) })
   assert.deepEqual(
     await other.consultConduct('s1', ''),
     { ok: false, code: 'no-session-service', detail: 'agents' },
@@ -231,7 +231,7 @@ test('the standing corner seam: the endpoints are consultRoute/consultConduct(se
 
 test('the relay-door seam: advanceCycle and retryNode pass cycle/node positionally, and a landed door prints nothing', async () => {
   const { calls, namespace } = fakeNamespace({ ok: true, value: { ok: true, session: 'session-minted' } })
-  const port = createPanelPort({ get: (name) => (name === 'remote.superworker' ? namespace : undefined) })
+  const port = createPanelPort({ get: (name) => (name === 'remote:superworker' ? namespace : undefined) })
 
   const advanced = await port.advanceCycle('s1', 'C:\\picked', 'c1')
   const retried = await port.retryNode('s1', 'C:\\picked', 'c1', 'n1')
@@ -245,7 +245,7 @@ test('the relay-door seam: advanceCycle and retryNode pass cycle/node positional
 
   /* A parked line answers ok with no session: the door landed, nothing opened, nothing to print. */
   const parked = fakeNamespace({ ok: true, value: { ok: true, session: '' } })
-  const other = createPanelPort({ get: (name) => (name === 'remote.superworker' ? parked.namespace : undefined) })
+  const other = createPanelPort({ get: (name) => (name === 'remote:superworker' ? parked.namespace : undefined) })
   assert.deepEqual(
     await other.advanceCycle('s1', '', 'c1'),
     { ok: true, text: '', session: '' },
@@ -253,7 +253,7 @@ test('the relay-door seam: advanceCycle and retryNode pass cycle/node positional
   )
 
   const refused = fakeNamespace({ ok: true, value: { ok: false, code: 'dispatch-refused', detail: 'cycle "c1" is not holding n9' } })
-  const down = createPanelPort({ get: (name) => (name === 'remote.superworker' ? refused.namespace : undefined) })
+  const down = createPanelPort({ get: (name) => (name === 'remote:superworker' ? refused.namespace : undefined) })
   assert.deepEqual(
     await down.retryNode('s1', '', 'c1', 'n9'),
     { ok: false, code: 'dispatch-refused', detail: 'cycle "c1" is not holding n9' },
@@ -263,7 +263,7 @@ test('the relay-door seam: advanceCycle and retryNode pass cycle/node positional
 
 test('the init-door seam: the endpoint is consultInit(sessionId, workspaceRoot), a landed call opens and prints nothing', async () => {
   const { calls, namespace } = fakeNamespace({ ok: true, value: { ok: true, session: 'session-minted' } })
-  const port = createPanelPort({ get: (name) => (name === 'remote.superworker' ? namespace : undefined) })
+  const port = createPanelPort({ get: (name) => (name === 'remote:superworker' ? namespace : undefined) })
 
   const outcome = await port.consultInit('s1', 'C:\\picked')
 
@@ -271,7 +271,7 @@ test('the init-door seam: the endpoint is consultInit(sessionId, workspaceRoot),
   assert.deepEqual(calls, [{ method: 'consultInit', values: ['s1', 'C:\\picked'] }])
 
   const refused = fakeNamespace({ ok: false, error: { code: 'root-not-string', message: '' } })
-  const other = createPanelPort({ get: (name) => (name === 'remote.superworker' ? refused.namespace : undefined) })
+  const other = createPanelPort({ get: (name) => (name === 'remote:superworker' ? refused.namespace : undefined) })
   assert.deepEqual(
     await other.consultInit('s1', ''),
     { ok: false, code: 'root-not-string' },
@@ -315,7 +315,7 @@ test('namespace not installed: falls back to the carrier layer, endpoints and ar
 
 test('the node-config and plugin-event seams: endpoints and positional order over both roads', async () => {
   const { calls, namespace } = fakeNamespace({ ok: true, value: { workspaceRoot: 'C:\\ws', ok: true, text: '', entries: {} } })
-  const port = createPanelPort({ get: (name) => (name === 'remote.superworker' ? namespace : undefined) })
+  const port = createPanelPort({ get: (name) => (name === 'remote:superworker' ? namespace : undefined) })
 
   await port.readNodeConfig('s1', 'C:\\picked', 'n-1')
   await port.setNodeConfig('s1', 'C:\\picked', 'n-1', 'host', 'antigravity')
@@ -374,7 +374,7 @@ test('neither road connected: the seam tells the truth, a read that cannot read 
 
 test('the channel has no such endpoint: both read and write report no-operation, the endpoint name goes in detail', async () => {
   const partial = { read: async () => ({ ok: true, value: { workspaceRoot: 'C:\\ws' } }) }
-  const port = createPanelPort({ get: (name) => (name === 'remote.superworker' ? partial : undefined) })
+  const port = createPanelPort({ get: (name) => (name === 'remote:superworker' ? partial : undefined) })
 
   assert.deepEqual(
     await port.write('archive', 's1', '', 'i-1'),
@@ -405,7 +405,7 @@ test('the channel: watch opens the namespace stream with the two arguments, deli
       return Object.assign(stream, { dispose: () => { closed = true } })
     },
   }
-  const port = createPanelPort({ get: (name) => (name === 'remote.superworker' ? namespace : undefined) })
+  const port = createPanelPort({ get: (name) => (name === 'remote:superworker' ? namespace : undefined) })
   const seen = []
   let landed
   const both = new Promise((resolve) => { landed = resolve })
@@ -426,7 +426,7 @@ test('a deployment with no stream: the channel answers one frame off the two rea
     read: async (...values) => { calls.push(['read', ...values]); return { ok: true, value: { workspaceRoot: 'C:\\ws' } } },
     readSessions: async (...values) => { calls.push(['readSessions', ...values]); return { ok: true, value: { workspaceRoot: 'C:\\ws', notes: {}, claims: {}, alive: null } } },
   }
-  const port = createPanelPort({ get: (name) => (name === 'remote.superworker' ? namespace : undefined) })
+  const port = createPanelPort({ get: (name) => (name === 'remote:superworker' ? namespace : undefined) })
   let landed
   const one = new Promise((resolve) => { landed = resolve })
   const frames = []
@@ -451,7 +451,7 @@ test('a namespace whose watch is a plain call, not a stream: the channel still a
     read: async () => ({ ok: true, value: { workspaceRoot: 'C:\\ws' } }),
     readSessions: async () => ({ ok: true, value: { workspaceRoot: 'C:\\ws', notes: {}, claims: {}, alive: null } }),
   }
-  const port = createPanelPort({ get: (name) => (name === 'remote.superworker' ? namespace : undefined) })
+  const port = createPanelPort({ get: (name) => (name === 'remote:superworker' ? namespace : undefined) })
   let landed
   const one = new Promise((resolve) => { landed = resolve })
   const frames = []
@@ -467,7 +467,7 @@ test('a namespace whose watch is a plain call, not a stream: the channel still a
 
 test('the answer is not something readable: report unparsable-answer, no made-up reading', async () => {
   const { namespace } = fakeNamespace('not an object')
-  const port = createPanelPort({ get: (name) => (name === 'remote.superworker' ? namespace : undefined) })
+  const port = createPanelPort({ get: (name) => (name === 'remote:superworker' ? namespace : undefined) })
 
   await assert.rejects(() => port.read('s1', ''), refusedWith({ code: 'unparsable-answer' }))
   assert.deepEqual(await port.write('archive', 's1', '', 'i-1'), { ok: false, code: 'unparsable-answer' })
@@ -507,7 +507,7 @@ test('the port climbs with refresh(): a read after the climb is answered by the 
   assert.equal(port.source, 'carrier')
   assert.equal((await port.read('s1', 'C:\\picked')).served, 'carrier', 'before the mount lands, the carrier road is what answers')
 
-  holder['remote.superworker'] = namespace
+  holder['remote:superworker'] = namespace
   assert.equal(port.refresh(), true, 'the namespace becoming readable is the climb')
   assert.equal(port.source, 'remote')
   assert.equal(

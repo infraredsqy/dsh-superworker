@@ -22,7 +22,7 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { poolWeightsPath, readPoolWeights } from '../src/host/pool-weights.ts'
 import { SuperworkerRecordsGateway } from '../src/host/gateway.ts'
-import { fakeWorkspaceFiles } from './helpers/workspace-files-port.mjs'
+import { fakeWorkspaceFiles, hostWorkspaceFiles } from './helpers/workspace-files-port.mjs'
 import { SLOW } from './helpers/slow.mjs'
 import { SEVERITY_WEIGHTS } from '../packages/superworker-core/plugins/issue/tools/storage.mjs'
 
@@ -82,7 +82,7 @@ test('"do not look at all" really opens nothing: the caller that passes null get
  * one rather than unwind the line.
  */
 test('a host that refuses an undeclared name names no folder: the line still builds and reads', async () => {
-  const declared = { workspaceFiles: fakeWorkspaceFiles({}), on: () => () => undefined }
+  const declared = { workspaceFiles: hostWorkspaceFiles(fakeWorkspaceFiles({})), on: () => () => undefined }
   const cordisLike = new Proxy(declared, {
     get: (target, prop, receiver) => {
       /* Symbols are the proxy's own business (Cordis reads its identity by one), never a service a
@@ -127,7 +127,7 @@ test('the installed layout: the bundled host half finds the plugins beside its p
   /** The table the bundled gateway reads, off the reading it hands the panel. */
   const tableOf = async (dir) => {
     const mod = await import(pathToFileURL(join(dir, 'lib', 'host', 'index.js')).href)
-    const gateway = new mod.SuperworkerRecordsGateway({ workspaceFiles: fakeWorkspaceFiles({}) })
+    const gateway = new mod.SuperworkerRecordsGateway({ workspaceFiles: hostWorkspaceFiles(fakeWorkspaceFiles({})) })
     return (await gateway.read('installed-layout-session', 'C:\\installed-layout-workspace')).poolWeights
   }
 

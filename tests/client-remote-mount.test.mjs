@@ -124,7 +124,7 @@ test('the port upgrades: created before the mount lands on the carrier, it moves
   const ctx = {
     get: (name) => {
       if (name === 'connection') return { rpc }
-      if (name === `remote.${NAMESPACE}`) return namespace
+      if (name === `remote:${NAMESPACE}`) return namespace
       return undefined
     },
   }

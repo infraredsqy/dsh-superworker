@@ -14,7 +14,7 @@ import type { SuperworkerFrame } from '../contract.ts'
 import { stampOf } from '../pump.ts'
 import { readPoolWeights } from '../pool-weights.ts'
 import { readReading } from '../records.ts'
-import { aliveAgentIds, recordRootOf } from '../seams.ts'
+import { aliveAgentIds, recordRootOf, workspaceFilesPortOf } from '../seams.ts'
 import { readInstructionScopes } from '../instruction-scopes.ts'
 import { readSessionSide } from '../sessions.ts'
 import { rootAt, resolvedRootOf } from './roots.ts'
@@ -120,9 +120,10 @@ async function frameOf(core: GatewayCore, sessionId: SessionId, workspaceRoot: s
    * same terms: the reading it filters is the one this frame carries. */
   const poolWeights = await readPoolWeights(core.weightsFolder)
   const instructionScopes = await readInstructionScopes(core.weightsFolder)
+  const port = workspaceFilesPortOf(core.ctx)
   const [reading, sessions] = await Promise.all([
-    readReading(core.ctx.workspaceFiles, recordScope, signal, poolWeights, instructionScopes),
-    readSessionSide(core.ctx.workspaceFiles, scope, signal, () => aliveAgentIds(core.ctx)),
+    readReading(port, recordScope, signal, poolWeights, instructionScopes),
+    readSessionSide(port, scope, signal, () => aliveAgentIds(core.ctx)),
   ])
   /* The frame's roster is sampled here — after the whole reading, records and session side alike,
    * has landed. The assembly asks after its own three reads, which can land while `readReading` is

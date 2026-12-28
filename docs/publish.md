@@ -60,12 +60,12 @@ All structural invariants below are enforced by `tests/package-surface.test.mjs`
   removed**: without `connection`, the panel mounts before the data seam is ready and cannot read
   records (even while host endpoints work); without `locale`, the panel still renders with its
   built-in fallback language, but stops following DSH's locale setting.
-- **Host compatibility (`engines.dsh`)**: the lower bound sits at the DSH version that introduced
-  per-agent tool sets (`ctx.tools.include` + `set(agent, names)`), which is the seam the wake needs;
-  the upper bound tracks DSH's breaking line as `<0.4.0-0` rather than pinning an individual rc. The
-  trailing `-0` is intentional: DSH evaluates ranges with
-  `semver.satisfies(runtime, range, { includePrerelease: true })`, so `<0.4.0` alone would mistakenly
-  admit `0.4.0-alpha.1`.
+- **Host compatibility (`engines.dsh`)**: the lower bound sits at `0.4.0-rc.1`, whose workspace-file
+  service takes explicit host root bindings and absolute locations — the shape the record reader
+  adapts to. The upper bound tracks DSH's next breaking line as `<0.5.0-0` rather than pinning an
+  individual rc. The trailing `-0` is intentional: DSH evaluates ranges with
+  `semver.satisfies(runtime, range, { includePrerelease: true })`, so `<0.5.0` alone would mistakenly
+  admit `0.5.0-alpha.1`.
 - **No CLI binary; one spawned helper**: `package.json` declares no `bin` entry. Both agent tool
   calls and panel actions execute in-process through the engine's `answer()` layer. The only file
   spawned as a child process is the git merge driver at

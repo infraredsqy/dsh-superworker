@@ -9,7 +9,9 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { isAbsolute, resolve } from 'node:path'
 import { readReading, readWholeFile } from '../src/host/records.ts'
+import { workspaceFilesPortOf } from '../src/host/seams.ts'
 import { json, own } from './helpers/record-fixtures.mjs'
 import { fakeWorkspaceFiles } from './helpers/workspace-files-port.mjs'
 
@@ -42,6 +44,44 @@ function fakeWorkspace(files, { pageLines = 2, maxBytes = Infinity } = {}) {
   }
   return { port, calls, refusals }
 }
+
+test('DSH 0.4 workspace-files adapter: the selected root becomes one local binding and the relative path an absolute location', async () => {
+  const root = resolve(process.cwd(), 'picked-workspace')
+  const seen = []
+  const files = {
+    async list(scope, location, signal) {
+      seen.push({ method: 'list', scope, location, signal })
+      return { path: location.path, entries: [], truncated: false }
+    },
+    async read(scope, location, range, signal) {
+      seen.push({ method: 'read', scope, location, range, signal })
+      return { text: '', lines: 0, eof: true }
+    },
+  }
+  const port = workspaceFilesPortOf({ workspaceFiles: files })
+  const selected = { sessionId: 'session-adapter', workspaceRoot: root }
+  const signal = new AbortController().signal
+
+  await port.list(selected, '.superworker/meta/sessions', signal)
+  await port.read(selected, '.superworker/meta/sessions/n-1.json', { offset: 2, limit: 5 }, signal)
+
+  const expectedScope = {
+    sessionId: 'session-adapter',
+    roots: [{ host: { kind: 'local' }, rootDir: root }],
+  }
+  assert.deepEqual(seen.map((call) => call.scope), [expectedScope, expectedScope], 'the scope binds the root the caller selected, not the session own root')
+  assert.deepEqual(
+    seen.map((call) => call.location),
+    [
+      { path: resolve(root, '.superworker/meta/sessions') },
+      { path: resolve(root, '.superworker/meta/sessions/n-1.json') },
+    ],
+    'DSH 0.4 takes absolute locations, resolved below the bound root',
+  )
+  assert.ok(seen.every((call) => isAbsolute(call.location.path)), 'both locations are absolute')
+  assert.deepEqual(seen.map((call) => call.signal), [signal, signal], 'the caller signal reaches the host service unchanged')
+  assert.deepEqual(seen[1].range, { offset: 2, limit: 5 }, 'the page range passes through')
+})
 
 const NODES = {
   n1: {

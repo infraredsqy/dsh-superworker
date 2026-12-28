@@ -6,7 +6,7 @@
  * that is how a file states a narrower host (one whose sessions answer nothing, one with no process
  * gateway, one with no event bus) instead of writing its own copy of this object.
  */
-import { fakeWorkspaceFiles } from './workspace-files-port.mjs'
+import { fakeWorkspaceFiles, hostWorkspaceFiles } from './workspace-files-port.mjs'
 
 /**
  * A minimal host context, standing in for the host the plugin is applied to.
@@ -20,8 +20,9 @@ import { fakeWorkspaceFiles } from './workspace-files-port.mjs'
  * - `stored` — a session id → record map read through the host's `sessionPersistence` service; the
  *   ids asked for are recorded on `statCalls`. Given nothing, that service is not on the context;
  * - `sandboxRoot` — the sandbox policy's root; without it the context has no `sandboxPolicy`;
- * - `port` — a ready workspace-files port, or `files` — the dict the shared port stand-in reads
- *   through; neither means the context carries an empty object, the "no port at all" face;
+ * - `port` — the internal relative-path workspace-files port, or `files` — the dict the shared port
+ *   stand-in reads through; it is exposed to the context through the DSH 0.4 host face. Neither
+ *   means the context carries an empty object, the "no port at all" face;
  * - `services` — what `get(name)` answers besides the two above;
  * - `absent` — service name → message: asking for that service throws (a host exposing none);
  * - `config` — the settings surface, when the line has one;
@@ -95,7 +96,7 @@ export function fakeContext({
   }
 
   const ctx = {
-    workspaceFiles: heldPort,
+    workspaceFiles: hostWorkspaceFiles(heldPort),
     ...(sessionService === undefined ? {} : { sessions: sessionService }),
     ...(sandboxRoot === undefined ? {} : { sandboxPolicy: { workspaceRoot: sandboxRoot } }),
     ...(config === undefined ? {} : { config }),

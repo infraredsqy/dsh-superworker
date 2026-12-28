@@ -156,9 +156,9 @@ function unwrapRemote<T>(raw: unknown): T | null {
 
 function pluginManagerOf(ctx: unknown): RemotePluginManager | undefined {
   /* Read the namespace as its own service: property access on `ctx.remote` is guarded by
-   * Cordis and throws unless `remote.pluginManager` is injected, while `get` reads it
+   * Cordis and throws unless `remote:pluginManager` is injected, while `get` reads it
    * without requiring the declaration. */
-  const pm = serviceAt(ctx, 'remote.pluginManager') as RemotePluginManager | undefined
+  const pm = serviceAt(ctx, 'remote:pluginManager') as RemotePluginManager | undefined
   if (pm === undefined || typeof pm.listBundles !== 'function' || typeof pm.listVersions !== 'function') {
     return undefined
   }
@@ -172,7 +172,7 @@ function pluginNavigationOf(ctx: unknown): PluginNavigationFace | undefined {
 }
 
 /**
- * Create a lazy, cached update source backed by DSH's `remote.pluginManager` and
+ * Create a lazy, cached update source backed by DSH's `remote:pluginManager` and
  * `pluginNavigation`. Local `.tgz` (`file:`) and `link:` installations report `update !== 'registry'`
  * from `listBundles` and never trigger `listVersions` network lookups.
  */
@@ -235,7 +235,7 @@ export function createDshPluginUpdate(ctx: unknown): PluginUpdateSource {
   }
 
   if (pm === undefined) {
-    injectAt(ctx, ['remote.pluginManager'], 'plugin update check did not attach to remote.pluginManager', (owner) => {
+    injectAt(ctx, ['remote:pluginManager'], 'plugin update check did not attach to remote:pluginManager', (owner) => {
       const found = pluginManagerOf(owner)
       if (found === undefined) return
       pm = found

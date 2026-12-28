@@ -59,7 +59,7 @@ const rig = liveClient()
 /** The namespace the gateway installed, read back off the context's own service table. */
 function namespacesOf(ctx) {
   return Object.entries(ctx.reflect.props)
-    .filter(([key, def]) => def.type === 'service' && key === `remote.${NAMESPACE}`)
+    .filter(([key, def]) => def.type === 'service' && key === `remote:${NAMESPACE}`)
     .map(([key]) => key)
 }
 
@@ -76,7 +76,7 @@ test('the real gateway mounts this contribution: the namespace becomes readable,
     })
   })
 
-  assert.deepEqual(namespacesOf(rig.ctx), [`remote.${NAMESPACE}`], 'the gateway did not install the namespace, so every read would stay on the carrier')
+  assert.deepEqual(namespacesOf(rig.ctx), [`remote:${NAMESPACE}`], 'the gateway did not install the namespace, so every read would stay on the carrier')
   assert.equal(port.source, 'remote', 'the port did not move onto the namespace that is now readable')
 })
 

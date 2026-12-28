@@ -42,7 +42,7 @@ const fakeNamespace = (answer = { ok: true, value: { ok: true, text: '' } }) =>
 
 test('the spark seams: park lands on addSpark, done on doneSpark, set-aside on dropSpark, arguments passed positionally', async () => {
   const { calls, namespace } = fakeNamespace()
-  const port = createPanelPort({ get: (name) => (name === 'remote.superworker' ? namespace : undefined) })
+  const port = createPanelPort({ get: (name) => (name === 'remote:superworker' ? namespace : undefined) })
 
   await port.addSpark('s1', 'C:\\picked', 'an idea worth parking', 'why it was parked')
   await port.doneSpark('s1', 'C:\\picked', 'sp-2')

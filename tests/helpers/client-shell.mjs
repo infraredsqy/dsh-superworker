@@ -22,7 +22,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { JSDOM, VirtualConsole } from 'jsdom'
 import assert from 'node:assert/strict'
 import { fakeSettingsForm, fakeSlotRoster } from './dsh-standins.mjs'
-import { fakeWorkspaceFiles } from './workspace-files-port.mjs'
+import { fakeWorkspaceFiles, hostWorkspaceFiles } from './workspace-files-port.mjs'
 
 const repoRoot = dirname(dirname(dirname(fileURLToPath(import.meta.url))))
 
@@ -307,7 +307,7 @@ async function bootMountedPanel(page, { record, workspaceRoot = 'C:\\workspace-f
   /* ---- the host half behind it, read through the in-memory port ---- */
   const { SuperworkerRecordsGateway } = await import(pathToFileURL(join(repoRoot, 'src', 'host', 'index.ts')).href)
   const gateway = new SuperworkerRecordsGateway({
-    workspaceFiles: fakeWorkspaceFiles(record),
+    workspaceFiles: hostWorkspaceFiles(fakeWorkspaceFiles(record)),
     /* The real host resolves a session's workspace from its header's cwd. */
     sessions: { get: () => ({ header: { cwd: workspaceRoot } }) },
     sandboxPolicy: { workspaceRoot },
@@ -409,7 +409,7 @@ async function bootMountedPanel(page, { record, workspaceRoot = 'C:\\workspace-f
    * reader who has already seen it. */
   const form = settingsForm ?? fakeSettingsForm(guideSeen ? { guideSeen: true, guideVersions: { core: 2 } } : {}, { watchCount: true })
   const services = {
-    'remote.superworker': remoteFace,
+    'remote:superworker': remoteFace,
     slots,
     ...(withConfigForms && !lateConfigForms ? { configForms: { get: () => form } } : {}),
     uiWorkspace: { openSession: () => undefined },

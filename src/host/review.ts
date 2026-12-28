@@ -53,8 +53,8 @@ import { dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { RECORD_ROUTES, RECORD_SESSIONS, RECORD_SOURCES, HOST_CAPABILITY_FILE } from './contract.ts'
-import { NEVER_ABORT, isAbsent, launchPromptOf, readCollection, readWholeFile, type SuperworkerScope } from './records.ts'
-import { agentsOf, canonicalRootOf, compactionSeamOf, fullRouteOf, logLineOf, messageOf, sessionControllerOf } from './seams.ts'
+import { NEVER_ABORT, isAbsent, launchPromptOf, readCollection, readWholeFile, type SuperworkerScope, type WorkspaceFilesPort } from './records.ts'
+import { agentsOf, canonicalRootOf, compactionSeamOf, fullRouteOf, logLineOf, messageOf, sessionControllerOf, workspaceFilesPortOf } from './seams.ts'
 import { declarationOf } from './plugin-declarations.ts'
 import { noteOpenedSession } from './session-note.ts'
 import type { SuperworkerCycle, SuperworkerNode } from '../model/records.ts'
@@ -217,9 +217,9 @@ export async function ensureHostCapability(ctx: Context, root: string): Promise<
 }
 
 /** One line's route-session anchor id, `null` when this machine never recorded one. */
-async function routeAnchorOf(ctx: Context, scope: SuperworkerScope, signal: AbortSignal, cycle: string): Promise<string | null> {
+async function routeAnchorOf(port: WorkspaceFilesPort, scope: SuperworkerScope, signal: AbortSignal, cycle: string): Promise<string | null> {
   try {
-    const raw = await readWholeFile(ctx.workspaceFiles, scope, `${RECORD_ROUTES}/${cycle}.json`, signal)
+    const raw = await readWholeFile(port, scope, `${RECORD_ROUTES}/${cycle}.json`, signal)
     const parsed: unknown = JSON.parse(raw)
     const session = (parsed as { session?: unknown } | null)?.session
     return typeof session === 'string' && session !== '' ? session : null
@@ -239,9 +239,9 @@ async function routeAnchorOf(ctx: Context, scope: SuperworkerScope, signal: Abor
  * anchor the fork on a session that has already stopped, and every round after that would inherit
  * from the wrong chain.
  */
-async function notedSessionOf(ctx: Context, scope: SuperworkerScope, signal: AbortSignal, node: string): Promise<string | null> {
+async function notedSessionOf(port: WorkspaceFilesPort, scope: SuperworkerScope, signal: AbortSignal, node: string): Promise<string | null> {
   try {
-    const raw = await readWholeFile(ctx.workspaceFiles, scope, `${RECORD_SESSIONS}/${node}.json`, signal)
+    const raw = await readWholeFile(port, scope, `${RECORD_SESSIONS}/${node}.json`, signal)
     const parsed: unknown = JSON.parse(raw)
     const run = (parsed as { run?: unknown } | null)?.run
     if (!Array.isArray(run) || run.length === 0) return null
@@ -279,7 +279,7 @@ export async function openReviewSession(
    * record reads, the capability file and the note all name the same directory. */
   const root = await canonicalRootOf(workspaceRoot)
   const scope: SuperworkerScope = { sessionId, workspaceRoot: root }
-  const port = ctx.workspaceFiles
+  const port = workspaceFilesPortOf(ctx)
 
   // The plan, off the two records: which round, which node it follows. The reads go through the
   // record-reading path (`readCollection` in `records.ts`) — the same shape judge every other reader
@@ -329,8 +329,8 @@ export async function openReviewSession(
   // round's session (the one the note on that node names).
   const anchor =
     plan.previous === null
-      ? await routeAnchorOf(ctx, scope, signal, cycle)
-      : await notedSessionOf(ctx, scope, signal, plan.previous)
+      ? await routeAnchorOf(port, scope, signal, cycle)
+      : await notedSessionOf(port, scope, signal, plan.previous)
   if (anchor === null) {
     return {
       ok: false,

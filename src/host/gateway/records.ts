@@ -28,7 +28,7 @@ import type { SuperworkerReadOptions, SuperworkerReading } from '../contract.ts'
 import type { SuperworkerSessionsReading } from '../sessions.ts'
 import { readPoolWeights } from '../pool-weights.ts'
 import { NEVER_ABORT, readReading } from '../records.ts'
-import { aliveAgentIds, recordRootOf } from '../seams.ts'
+import { aliveAgentIds, recordRootOf, workspaceFilesPortOf } from '../seams.ts'
 import { readSessionSide } from '../sessions.ts'
 import { sparkAddLine, sparkDoneLine, sparkDropLine } from '../spark-lines.ts'
 import { writeLine } from './landing.ts'
@@ -74,7 +74,7 @@ export function recordsDoors(core: GatewayCore): {
        * neither is one of the five records, and both cost a cached lookup after the first frame. */
       const scope = { sessionId, workspaceRoot: root }
       return readReading(
-        core.ctx.workspaceFiles,
+        workspaceFilesPortOf(core.ctx),
         scope,
         signal,
         await readPoolWeights(core.weightsFolder),
@@ -202,7 +202,7 @@ export function recordsDoors(core: GatewayCore): {
       const root = await rootAt(core.ctx, sessionId, workspaceRoot, 'throw', resolvedRootOf)
       const scope = { sessionId, workspaceRoot: root }
       const signal = options?.signal ?? NEVER_ABORT
-      return readSessionSide(core.ctx.workspaceFiles, scope, signal, () => aliveAgentIds(core.ctx))
+      return readSessionSide(workspaceFilesPortOf(core.ctx), scope, signal, () => aliveAgentIds(core.ctx))
     },
   }
 }

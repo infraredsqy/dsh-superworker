@@ -259,7 +259,7 @@ function livePortOf(ctx: unknown, first: PanelPort): LivePanelPort {
 
 /** The mounted remote namespace; both lookups are tried. */
 function remoteNamespace(ctx: unknown): Service | undefined {
-  const direct = serviceAt(ctx, `remote.${NAMESPACE}`)
+  const direct = serviceAt(ctx, `remote:${NAMESPACE}`)
   if (direct !== undefined) return direct
   const remote = serviceAt(ctx, 'remote')
   if (remote === undefined) return undefined

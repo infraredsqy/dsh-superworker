@@ -42,7 +42,7 @@ test('the hook road reads a plain-record table too, and only the word true reads
 })
 
 function serviceOwner(face) {
-  return { get: (name) => (name === 'uiSession.sessionStatus' ? face : undefined) }
+  return { get: (name) => (name === 'uiSession:sessionStatus' ? face : undefined) }
 }
 
 test('the service road: rows and baseline bit off the face, and the mark rides through', () => {

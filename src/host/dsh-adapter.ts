@@ -69,6 +69,7 @@ import {
   modelSelectionOf,
   presetPortOf,
   skillHostOf,
+  workspaceFilesPortOf,
   workspaceRegistryOf,
   workspaceRootOf,
   type WorkspaceRegistryPort,
@@ -332,7 +333,7 @@ export async function openNodeSession(
   /* The plan's launch prompt is the first instruction: the shared read (`records.ts`) answers the
    * prompt or the refusal — one spelling of the prompt-missing answer for both opens. */
   const scope: SuperworkerScope = { sessionId, workspaceRoot: root }
-  const prompt = await launchPromptOf(ctx.workspaceFiles, scope, cycle, node)
+  const prompt = await launchPromptOf(workspaceFilesPortOf(ctx), scope, cycle, node)
   if (typeof prompt !== 'string') return prompt
 
   const preset = await presetSideOf(ctx)

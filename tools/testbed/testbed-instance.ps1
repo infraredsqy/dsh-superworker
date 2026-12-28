@@ -663,7 +663,7 @@ function Get-TestbedPanelMount {
 # One /api/<namespace>/<method> call: the request envelope is exactly { type, rpcId, method, payload:{ args } },
 # the response is { result:{ ok, value } }. The endpoint spelling is <namespace>/<method> (the
 # instance only accepts two-segment paths) and the envelope's method matches it verbatim; args key
-# names follow the method signature: session/list takes _request; session/page, session/projections
+# names follow the method signature: session/list takes _request; session/events, session/projections
 # and workspace/create take request.
 function Invoke-TestbedApi {
   param(
@@ -803,12 +803,11 @@ function Invoke-TestbedRun {
   $rows = New-Object System.Collections.Generic.List[object]
   foreach ($session in $Manifest.sessions) {
     $row = @($list.items | Where-Object { [string]$_.sessionId -eq [string]$session.sessionId })
-    $page = Invoke-TestbedApi -Port $Ready.port -WebSession $browser -Endpoint 'session/page' -Arguments ([ordered]@{
+    $page = Invoke-TestbedApi -Port $Ready.port -WebSession $browser -Endpoint 'session/events' -Arguments ([ordered]@{
         request = [ordered]@{
           address = [ordered]@{ kind = 'session'; sessionId = [string]$session.sessionId }
-          throughSeq = -1
         }
-      }) -EvidencePath (Join-Path $rawDir ('session-page-' + $session.sessionId))
+      }) -EvidencePath (Join-Path $rawDir ('session-events-' + $session.sessionId))
     $projections = Invoke-TestbedApi -Port $Ready.port -WebSession $browser -Endpoint 'session/projections' `
       -Arguments ([ordered]@{ request = [ordered]@{ sessionId = [string]$session.sessionId } }) `
       -EvidencePath (Join-Path $rawDir ('session-projections-' + $session.sessionId))
@@ -871,7 +870,7 @@ function Format-RunReadings {
   $lines.Add("session.list items=$($Run.itemCount) ids=$((@($Run.sessions | ForEach-Object { $_.listAllIds }) | Select-Object -First 1) -join ',')")
   foreach ($row in $Run.sessions) {
     $lines.Add("  session $($row.sessionId): listed=$($row.listed) cwdMatches=$($row.cwdMatches) blank=$($row.listRow.blank) running=$($row.listRow.running) agentAvailable=$($row.listRow.agentAvailable)")
-    $lines.Add("  session.page records=$($row.pageRecordCount) hasMore=$($row.pageHasMore) (ok result, no error)")
+    $lines.Add("  session.events records=$($row.pageRecordCount) hasMore=$($row.pageHasMore) (ok result, no error)")
     $lines.Add("  session.projections opened=$($row.projectionsOpened) asOfSeq=$($row.projectionsAsOfSeq) (ok result, no error)")
     $lines.Add("  workspace $($row.workspaceId) path=$($row.workspacePath) createdByThisCall=$($row.workspaceCreatedByThisCall) sessionIds=$($row.workspaceSessionIds -join ',') accounted=$($row.accounted)")
   }

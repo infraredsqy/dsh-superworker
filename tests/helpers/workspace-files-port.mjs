@@ -3,6 +3,7 @@
  * the eof arithmetic, the not-found code, the two refusal codes). One implementation lives here,
  * so nothing pages differently from the port.
  */
+import { isAbsolute, relative, sep } from 'node:path'
 import { NOT_FOUND } from '../../src/host/records.ts'
 
 /**
@@ -88,6 +89,45 @@ export function fakeWorkspaceFiles(files, { tier = 400, maxBytes = Infinity } = 
       const text = dictOf(scope)[path]
       if (text === undefined) throw absentError(path)
       return readPage(text, range, { tier, maxBytes })
+    },
+  }
+}
+
+/**
+ * Put the DSH 0.4 host face in front of the shared relative-path port: the host carries explicit
+ * root bindings and calls `list` / `read` with an absolute location. This translates those calls
+ * back to the internal port's scope and relative path, rejecting the old shape so a fixture cannot
+ * hide a regression at the one boundary the plugin adapts.
+ */
+export function hostWorkspaceFiles(port) {
+  const rootOf = (scope) => {
+    if (scope === null || typeof scope !== 'object' || !Array.isArray(scope.roots) || scope.roots.length !== 1) {
+      throw new Error('test workspace-files host: expected one root binding')
+    }
+    const [root] = scope.roots
+    if (root?.host?.kind !== 'local' || typeof root.rootDir !== 'string') {
+      throw new Error('test workspace-files host: expected one local root binding')
+    }
+    return root.rootDir
+  }
+  const relativeOf = (root, location) => {
+    if (typeof location?.path !== 'string' || !isAbsolute(location.path)) {
+      throw new Error('test workspace-files host: expected an absolute location path')
+    }
+    const path = relative(root, location.path)
+    if (path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path)) {
+      throw new Error('test workspace-files host: location is outside the bound root')
+    }
+    return path.split(sep).join('/')
+  }
+  return {
+    async list(scope, location, signal) {
+      const root = rootOf(scope)
+      return port.list({ sessionId: scope.sessionId, workspaceRoot: root }, relativeOf(root, location), signal)
+    },
+    async read(scope, location, range, signal) {
+      const root = rootOf(scope)
+      return port.read({ sessionId: scope.sessionId, workspaceRoot: root }, relativeOf(root, location), range, signal)
     },
   }
 }

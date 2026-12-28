@@ -1,6 +1,6 @@
 /* The DSH-facing stand-ins the fixtures share: the settings document the panel's preferences ride
  * on, the locale service the words ride on, the slot roster a boot registers onto, the machine
- * half's global-config port the settings page talks to, and the `remote.superworker` namespace a
+ * half's global-config port the settings page talks to, and the `remote:superworker` namespace a
  * mounted panel reads through with the gateway that mounts it. One copy of each; what one caller
  * needs beyond the common face stays at the caller as an opt-in — the unit
  * tests sometimes measure a face deliberately less than the real thing, and "less" is not unified
@@ -197,7 +197,7 @@ export function fakeGlobalConfigPort(reading, { onRead, onWrite } = {}) {
 }
 
 /**
- * The `remote.superworker` namespace stand-in: each named method is a recorded plain call —
+ * The `remote:superworker` namespace stand-in: each named method is a recorded plain call —
  * `{ method, values }` into `calls` — answering `answer`, which may be a function of the method
  * when one endpoint must answer its own reading. `streamed` adds `watch` as the one-frame stream
  * the real gateway installs, and `opened` collects the arguments every open was called with.

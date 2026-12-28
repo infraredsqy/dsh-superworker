@@ -25,7 +25,7 @@ import { fakeContext } from './helpers/host-context.mjs'
 import { layRecordTree } from './helpers/record-layout.mjs'
 import { sharedOnce, tempRoot, withStage } from './helpers/stage.mjs'
 import { configOnDisk, project } from './helpers/superworker-project.mjs'
-import { fakeWorkspaceFiles } from './helpers/workspace-files-port.mjs'
+import { fakeWorkspaceFiles, hostWorkspaceFiles } from './helpers/workspace-files-port.mjs'
 import { flush, until } from './helpers/wait.mjs'
 import { pinHome } from './helpers/env.mjs'
 
@@ -204,7 +204,7 @@ async function liveGateway(workspace, { records = workspace, sandbox = workspace
    * `port` replaces that wiring wholesale for a case whose reading is "which root did the door read
    * through": the fixed port below answers at `records` whatever root the scope names, which a case
    * judging the root cannot use. */
-  ctx.provide('workspaceFiles', port ?? diskPort(undefined, records))
+  ctx.provide('workspaceFiles', hostWorkspaceFiles(port ?? diskPort(undefined, records)))
   ctx.provide('sessions', { get: (id) => (id === 's1' ? { header: { cwd: workspace } } : undefined) })
   ctx.provide('sandboxPolicy', { workspaceRoot: sandbox })
   if (agents !== undefined) ctx.provide('agents', agents)
@@ -312,7 +312,7 @@ test('readSessions honors the abort signal on options: the caller\'s own reaches
    * way read does: call the method directly and see whose signal reaches the port. */
   const seen = []
   const gateway = new SuperworkerRecordsGateway({
-    workspaceFiles: {
+    workspaceFiles: hostWorkspaceFiles({
       async list(scope, path, signal) {
         seen.push(signal)
         return { path, entries: [], truncated: false }
@@ -320,7 +320,7 @@ test('readSessions honors the abort signal on options: the caller\'s own reaches
       async read() {
         throw new Error('nothing to read in this test')
       },
-    },
+    }),
     sessions: { get: () => ({ header: { cwd: 'C:\\ws' } }) },
     sandboxPolicy: { workspaceRoot: 'C:\\ws' },
   })
@@ -338,10 +338,10 @@ test('readSessions honors the abort signal on options: the caller\'s own reaches
 /** A bare gateway over an empty record tree, with the agent registry this case names (`undefined` = the host exposes none). */
 function rosterGateway(agents) {
   return new SuperworkerRecordsGateway({
-    workspaceFiles: {
+    workspaceFiles: hostWorkspaceFiles({
       async list(scope, path) { return { path, entries: [], truncated: false } },
       async read() { throw new Error('nothing to read in this test') },
-    },
+    }),
     sessions: { get: () => ({ header: { cwd: 'C:\\ws' } }) },
     sandboxPolicy: { workspaceRoot: 'C:\\ws' },
     ...(agents === undefined ? {} : { get: (name) => (name === 'agents' ? agents : undefined) }),
@@ -396,7 +396,7 @@ test('The frame samples the roster after the whole reading lands: an agent that 
   }
   const roster = [{ id: 'session-early' }]
   const gateway = new SuperworkerRecordsGateway({
-    workspaceFiles: port,
+    workspaceFiles: hostWorkspaceFiles(port),
     sessions: { get: () => ({ header: { cwd: 'C:\\ws' } }) },
     sandboxPolicy: { workspaceRoot: 'C:\\ws' },
     get: (name) => (name === 'agents' ? { list: () => roster } : undefined),

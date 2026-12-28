@@ -46,7 +46,7 @@ function harness() {
     get: (name) => {
       if (name === 'connection') return { rpc }
       if (name === 'remote') return remote
-      if (name === 'remote.superworker') return present
+      if (name === 'remote:superworker') return present
       return undefined
     },
     inject: (_names, callback) => callback(ctx),

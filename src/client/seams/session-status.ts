@@ -6,7 +6,7 @@
  * the latest completion is still unread, whether it failed, and whether reading marks can be sent
  * yet. This module reads that table through two duck-typed roads and never imports the package:
  * the seat's `useSessionStatus` hook (a standard prop, present only when the composition provides
- * it) and the `uiSession.sessionStatus` service on the plugin context. Either road may be absent —
+ * it) and the `uiSession:sessionStatus` service on the plugin context. Either road may be absent —
  * a non-DSH host, or a DSH without that package — and the callers treat absent as absent: the
  * panel mounts the same, and the celebration judgment falls back to what this host knows on its
  * own. Nothing here writes to `.superworker/`; a completion's celebrated memory lives in the
@@ -128,7 +128,7 @@ export function sessionStatusSnapshotOf(useSessionStatus: unknown): SessionStatu
   return normalizedSnapshot(raw, false)
 }
 
-/** What this seam needs of DSH's `uiSession.sessionStatus` service, spelled as it actually ships. */
+/** What this seam needs of DSH's `uiSession:sessionStatus` service, spelled as it actually ships. */
 interface ServiceFace {
   readonly getSnapshot?: unknown
   readonly subscribe?: unknown
@@ -150,14 +150,14 @@ function readingReadyOf(face: ServiceFace): boolean {
 }
 
 /**
- * The service road: the `uiSession.sessionStatus` face off a context, wrapped so a throwing or
+ * The service road: the `uiSession:sessionStatus` face off a context, wrapped so a throwing or
  * refusing host never reaches the panel. `mark` sends through when the service offers it and
  * swallows both a synchronous refusal and a rejected promise — a refused mark leaves the
  * reminder as it was, which is the service's own answer and no error of this panel's.
  * @param owner - A context (the plugin's own, or the one given to the inject callback).
  */
 export function sessionStatusAt(owner: unknown): SessionStatusSource | undefined {
-  const face = serviceAt(owner, 'uiSession.sessionStatus') as ServiceFace | undefined
+  const face = serviceAt(owner, 'uiSession:sessionStatus') as ServiceFace | undefined
   if (face === undefined || typeof face.getSnapshot !== 'function' || typeof face.subscribe !== 'function') {
     return undefined
   }
@@ -250,7 +250,7 @@ export function createSessionStatus(ctx: unknown): SessionStatusSource {
     }
   }
   if (face === undefined) {
-    injectAt(ctx as ClientContext, ['uiSession.sessionStatus'], 'the session status table did not attach', (owner) => {
+    injectAt(ctx as ClientContext, ['uiSession:sessionStatus'], 'the session status table did not attach', (owner) => {
       const found = sessionStatusAt(owner)
       if (found === undefined) return
       face = found
