@@ -24,12 +24,13 @@ import {
   TourSceneOverview,
   TourScenePlus,
   TourScenePreset,
+  TourSceneQuota,
   TourSceneWelcome,
   type SceneState,
 } from './tour-scenes.tsx'
 
 /** How many screens the card has: the pager, the rails and the last-screen rules all read it. */
-const SCREENS = 7
+const SCREENS = 8
 
 export function TourDialog(props: {
   readonly host?: PanelHost | undefined
@@ -115,10 +116,11 @@ export function TourDialog(props: {
             />
             <TourSceneWelcome state={sceneState(1)} />
             <UsageNoticeStage host={host} state={sceneState(2)} />
-            <TourScenePlus state={sceneState(3)} />
-            <TourSceneCurrent state={sceneState(4)} />
-            <TourSceneOverview state={sceneState(5)} />
-            <TourSceneGo state={sceneState(6)} />
+            <TourSceneQuota state={sceneState(3)} />
+            <TourScenePlus state={sceneState(4)} />
+            <TourSceneCurrent state={sceneState(5)} />
+            <TourSceneOverview state={sceneState(6)} />
+            <TourSceneGo state={sceneState(7)} />
           </div>
         </div>
 
@@ -148,7 +150,15 @@ export function TourDialog(props: {
             </span>
           </div>
           <div className={words(3)}>
-            <h2 id="superworker-tour-title-3">{t('tour.s2.title')}</h2>
+            <h2 id="superworker-tour-title-3">{t('tour.quota.title')}</h2>
+            <ul className="superworker-tour-list superworker-tour-quota-list">
+              <li>{t('tour.quota.b1')}</li>
+              <li>{t('tour.quota.b2')}</li>
+              <li>{t('tour.quota.b3')}</li>
+            </ul>
+          </div>
+          <div className={words(4)}>
+            <h2 id="superworker-tour-title-4">{t('tour.s2.title')}</h2>
             <p>{t('tour.s2.lead')}</p>
             <ul className="superworker-tour-list">
               <li>
@@ -163,21 +173,21 @@ export function TourDialog(props: {
               </li>
             </ul>
           </div>
-          <div className={words(4)}>
-            <h2 id="superworker-tour-title-4">{t('tour.s3.title')}</h2>
+          <div className={words(5)}>
+            <h2 id="superworker-tour-title-5">{t('tour.s3.title')}</h2>
             <p>{t('tour.s3.body')}</p>
           </div>
-          <div className={words(5)}>
-            <h2 id="superworker-tour-title-5">{t('tour.s4.title')}</h2>
+          <div className={words(6)}>
+            <h2 id="superworker-tour-title-6">{t('tour.s4.title')}</h2>
             <p>
               {t('tour.s4.body')}
               <span className="superworker-tour-nw">{t('tour.s4.name')}</span>
               {t('tour.s4.tail')}
             </p>
           </div>
-          <div className={`${words(6)} superworker-tour-words--end`}>
+          <div className={`${words(7)} superworker-tour-words--end`}>
             <div className="superworker-tour-words-main">
-              <h2 id="superworker-tour-title-6">{t('tour.s5.title')}</h2>
+              <h2 id="superworker-tour-title-7">{t('tour.s5.title')}</h2>
               <p>
                 {t('tour.s5.body1')}
                 <br />

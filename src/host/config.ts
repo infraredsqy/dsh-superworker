@@ -100,7 +100,7 @@ export function buildConfig(z: Schemastery): Schema<Record<string, unknown>> {
     [PANEL_PREF_FIELDS.guideSeen]: live(
       z.boolean().default(PANEL_PREF_DEFAULTS.guideSeen),
     ),
-    /* Per-guide seen versions (`{ core: 2, ... }`): loose dict so future plugin guide ids or hand-edited
+    /* Per-guide seen versions (`{ core: 3, ... }`): loose dict so future plugin guide ids or hand-edited
      * entries never fail schema validation. */
     [PANEL_PREF_FIELDS.guideVersions]: live(
       z.dict(z.any()).default({ ...PANEL_PREF_DEFAULTS.guideVersions }),

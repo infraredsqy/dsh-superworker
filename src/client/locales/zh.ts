@@ -1017,6 +1017,14 @@ export const zh = {
   'tour.notice.hint.lead': '* 随时点右上角',
   'tour.notice.hint.tail': '再次查看本须知',
 
+  /* ── Quota usage heads-up (tour step 4) ───────────────────────────────────────────────────── */
+  'tour.quota.stage.title': '全自动推进会消耗更多额度',
+  'tour.quota.stage.sub': '超级工坊以自动化与稳定交付为目标，更适合额度充裕的场景。',
+  'tour.quota.title': '控制额度消耗的小技巧',
+  'tour.quota.b1': '按节点选择模型，把规划留给强模型，常规执行交给轻量模型。',
+  'tour.quota.b2': '「工坊配置」中可以按需启用插件从而减少消耗。',
+  'tour.quota.b3': '通过跨宿主协同，在不同平台间按模型强弱与可用额度分工协作。',
+
   /* ── Plugin update indicator (DSH host only) ──────────────────────────────────────────────── */
   'update.pill.aria': '发现插件更新 {version}',
   'update.available.title': '发现可用更新',

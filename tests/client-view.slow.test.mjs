@@ -132,7 +132,7 @@ test('the view memory still works across mounts, and a tab with no storage alway
 test('the settings document\'s old view fields are ignored, and an unavailable remembered view falls back to the overview', { skip: bundleSkip }, async () => {
   const old = fakeSettingsForm({
     guideSeen: true,
-    guideVersions: { core: 2 },
+    guideVersions: { core: 3 },
     lastTab: 'nodes',
     nodeMode: 'detail',
     overviewMode: 'brief',
@@ -149,7 +149,7 @@ test('the settings document\'s old view fields are ignored, and an unavailable r
 
   const disabled = fakeSettingsForm({
     guideSeen: true,
-    guideVersions: { core: 2 },
+    guideVersions: { core: 3 },
     disabledPlugins: ['issue'],
   }, { writeLog: true })
   await withMountedPanel({
@@ -646,7 +646,7 @@ test('first-run Quick Start tour opens once, walks to its last screen, and start
     await act(async () => { skipBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
     assert.equal(modal(), null, 'Skip closes the tour')
     await mounted.settle()
-    assert.equal(mounted.form.document().guideVersions?.core, 2, 'Skip records core guide version 2 in the settings document')
+    assert.equal(mounted.form.document().guideVersions?.core, 3, 'Skip records core guide version 3 in the settings document')
     assert.equal(window.localStorage.getItem('dsh-superworker.guide.seen'), null, 'the panel kept a second memory channel beside the settings document')
 
     await act(async () => { door().dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
@@ -712,7 +712,7 @@ test('the first-run modal does not stand on the commit the settings document ans
    * was seen. The automatic open has to wait for that answer: read off the panel's local mirror, the
    * ready commit drew the modal for a frame and the next effect took it back — the flash this case
    * measures through the MutationObserver, since the settled DOM shows nothing. */
-  const { form, answer } = lateSettingsForm({ guideSeen: true, guideVersions: { core: 2 } })
+  const { form, answer } = lateSettingsForm({ guideSeen: true, guideVersions: { core: 3 } })
   await withMountedPanel({ record: record(), settingsForm: form }, async (mounted) => {
     const { window, container, act } = mounted
     const watch = watchModals(window, container)
@@ -728,7 +728,7 @@ test('the first-run modal does not stand on the commit the settings document ans
     watch.stop()
     assert.equal(watch.added.length, 0, `the ready commit drew no modal to take back (${String(watch.added.length)} were drawn)`)
     assert.equal(container.querySelector('.superworker-tour'), null, 'and no modal stands on the settled page either')
-    assert.equal(form.document().guideVersions?.core, 2, 'the document still says core guide v2 was seen')
+    assert.equal(form.document().guideVersions?.core, 3, 'the document still says core guide v3 was seen')
   })
 })
 
@@ -755,7 +755,7 @@ test('a settings form that arrives after the assembly settled takes the quick st
    * states its own answer and takes the guide back. What the arriving form must still do is be
    * *read*: the panel's reading moves onto it, so the answer it holds is the answer the seat keeps
    * from then on. */
-  const form = fakeSettingsForm({ guideSeen: true, guideVersions: { core: 2 } }, { writeLog: true })
+  const form = fakeSettingsForm({ guideSeen: true, guideVersions: { core: 3 } }, { writeLog: true })
   await withMountedPanel({ record: record(), settingsForm: form, lateConfigForms: true }, async (mounted) => {
     const { container } = mounted
     assert.equal(mounted.panel.prefs.getSnapshot().settled, true, 'the round completed: the assembly has looked and settled')
@@ -764,7 +764,7 @@ test('a settings form that arrives after the assembly settled takes the quick st
     await mounted.deliverConfigForms()
     await mounted.settle()
     assert.equal(container.querySelector('.superworker-tour'), null, 'the arriving document takes the guide back')
-    assert.equal(form.document().guideVersions?.core, 2, 'the document still says core guide v2 was seen')
+    assert.equal(form.document().guideVersions?.core, 3, 'the document still says core guide v3 was seen')
   })
 })
 
@@ -786,8 +786,8 @@ test('a reader who dismissed v1 under the old build sees the v2 tour once, and o
     assert.notEqual(container.querySelector('.superworker-tour'), null, 'v2 tour opens for the v1 user')
   })
 
-  /* A document that already recorded v2 keeps its answer and still clears the stale key. */
-  const stale = lateSettingsForm({ guideSeen: true, guideVersions: { core: 2 } })
+  /* A document that already recorded v3 keeps its answer and still clears the stale key. */
+  const stale = lateSettingsForm({ guideSeen: true, guideVersions: { core: 3 } })
   await withMountedPanel({ record: record(), settingsForm: stale.form }, async (seenMounted) => {
     seenMounted.window.localStorage.setItem('dsh-superworker.guide.seen', '1')
     await seenMounted.act(async () => {
@@ -796,7 +796,7 @@ test('a reader who dismissed v1 under the old build sees the v2 tour once, and o
     })
     await seenMounted.settle()
     await flush()
-    assert.equal(seenMounted.container.querySelector('.superworker-tour'), null, 'the document that says v2 seen keeps its answer')
+    assert.equal(seenMounted.container.querySelector('.superworker-tour'), null, 'the document that says v3 seen keeps its answer')
     assert.equal(seenMounted.window.localStorage.getItem('dsh-superworker.guide.seen'), null, 'the stale key leaves either way')
   })
 
@@ -919,7 +919,7 @@ test('notice door opens DeepSeek Harness usage notice and closes on button or Es
     const tour = container.querySelector('.superworker-tour')
     assert.notEqual(tour, null)
     const dots = [...tour.querySelectorAll('.superworker-tour-dot')]
-    assert.equal(dots.length, 7, 'Quick Start tour has 7 screens')
+    assert.equal(dots.length, 8, 'Quick Start tour has 8 screens')
     await act(async () => { dots[2].dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
     assert.equal(tour.querySelector('.superworker-tour-scene.is-on .superworker-notice-stage')?.getAttribute('data-host'), 'dsh')
   })

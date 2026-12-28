@@ -109,7 +109,7 @@ export const CONFIG_WIDTH_DEFAULT = 920
  * Incrementing this version re-opens the tour once for readers who saw an older version.
  */
 export const CORE_GUIDE_ID = 'core'
-export const CORE_GUIDE_VERSION = 2
+export const CORE_GUIDE_VERSION = 3
 
 /**
  * The names of the fields in this section: the host schema's keys, the paths

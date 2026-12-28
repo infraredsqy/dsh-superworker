@@ -407,7 +407,7 @@ async function bootMountedPanel(page, { record, workspaceRoot = 'C:\\workspace-f
   /* The quick start's memory rides the settings document with the panel's other preferences: a case
    * that wants the first-run modal asks for `guideSeen: false`, and every other case stands on a
    * reader who has already seen it. */
-  const form = settingsForm ?? fakeSettingsForm(guideSeen ? { guideSeen: true, guideVersions: { core: 2 } } : {}, { watchCount: true })
+  const form = settingsForm ?? fakeSettingsForm(guideSeen ? { guideSeen: true, guideVersions: { core: 3 } } : {}, { watchCount: true })
   const services = {
     'remote:superworker': remoteFace,
     slots,

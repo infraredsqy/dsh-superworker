@@ -195,6 +195,27 @@ test('the rails and the pager never write a preset: skipping decides nothing', {
   }
 })
 
+test('the quota usage heads-up sits at step 4 with pure-whitespace stage and three headingless tips', { skip: bundleSkip }, async () => {
+  const { mounted, card } = await openFirstRun()
+  try {
+    const dots = [...card.querySelectorAll('.superworker-tour-pager .superworker-tour-dot')]
+    assert.equal(dots.length, 8, 'the tour has 8 screens')
+    await press(mounted, dots[3])
+    assert.equal(shownWords(card), 3, 'dot 4 opens the quota screen')
+    const scene = card.querySelector('.superworker-tour-quota')
+    assert.notEqual(scene, null)
+    assert.equal(scene.classList.contains('is-on'), true)
+    assert.equal(scene.querySelector('header'), null, 'no host header bar on the cross-host quota stage')
+    assert.equal(scene.querySelector('.superworker-tour-quota-title')?.textContent, '全自动推进会消耗更多额度')
+    const activeWords = card.querySelector('.superworker-tour-words.is-on')
+    assert.equal(activeWords?.querySelector('h2')?.textContent, '控制额度消耗的小技巧')
+    assert.equal(activeWords?.querySelectorAll('.superworker-tour-quota-list li').length, 3)
+    assert.deepEqual(mounted.consoleErrors, [])
+  } finally {
+    await mounted.unmount()
+  }
+})
+
 test('on a seat with no workspace list the last screen stands Start down: no session is named', { skip: bundleSkip }, async () => {
   const consulted = []
   const mounted = await mountBuiltPanel({

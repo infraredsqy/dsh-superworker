@@ -77,7 +77,26 @@ export function TourScenePreset(props: {
   )
 }
 
-/** Screen 3 — the corner `+`, the two session doors it stands up, and the session one opens. */
+/** Screen 4 — quota consumption heads-up: centered warning emblem and one-line framing. */
+export function TourSceneQuota(props: { readonly state: SceneState }): React.ReactElement {
+  const t = useT()
+  return (
+    <section className={sceneClass('superworker-tour-quota', props.state)} aria-hidden="true">
+      <div className="superworker-tour-quota-glow" />
+      <div className="superworker-tour-quota-emblem">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+          <path d="M12 9v4.2" />
+          <circle cx="12" cy="16.8" r="0.7" fill="currentColor" stroke="none" />
+        </svg>
+      </div>
+      <div className="superworker-tour-quota-title">{t('tour.quota.stage.title')}</div>
+      <p className="superworker-tour-quota-sub">{t('tour.quota.stage.sub')}</p>
+    </section>
+  )
+}
+
+/** Screen 5 — the corner `+`, the two session doors it stands up, and the session one opens. */
 export function TourScenePlus(props: { readonly state: SceneState }): React.ReactElement {
   const t = useT()
   return (

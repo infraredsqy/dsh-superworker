@@ -810,3 +810,38 @@
   line-height: 19px;
   color: var(--superworker-ink-2);
 }
+
+/* ============================================================================
+ * Quota usage heads-up stage (Tour step 4 — cross-host, no top bar)
+ * ========================================================================== */
+.superworker-page .superworker-tour-quota {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 24px 32px; text-align: center;
+}
+.superworker-page .superworker-tour-quota-glow {
+  position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(64% 66% at 50% 42%, color-mix(in srgb, var(--superworker-state-gate) 12%, transparent), transparent 100%);
+}
+.superworker-page .superworker-tour-quota-emblem {
+  position: relative; display: grid; place-items: center;
+  width: 48px; height: 48px; margin-bottom: 20px;
+  color: var(--superworker-state-gate);
+  background: color-mix(in srgb, var(--superworker-state-gate) 12%, var(--dsw-alias-bg-layer-1));
+  border: 1px solid color-mix(in srgb, var(--superworker-state-gate) 34%, transparent);
+  border-radius: var(--dsw-radius-lg);
+}
+.superworker-page .superworker-tour-quota-title {
+  position: relative;
+  font: var(--dsw-font-l-20);
+  font-weight: 600;
+  color: var(--superworker-ink-1);
+}
+.superworker-page .superworker-tour-quota-sub {
+  position: relative;
+  margin: 10px 0 0; max-width: 440px;
+  font: var(--dsw-font-s-14);
+  color: var(--superworker-ink-2);
+}
+.superworker-page .superworker-tour-quota-list {
+  display: flex; flex-direction: column; gap: 4px;
+}

@@ -106,7 +106,7 @@ function mockPort() {
  */
 function staticPrefs() {
   const snapshot = Object.freeze({
-    prefs: Object.freeze({ ...DEFAULT_PREFS, guideVersions: { core: 2 } }),
+    prefs: Object.freeze({ ...DEFAULT_PREFS, guideVersions: { core: 3 } }),
     status: 'ready',
     settled: true,
     revision: 1,

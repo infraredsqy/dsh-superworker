@@ -941,6 +941,14 @@ export const en: Readonly<Record<WordKey, string>> = {
   'tour.notice.hint.lead': '* Click',
   'tour.notice.hint.tail': 'at top right anytime to reopen',
 
+  /* ── Quota usage heads-up (tour step 4) ───────────────────────────────────────────────────── */
+  'tour.quota.stage.title': 'Automated runs use more quota',
+  'tour.quota.stage.sub': 'Superworker prioritizes automation and reliable delivery, best suited for ample quota.',
+  'tour.quota.title': 'Tips for managing quota usage',
+  'tour.quota.b1': 'Pick models per node: keep planning on stronger models and routine execution on lighter ones.',
+  'tour.quota.b2': 'Enable only the plugins you need in Superworker settings to reduce usage.',
+  'tour.quota.b3': 'Use cross-host interop to split work across platforms based on model strength and available quota.',
+
   /* ── Plugin update indicator (DSH host only) ──────────────────────────────────────────────── */
   'update.pill.aria': 'Plugin update available: {version}',
   'update.available.title': 'Update available',

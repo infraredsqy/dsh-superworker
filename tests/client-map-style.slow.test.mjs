@@ -115,7 +115,7 @@ test('the flow skin is the factory look: dot field, sweeping run card, glint on 
 })
 
 test('a document that arrives late re-dresses the drawing without moving it', { skip: bundleSkip }, async () => {
-  const form = fakeSettingsForm({ guideSeen: true, guideVersions: { core: 2 }, mapStyle: 'plain' })
+  const form = fakeSettingsForm({ guideSeen: true, guideVersions: { core: 3 }, mapStyle: 'plain' })
   await openBoardPane({ record: record(), mode: 'map', settingsForm: form, lateConfigForms: true }, async (mounted) => {
     /* No settings service yet: the factory look draws, glints and all. */
     assert.equal(mapOf(mounted.container).classList.contains('is-flow'), true)
@@ -151,7 +151,7 @@ test('the map drawing holds no style control of its own', { skip: bundleSkip }, 
 })
 
 test('the settings page holds the one control in the appearance group, and its write reaches the document', { skip: bundleSkip }, async () => {
-  const form = fakeSettingsForm({ guideSeen: true, guideVersions: { core: 2 } })
+  const form = fakeSettingsForm({ guideSeen: true, guideVersions: { core: 3 } })
   const store = createPrefsSource()
   store.attach(form)
   const mounted = await mountSettingsSection({
@@ -196,7 +196,7 @@ test('the settings page holds the one control in the appearance group, and its w
 })
 
 test('factory reset writes the map style back to the flow skin', { skip: bundleSkip }, async () => {
-  const form = fakeSettingsForm({ guideSeen: true, guideVersions: { core: 2 }, mapStyle: 'plain' })
+  const form = fakeSettingsForm({ guideSeen: true, guideVersions: { core: 3 }, mapStyle: 'plain' })
   const store = createPrefsSource()
   store.attach(form)
   const port = fakeGlobalConfigPort({ workspaceRoot: '', ok: true, text: '', refusal: null, presetMode: 'general', entries: {} })

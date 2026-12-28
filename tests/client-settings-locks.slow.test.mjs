@@ -16,7 +16,7 @@ const READY_PREFS = {
   injectInstructions: true,
   disabledPlugins: ['review', 'file-split', 'test-audit'],
   guideSeen: true,
-  guideVersions: { core: 2 },
+  guideVersions: { core: 3 },
   inboundDoor: true,
   requireExplicitModel: true,
 }
