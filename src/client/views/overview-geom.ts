@@ -55,11 +55,10 @@ export const RAIL_LANE = 56
 /** Where the rail's own marks start, inside the lane. */
 export const RAIL_LEFT = 16
 
-/** The windows' widest, at the v10 pair's own proportion: the main window takes the reading's
- *  width and the child the narrow column beside it — never the near-twin widths that read as two
- *  peers. A child is always the narrower one. */
+/** The windows' widest: the main window keeps the v10 reading width and a child is always the
+ *  narrower one beside it, close enough in width that its title line and feed rows stay readable. */
 export const MAIN_MAX_W = 448
-export const CHILD_MAX_W = 260
+export const CHILD_MAX_W = 420
 
 /**
  * The narrowest the main window stands while the stage has the room for it.
