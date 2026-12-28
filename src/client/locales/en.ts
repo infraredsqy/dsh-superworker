@@ -656,7 +656,7 @@ export const en: Readonly<Record<WordKey, string>> = {
   'overview.empty.no-nodes': 'This workspace has no nodes yet.',
   'overview.empty.no-session': 'No node has run in this workspace yet.',
   'overview.empty.no-window': 'No running session can be recognised right now.',
-  'overview.empty.no-window-running': '{count} nodes are still running, but this DSH cannot find their conversations.',
+  'overview.empty.no-window-running': 'This host can’t currently display sessions for the running nodes ({count}).',
   /* The frameless cockpit the 当前页 fronts while nothing is being worked. The welcome names the
    * one initialization move and where the record will live; the ready stage says what launching
    * the fronted line actually does (the plan sentence's pieces ride one sentence key, so the join

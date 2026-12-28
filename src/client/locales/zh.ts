@@ -727,7 +727,7 @@ export const zh = {
   'overview.empty.no-nodes': '这个工作区还没有节点。',
   'overview.empty.no-session': '这个工作区没有已执行的节点。',
   'overview.empty.no-window': '当前没有可识别的运行中会话。',
-  'overview.empty.no-window-running': '还有 {count} 个节点在运行，但在这个 DSH 里找不到它们的会话。',
+  'overview.empty.no-window-running': '还有 {count} 个节点在运行，当前宿主暂时无法显示对应会话。',
   /* The frameless cockpit the 当前页 fronts while nothing is being worked. The welcome names the
    * one initialization move and where the record will live; the ready stage says what launching
    * the fronted line actually does (the plan sentence's pieces ride one sentence key, so the join
