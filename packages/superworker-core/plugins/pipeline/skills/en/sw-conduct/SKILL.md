@@ -67,7 +67,9 @@ Confirm the workspace is at the project root (parent of `.superworker/`). If `.s
 
 ### 0. Sync
 
-If the workspace is a git repo or `.superworker/.git` has a remote, pull/rebase as needed (skip for non-git workspaces). On merge-driver failure or conflict, never hand-merge: if mid-rebase, run `git rebase --abort` (or `git -C .superworker rebase --abort` for the ledger repo) to restore a clean state, then escalate to the user.
+- If `.superworker/.git` exists and has a remote, run `git -C .superworker pull --rebase` as usual (the record repo is independent of the main tree).
+- If the project itself is a git repo with a remote: run `git fetch` first to update remote-tracking refs. Run `git pull --rebase` **only when the main tree has no uncommitted tracked changes and no in-progress git operation**. When the main tree has unrelated uncommitted tracked changes, **never force `git pull --rebase` and never auto-stash/reset/checkout**—record the actual baseline `HEAD` SHA (and how many commits behind upstream, if any) honestly in `run.md` under "Facts checked" and proceed from that committed `HEAD`.
+- On merge-driver failure or conflict, never hand-merge: if mid-rebase, run `git rebase --abort` (or `git -C .superworker rebase --abort` for the ledger repo) to restore a clean state, then escalate to the user. Skip for non-git workspaces.
 
 ### 1. Instructions and Policies
 
@@ -84,9 +86,9 @@ If the host injects active global and cycle instructions into context, follow th
    | Node facts | `dag info <id> --verbose` | title, mode, weight, dependencies |
    | Neighbors | `dag context <id>` | direct upstream and downstream |
    | Spec path | `dag open <id>` | absolute path to `spec.md` |
-   | Cycle policy | `cycle current` | `Policy:` line (`parallel` / `when_shelved` / `model`) |
-   | Node settings | `config describe --node <id> code test_tier doc_sync node_review_rounds on_review_limit` | 5 effective values, source layers, and active guides |
-   | Session settings | `config get max_agents`, `config get worktree_mode` | effective values, one line each |
+   | Cycle policy | `cycle current` | `Policy:` line (`parallel` / `when_shelved` / `worktree_mode` / `model`) |
+   | Node settings | `config describe --node <id> code test_tier doc_sync node_review_rounds on_review_limit worktree_mode` | 6 effective values, source layers, and active guides |
+   | Session settings | `config get max_agents` | effective value, one line |
 
    Name only the settings this node needs so `config describe` returns just those values, their source layers, and active guides (calling it without keys dumps every knob in the workspace, which is for `sw-route`). Full knob semantics are documented in the active guides loaded in step 6.
 2. Read `spec.md` (if missing, stop and ask the user to write it via `sw-route`).
@@ -105,10 +107,13 @@ If the host injects active global and cycle instructions into context, follow th
 
 Unrelated pre-existing issues encountered during work: dispatch one subagent to record them according to the installed plugin's skill (`doctor` lists plugins); do not expand this node's scope.
 
-### 4. Size Check and Pre-Flight
+### 4. Size Check, Execution Mode & Recovery
 
 - Stop and ask the user to split via `sw-route` only when a single Execute clearly cannot fit the bulk of the work without overflowing the session (same if discovered mid-run); do not over-split a cohesive deliverable unit merely because it touches many files.
-- If loaded guides specify pre-execution setup steps, complete those checks and isolation setup; otherwise work directly in the current workspace.
+- **Execution mode & mid-run/retry recovery (always applies regardless of `worktree_mode`)**: in a git repository, inspect `git worktree list --porcelain` and `refs/heads/sw/<node short id>` to determine actual workspace state (never rely solely on whether a directory exists or on a stale `run.md`):
+  1. **Fresh unstarted node** (no valid registered worktree at `.superworker/worktrees/<node short id>` on `sw/<node short id>`): follow the latest effective `worktree_mode` from `config describe --node <id>`. If `fork`, set up the worktree per [`docs/git-and-worktree.md`](docs/git-and-worktree.md). Record the **actual execution mode used by this round** in `run.md` under "Facts checked" (overwriting any prior attempt's stale line on retry; distinguish actual runtime mode from the live setting in `cycle current`).
+  2. **Interrupted in-flight node resumed after mode change**: if `git worktree list --porcelain` shows a valid registered worktree for this node (`.superworker/worktrees/<node short id>` on `sw/<node short id>`), **continue and close out using that worktree (merge-back + post-`settle` cleanup) even if `worktree_mode` was switched to `off` mid-run**. If `config describe` no longer returns `git-and-worktree.md`, proactively read [`docs/git-and-worktree.md`](docs/git-and-worktree.md) directly from this skill's directory to finish close-out.
+  3. **Stale residue / orphan directory on retry**: if the current setting is `off` while a leftover directory or `sw/<node short id>` branch remains from a previous attempt, or the directory is not registered as a valid git worktree, **do not silently reuse or delete it**—stop and report the residue path/branch to the user to confirm whether to continue in it or clean it first.
 - **Never mark the DAG node complete manually**—completion is recorded by the close command.
 
 ## Execution Loop
@@ -144,14 +149,21 @@ Execute these 9 steps in order (only Steps 1 and 2 run in parallel):
 |---|---|
 | 1. Pre-close guide actions | If loaded guides declare pre-close actions, run them per the guides; otherwise skip |
 | 2. Write `run.md` | Write `.superworker/nodes/<uuid>/run.md` in the main tree (four sections: What I did, Autonomous decisions, Known unresolved, Facts checked + change list and report paths; append Step 1 outputs if any). "Facts checked" records run-specific facts only (worktree path, exit branch, verification readings, project conventions, loaded guide paths)—do not copy `config` settings |
-| 3. Commit / integrate | Follow active guides for merge-back and commit; if no isolation branch is active and inside a git repo, commit directly (skip for non-git workspaces) |
+| 3. Commit / integrate | **Follow the actual execution mode used by this round** (not a re-read of `worktree_mode`): if a worktree was created, merge back per [`docs/git-and-worktree.md`](docs/git-and-worktree.md); if working directly in a git main tree (`off` mode), strictly follow the "`off`-mode path-scoped commit discipline" below; skip for non-git workspaces |
 | 4. Final verification | Verify deliverables, command readings, and format criteria per active guides and `spec.md` |
 | 5. Self-check | Verify all active instructions were followed; confirm deliverables, reports, and `temp/` are in place (`temp/` is never versioned) |
 | 6. Close node | Pipeline (`[pipeline]`) only: `handoff --form` → `handoff` → `settle` (see [`docs/close-and-handoff.md`](docs/close-and-handoff.md)); complete any post-`settle` cleanup required by active guides before running `advance` |
 | 7. Commit records | If `.superworker/.git` exists, commit close-generated graph, cycle, and handoff records (otherwise records stay on this machine) |
-| 8. Push | If in a git repo with a remote, push all pending commits (restore clean state and escalate on conflict); **all pushes must succeed before Step 9** |
+| 8. Push | If in a git repo with a remote, push all pending commits. If rejected (non-fast-forward), run `git pull --rebase` and retry **only when the main tree has no uncommitted tracked changes and no in-progress git operation**; on a dirty main tree, never force `pull --rebase` or auto-stash—stop and report the local commit SHA and that `settle` is already done (resume with `advance --cycle <cycle>` once pushed). **All pushes must succeed before Step 9** |
 | 9. Advance | Run `advance --cycle <cycle> --json` and follow its `action` (see [`docs/close-and-handoff.md`](docs/close-and-handoff.md)) |
 
+- **`off`-mode (direct main-tree) path-scoped commit discipline** (always applies in `off` mode inside a git repo, whether or not `git-and-worktree.md` is loaded):
+  - **NEVER** run `git add -A`, `git add .`, or `git commit -a`; **NEVER** stash, reset, checkout, overwrite, or sweep in unrelated uncommitted changes from the user or sibling agents.
+  - Before starting or committing in `off` mode, if any target file of this node already has unrelated uncommitted edits in the main tree (shared-file collision), stop and escalate rather than overwriting or mixing edits.
+  - Before committing, check via `git rev-parse --git-path <name>` that no git operation is in progress (`MERGE_HEAD`, `REBASE_HEAD`, `rebase-merge`, `rebase-apply`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`, `BISECT_LOG` all absent) and `git ls-files -u` is empty.
+  - For newly created untracked files of this node only, run `git add -N -- <new_files>` (intent-to-add: registers path without staging content so another agent's plain `git commit` will not sweep them in).
+  - Commit **strictly path-scoped**: `git commit --only -m "feat: <what this node did>" -- <all node-touched paths>` (modified, deleted, both old and new paths of renames, and `-N` new files; use `--pathspec-from-file=<nul-list> --pathspec-file-nul` when paths are many or contain spaces/non-ASCII). If commit fails and any `<new_files>` were added with `-N`, run `git reset -- <new_files>` to clear those entries (never run bare `git reset --`; working-tree bytes stay untouched).
+  - Verify afterwards that `git -c core.quotepath=false diff-tree --no-commit-id --no-renames --name-only -r HEAD` matches this node's intended file set.
 - **Before Step 6, read [`docs/close-and-handoff.md`](docs/close-and-handoff.md)** for `handoff -o` readings, `checkpoint`, maintenance nodes, `failed`/`stopped`, and `advance` handling.
 - **Manual invocation (no `[pipeline]`)**: skip Steps 6 and 9; commit/push as applicable and report deliverable locations to the user.
 - **User-facing stop communication**: read and follow [`../../../shared/en/talking.md`](../../../shared/en/talking.md) **only when human input or decision is required** (`manual` mode dialogue, `checkpoint` pause, or `auto` escalation on stuck loops/conflicting requirements). In `auto` mode, waiting for dispatched subagents or completing a normal close-out does not require reading `talking.md`.

@@ -67,7 +67,9 @@ disable-model-invocation: true
 
 ### 0. 同步
 
-若当前工作区处于 git 仓库或存在 `.superworker/.git` 且有远端，按需拉取同步（非 git 工作区跳过）。遇到合并冲突或合并驱动报错时，严禁自行乱合；若卡在 rebase 中途，先执行 `git rebase --abort`（记录仓库则 `git -C .superworker rebase --abort`）还原现场再上报用户。
+- 若存在 `.superworker/.git` 且有远端，照常执行 `git -C .superworker pull --rebase`（记录仓库独立于项目主树）。
+- 若项目本身是 git 仓库且有远端：先执行 `git fetch` 更新远端跟踪引用。**仅当主树无未提交的已追踪改动且无进行中的 git 操作时**才执行 `git pull --rebase`；若主树存在无关的未提交改动，**绝不强跑 `git pull --rebase`、绝不自动 stash/reset/checkout**——在 `run.md`「已核事实」中诚实记下实际基线 `HEAD` SHA 与相对上游的落后提交数（若有），直接从该已提交 `HEAD` 继续。
+- 遇到合并冲突或合并驱动报错时，严禁自行乱合；若卡在 rebase 中途，先执行 `git rebase --abort`（记录仓库则 `git -C .superworker rebase --abort`）还原现场再上报用户。非 git 工作区跳过。
 
 ### 1. 约束与策略
 
@@ -84,9 +86,9 @@ disable-model-invocation: true
    | 节点信息 | `dag info <id> --verbose` | 标题、mode、weight、依赖 |
    | 上下游 | `dag context <id>` | 直接上游与下游 |
    | spec 路径 | `dag open <id>` | `spec.md` 绝对路径 |
-   | cycle 策略 | `cycle current` | `Policy:` 行（`parallel` / `when_shelved` / `model`） |
-   | 节点配置 | `config describe --node <id> code test_tier doc_sync node_review_rounds on_review_limit` | 5 项生效值、来源层及激活指南 |
-   | 会话配置 | `config get max_agents`、`config get worktree_mode` | 对应生效值（各一行） |
+   | cycle 策略 | `cycle current` | `Policy:` 行（`parallel` / `when_shelved` / `worktree_mode` / `model`） |
+   | 节点配置 | `config describe --node <id> code test_tier doc_sync node_review_rounds on_review_limit worktree_mode` | 6 项生效值、来源层及激活指南 |
+   | 会话配置 | `config get max_agents` | 对应生效值（一行） |
 
    按需点名查询本节点用到的配置项，避免无参调用 `config describe` 拉回全量旋钮（全量清单用于 `sw-route` 建图）。各配置项的详细语义见第 6 步加载的激活指南。
 2. 读取 `spec.md`（若路径不存在，停手请用户回 `sw-route` 补写 `spec.md`）。
@@ -105,10 +107,13 @@ disable-model-invocation: true
 
 执行中撞见不属于本节点的既有问题，派一个 subagent 按已安装插件（`doctor` 查看）的口径记入对应记录即可，不扩大本节点范围。
 
-### 4. 尺寸检查与前置准备
+### 4. 尺寸检查、执行方式判定与中断恢复
 
 - 仅当评估单次 Execute 明显装不下主体、会撑爆会话时，停手请用户回 `sw-route` 拆节点（做到一半发现撑不下同样停手）；不要因完整交付单元触及文件较多而过度拆分。
-- 若已加载的指南包含执行前准备步骤，按指南完成前置检查与隔离准备；否则直接在当前工作区执行。
+- **执行方式与中断/重跑恢复判定（无论 `worktree_mode` 取何值，本节始终适用）**：在 git 仓库中，结合 `git worktree list --porcelain` 与 `refs/heads/sw/<节点短 id>` 判断实际工作区状态（不要只看目录是否存在或旧 `run.md`）：
+  1. **未开工节点**（无注册为 `.superworker/worktrees/<节点短 id>` 且挂在 `sw/<节点短 id>` 上的有效 worktree）：严格采用 `config describe --node <id>` 返回的最新 `worktree_mode`。若为 `fork`，按已加载的 [`docs/git-and-worktree.md`](docs/git-and-worktree.md) 建树；并在 `run.md`「已核事实」中记下**本轮实际采用的执行方式**（重跑时覆盖上一轮的旧事实行；注意区分「本轮实际执行方式」与 `cycle current` 中的「当前配置」）。
+  2. **中途改模式后的在跑节点恢复**：若 `git worktree list --porcelain` 显示本节点存在有效的已注册 worktree（`.superworker/worktrees/<节点短 id>`，分支 `sw/<节点短 id>`），**即便 `worktree_mode` 在中途被改成了 `off`，仍必须沿用该 worktree 完成执行、合回与 `settle` 后清理**。若因改为 `off` 导致 `config describe` 不再返回 `git-and-worktree.md`，请**主动直接读取本技能目录下的 [`docs/git-and-worktree.md`](docs/git-and-worktree.md)** 按 `fork` 规程收尾。
+  3. **重试残留 / 孤儿目录**：若当前配置为 `off` 但磁盘仍遗留该节点的旧目录或 `sw/<节点短 id>` 分支，或该目录未在 `git worktree list --porcelain` 中注册为有效 worktree，**既不静默沿用也不自动删除**——停手向用户汇报残留路径与分支，由用户确认继续复用还是先清理。
 - **绝不手动标 DAG 完成**——节点完成状态由收尾命令落笔。
 
 ## 执行循环
@@ -144,14 +149,21 @@ disable-model-invocation: true
 |---|---|
 | 1. 收尾前指南动作 | 若已加载的指南声明了收尾前动作，按指南执行；否则跳过 |
 | 2. 写 `run.md` | 在主树写 `.superworker/nodes/<uuid>/run.md`（四节：做了什么、自主决策清单、已知未解决项、已核事实 + 改动清单与报告路径；若有第 1 步产物一并补入）。「已核事实」仅记录本轮运行事实（工作树路径、出口分支、验证读数、项目约定、已加载指南路径），不抄录 `config` 配置值 |
-| 3. 提交 / 合回 | 按激活指南完成合回与提交；若无隔离分支要求且处于 git 仓库，直接提交（非 git 工作区跳过） |
+| 3. 提交 / 合回 | **按本轮实际采用的执行方式收尾**（而非重读 `worktree_mode`）：实际建了 worktree 的按 [`docs/git-and-worktree.md`](docs/git-and-worktree.md) 合回；未建 worktree 且处于 git 仓库（`off` 模式）的严格遵守下方「`off` 模式定向提交纪律」；非 git 工作区跳过 |
 | 4. 最终核验 | 按激活指南与 `spec.md` 完成判定逐条核验交付物、命令读数与格式标准 |
 | 5. 自查 | 核对指令清单无遗漏；交付物、报告集、`.superworker/nodes/<uuid>/temp/` 各归其位（`temp/` 永不进版本库） |
 | 6. 关节点 | 仅 `[pipeline]` 派发执行：`handoff --form` → `handoff` → `settle`（详规见 [`docs/close-and-handoff.md`](docs/close-and-handoff.md)）；若激活指南要求 `settle` 后清理，务必在 `advance` 前完成 |
 | 7. 提交记录 | 若存在 `.superworker/.git`，提交关节点产生的图、cycle 与交接单（否则记录留在本机） |
-| 8. Push | 若当前处于 git 仓库且存在远端，推送所有应推提交（遇冲突先还原现场再上报）；**全部推成功后才进入第 9 步** |
+| 8. Push | 若当前处于 git 仓库且存在远端，推送所有应推提交。被拒（非快进）时，**仅当主树无未提交的已追踪改动且无进行中的 git 操作**才执行 `git pull --rebase` 再推；主树存在未提交改动时绝不强跑 `pull --rebase` 或自动 stash，直接停手报告本地提交 SHA 与已完成 `settle`（修好推送后执行 `advance --cycle <cycle>` 即可）。**全部推成功后才进入第 9 步** |
 | 9. 推进 | 执行 `advance --cycle <cycle> --json` 并按返回的 `action` 收手或提示（详规见 [`docs/close-and-handoff.md`](docs/close-and-handoff.md)） |
 
+- **`off` 模式（主树直做）定向提交纪律**（无论是否加载 `git-and-worktree.md`，在 git 仓走 `off` 模式时始终遵守）：
+  - **严禁** `git add -A`、`git add .` 或 `git commit -a`；**严禁** stash / reset / checkout / 覆盖或顺手提交其他 Agent 和用户的未提交改动。
+  - 开工或提交前若发现本节点需修改的文件**自身已有无关的未提交改动**（共享文件碰撞），停手上报用户，不强行覆盖或混编。
+  - 提交前经 `git rev-parse --git-path <名>` 确认主树无进行中的 git 操作（`MERGE_HEAD`、`REBASE_HEAD`、`rebase-merge`、`rebase-apply`、`CHERRY_PICK_HEAD`、`REVERT_HEAD`、`BISECT_LOG` 均不存在）且 `git ls-files -u` 为空。
+  - 仅对本节点新建的未跟踪文件执行 `git add -N -- <new_files>`（intent-to-add：只占路径不暂存内容，其他 Agent 的普通 `git commit` 不会带入）。
+  - 严格按路径限定提交：`git commit --only -m "feat: <这个节点做了什么>" -- <本节点全部改动路径>`（包含修改、删除、重命名的旧路径与新路径、以及 `-N` 新文件；路径较多或含空格/中文时，改用 `--pathspec-from-file=<nul清单> --pathspec-file-nul`）。若提交失败且此前用 `-N` 加过新文件，仅执行 `git reset -- <new_files>` 清掉 `-N` 空槽（切勿跑裸 `git reset --`，不动磁盘字节）。
+  - 事后核对 `git -c core.quotepath=false diff-tree --no-commit-id --no-renames --name-only -r HEAD` 与本节点预期文件集合一致。
 - **进入第 6 步前，读 [`docs/close-and-handoff.md`](docs/close-and-handoff.md)**，获取 `handoff -o` 读数口径、`checkpoint` / 维护节点 / `failed` & `stopped` 及 `advance` 动作处理。
 - **手动触发（无 `[pipeline]`）**：跳过第 6、9 步，完成提交推送并向用户汇报产物位置即可。
 - **面向用户的停点沟通**：仅在需要人类介入或等待用户拍板时（`manual` 模式对话、`checkpoint` 停点、`auto` 遇到卡死或需求冲突上报）读取并遵守 [`../../../shared/zh/talking.md`](../../../shared/zh/talking.md)。`auto` 模式下派发 subagent 等唤醒、以及正常跑完收尾，无需读取 `talking.md`。

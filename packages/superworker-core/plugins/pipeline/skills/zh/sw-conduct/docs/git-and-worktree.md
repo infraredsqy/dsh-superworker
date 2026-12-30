@@ -1,6 +1,6 @@
 # Git 同步、记录仓库与 Worktree 手册
 
-> 何时读本文件：当 `config describe` 的 `guides:` 块返回本文件（`worktree_mode != off`）时读取；此外在准备第 0 步遇到同步冲突或需要提交记录仓库时也参照本文件。
+> 何时读本文件：当 `config describe` 的 `guides:` 块返回本文件（`worktree_mode != off`）时读取；此外在中途切换 `worktree_mode` 为 `off` 后恢复并收尾已有注册 worktree、准备第 0 步遇到同步冲突、或需要提交记录仓库时也读取本文件。
 
 ## 一、`.superworker/` 的同步与冲突处理
 
@@ -9,8 +9,8 @@
 ### 准备第 0 步：拉取同步
 
 **两条命令都必须在项目根执行**（fork 模式下切勿在 worktree 目录内执行 `git -C .superworker`）：
-- 代码：`git pull --rebase`
-- 记录（存在 `.superworker/.git` 且有远端时）：`git -C .superworker pull --rebase`
+- 记录（存在 `.superworker/.git` 且有远端时）：`git -C .superworker pull --rebase`（独立于项目主树，不受主树未提交改动影响）
+- 代码（有远端时）：先执行 `git fetch` 更新远端跟踪引用；**仅当主树无未提交的已追踪改动且无进行中的 git 操作时**才执行 `git pull --rebase`。若主树有无关未提交改动，**绝不强跑 `git pull --rebase`、绝不自动 stash/reset/checkout**——在 `run.md`「已核事实」中诚实记下实际基线 `HEAD` SHA 与相对上游的落后提交数（若有），直接从该已提交 `HEAD` 继续（`fetch` 不代表已集成远端提交）。
 - 无 `git remote` 的仓库直接跳过 pull 与 push。
 
 ### 冲突处理
@@ -33,7 +33,7 @@
   ```
 - **没有记录仓库**：跳过此步，记录留在本机磁盘。
 
-`git push` 被拒时先 `git pull --rebase` 再推；冲突交用户。若推送卡死，停手告知用户：修好推送后执行 `advance --cycle <cycle>` 即可（节点已 `settle`，无需重收）。
+`git push` 被拒（非快进）时：**仅当主树无未提交的已追踪改动且无进行中的 git 操作时**先 `git pull --rebase` 再推（冲突交用户）；若主树存在未提交改动，**绝不强跑 `pull --rebase` 或自动 stash**——停手告知用户本地提交 SHA 与已完成 `settle`（无需重收），由用户择机同步推送后执行 `advance --cycle <cycle>` 即可。
 
 ### 记录被项目 git 跟踪时
 
@@ -50,39 +50,45 @@ git commit -m "chore: untrack the superworker ledger"
 
 ## 二、`worktree_mode` 与 Fork / 合回规程
 
-`worktree_mode`（在 `config describe` 中查看生效值，修改用 `config set worktree_mode <值>`）三档行为：
+`worktree_mode`（通过 `config describe --node <id>` 查看生效值；支持 `cycle > project > global > 默认`，修改用 `config set worktree_mode <值> [--cycle <cycle>]`）三档行为：
 
 | 档位 | 行为 |
 |---|---|
-| `off` | 主树直做，无 fork 与合回。无隔离，多线并行或 `parallel > 1` 时勿用 |
-| `fork`（默认） | 每节点独立新 worktree，收尾 squash 合回后删除 |
+| `off` | 主树直做，无 fork 与合回。改动路径**互不重叠**的多个 cycle 或 `parallel > 1` 可配合 `SKILL.md` 的定向提交纪律（`git add -N` + `git commit --only`）并行；**改动同一共享文件**时在同 cycle 内靠依赖边串行，跨 cycle 改同一文件请切为 `fork` |
+| `fork`（默认） | 每节点独立新 worktree，快进 squash 合回后删除 |
 | `reuse` | 工具暂未支持：读到此档停手交用户改档，**严禁手工 `git worktree add` 凑数** |
 
-以下规程适用于 **`fork` 档**。
+以下规程适用于 **`fork` 档**（以及中途从 `fork` 改为 `off`、但磁盘仍存在有效注册 worktree 的在跑节点收尾）。
 
 ### 1. Fork（准备第 4 步）
 
-先做三道检查（**严禁跳过**），全部通过再建 worktree 与分支：
+允许从存在无关未提交改动的主树 **Fork**（`git worktree add` 只读已提交的 `HEAD`，不碰主树工作区与索引）。建树前仍须完成三道检查（**严禁跳过**）：
 
 ```pwsh
-# 1. 检查主树已跟踪文件是否干净（未跟踪文件不算）
-git status --porcelain --untracked-files=no
-# 2. 检查检出目录是否被占
-Test-Path .superworker/worktrees/<节点短id>
+# 1. 确认主树无进行中的 git 操作且非 detached HEAD
+#    （全部通过 git rev-parse --git-path 解析，兼容 linked worktree；不要仅凭残留 SQUASH_MSG 判定）
+foreach ($p in 'MERGE_HEAD','REBASE_HEAD','rebase-merge','rebase-apply','CHERRY_PICK_HEAD','REVERT_HEAD','BISECT_LOG') {
+  $resolved = git rev-parse --git-path $p
+  if (Test-Path -LiteralPath $resolved) { throw "git op in progress: $p ($resolved)" }
+}
+git ls-files -u                                         # 必须为空（无未解决冲突索引）
+git symbolic-ref -q HEAD                                # 必须成功（非 detached HEAD）
+# 2. 检查检出目录与注册表均未占用
+Test-Path -LiteralPath .superworker/worktrees/<节点短id>
+git worktree list --porcelain
 # 3. 检查分支名是否被占
 git rev-parse --verify --quiet refs/heads/sw/<节点短id>
-# 4. 全部通过后创建
+# 4. 全部通过后从当前已提交 HEAD 创建
 git worktree add .superworker/worktrees/<节点短id> -b sw/<节点短id>
 ```
 
-- **检查 1 有输出（主树不干净）**：停手，原样输出以下提示，等几分钟复查 `git status` 再试：
-  > the main tree has uncommitted tracked changes -- another line may be mid-merge-back (the docs sync and the ledger commit leave a dirty window of minutes). Wait a few minutes and re-check `git status` before forking:
+- **检查 1 发现进行中的 git 操作、未解决冲突或 detached HEAD**：停手交用户，绝不强行建树、绝不自动 abort/reset。
 - **检查 2 或 3 被占用**：什么都不建，停手交用户，按对应情况原样输出：
   > .superworker/worktrees/<节点短id> already exists -- the short id '<节点短id>' is taken (by node <节点id> itself, or the last fork was never cleaned up). Nothing was forked.
   >
   > branch sw/<节点短id> already exists -- the short id '<节点短id>' is taken. Nothing was forked.
 
-记下 fork 时主树所在分支（`git rev-parse --abbrev-ref HEAD`）作为**出口分支**写入 `run.md` 的「已核事实」。
+在 `run.md` 的「已核事实」中记下：**实际执行方式（`fork`）、worktree 绝对路径、出口分支（`git rev-parse --abbrev-ref HEAD`）与基线 SHA（`git rev-parse HEAD`）**；若准备第 0 步因脏主树只做了 `fetch`，一并记下相对上游的落后情况。
 
 ### 2. Worktree 内干活与路径约定
 
@@ -95,7 +101,7 @@ git worktree add .superworker/worktrees/<节点短id> -b sw/<节点短id>
 
 ### 3. 合回与清理（收尾第 3~6 步）
 
-前提：`run.md`（以及启用 Doc-sync 时的文档同步）已落盘。**以下命令全部在主树根目录执行**：
+前提：`run.md`（以及启用 Doc-sync 时的文档同步）已落盘。**以下命令全部在主树根目录执行**，**严禁在脏主树直接做 3-way merge，也严禁全盘扫描被忽略的大体积本地资产**。
 
 1. **在 worktree 内提交并合入主树最新进展**：
    ```pwsh
@@ -104,14 +110,25 @@ git worktree add .superworker/worktrees/<节点短id> -b sw/<节点短id>
    git -C .superworker/worktrees/<节点短id> merge <出口分支>
    ```
    有冲突在 worktree 内解决：若当前启用了 `code = on`，重跑快档验证；否则按 `spec.md` 的完成判定重新核验。
-2. **在主树 squash 合回成单次提交**：
-   ```pwsh
-   git merge --squash sw/<节点短id>
-   git commit -m "feat: <同上>"
-   ```
-   若主树不在出口分支上、或 squash 仍冲突（期间他线合入了新提交），停手交用户。
+2. **主树只读预检 + 快进 squash 合回与路径限定提交**：
+   - 确认主树无进行中的 git 操作（同上 `git rev-parse --git-path` 列表均不存在且 `git ls-files -u` 为空）。
+   - 确认主树当前仍在 `<出口分支>`，且 **`git merge-base --is-ancestor HEAD sw/<节点短id>`** 成功（exit 0）。若出口分支已被他线推进，**零字节碰主树**，回到第 1 步在 worktree 内重新 `merge <出口分支>` 并重验。
+   - 用 git 原生 `--output` 直接写出二进制 NUL 分隔的交付路径清单（先确保 `.superworker/nodes/<uuid>/temp/` 目录存在；`--no-renames` 天然把重命名拆成旧路径 + 新路径，彻底绕开 PowerShell 对中文/空格/NUL 字节的编码破坏）：
+     ```pwsh
+     New-Item -ItemType Directory -Force -Path .superworker/nodes/<uuid>/temp | Out-Null
+     git diff --no-renames --name-only -z --output=.superworker/nodes/<uuid>/temp/land-paths.nul HEAD..sw/<节点短id>
+     ```
+     若 `land-paths.nul` 为空（0 字节，即无净差异），跳过下面的 `merge --squash` 与 `commit --only`（无需空提交）。
+   - 单条链式命令完成合回与定向提交（**严禁使用裸 `git commit`**）：
+     ```pwsh
+     git merge --squash --no-overwrite-ignore sw/<节点短id> && git commit --only --pathspec-from-file=.superworker/nodes/<uuid>/temp/land-paths.nul --pathspec-file-nul -m "feat: <同上>"
+     ```
+     - **`--no-overwrite-ignore`**：让 git 在 C 层仅按交付路径 O(k) 精准拒绝覆盖已跟踪脏文件、未跟踪文件、**被 gitignore 排除的本地资产**、文件/目录前缀冲突及 Windows 大小写碰撞（不扫描整个工作区，拒绝时不改动无关文件）。
+     - **`commit --only --pathspec-from-file`**：即便多条线并发收尾，也绝不把其他线或外部 Agent 已暂存的文件带入本次提交。
+     - 若因路径重叠或 ignored 资产冲突被拒，**严禁 stash/reset/checkout 覆盖本地文件**，直接把冲突路径报给用户；若遇到 `index.lock` 竞争，等几秒重试 2~3 次。**若 `merge --squash` 已成功而仅 `commit --only` 失败，重试时只重跑 `git commit --only ...`，不要重跑整条 `&&` 链。**
+   - 事后核对 `git -c core.quotepath=false diff-tree --no-commit-id --no-renames --name-only -r HEAD` 与本次交付路径一致。
 3. **主树核验**：
-   - 若启用了 `code = on`，在主树上跑全量验证；报数前确认 `git log` 未新增他线提交，若有则重跑全量。否则按 `spec.md` 完成判定在主树核验交付物即可。
+   - 在主树核验本节点的交付物 / 目标模块检查（若启用了 `code = on`，按本节点与项目约定核验；不要把共享脏主树中**无关模块**的未提交改动误判为本节点故障）。报数前确认本节点涉及的路径未被他线新提交覆盖。
 4. **`settle` 之后再清理**（收尾第 6 步）：settle 成功、失败或中止都一样，清理之前不要跑 `advance`：
    ```pwsh
    git worktree remove .superworker/worktrees/<节点短id>

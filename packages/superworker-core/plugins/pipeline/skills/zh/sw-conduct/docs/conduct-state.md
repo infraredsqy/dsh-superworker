@@ -64,7 +64,7 @@ cycle 的身份、当前持有节点与执行路径全部保存在同一条 cycl
 `settle <node>` 用于收尾单个节点；`plan` 用于查看下一步；`advance` 是组合命令，按序一次完成钉住（`hold`）、落盘派发材料与启动会话（`dispatch`）。标准流程也可分步执行 `plan` → `hold <node> --cycle <id>` → `dispatch <id>`，中间可随时停下检视。
 
 - **`settle` 只做记录**：登记步骤、更新节点状态、执行收尾插件接缝，不钉住下一节点、不开会话。
-- **`worktree_mode` 不改变收尾的读盘逻辑**：`worktree_mode` 仅支持 `off` / `fork`（git 项目默认 `fork`，非 git 项目默认 `off`，可在项目层或全局层覆盖，见第 8 节）。读到 `reuse` 会直接拒绝（`worktree_mode_unsupported`）。创建、合并与清理 worktree 均由会话执行 git 命令完成，工具只管记录与命名，收尾不检查工作树状态。
+- **`worktree_mode` 不改变收尾的读盘逻辑**：`worktree_mode` 仅支持 `off` / `fork`（git 项目默认 `fork`，非 git 项目默认 `off`，支持 `cycle > project > global > 出厂默认` 继承，见第 8 节）。读到 `reuse` 会直接拒绝（`worktree_mode_unsupported`）。创建、合并与清理 worktree 均由会话执行 git 命令完成，工具只管记录与命名，收尾不检查工作树状态。
 - **`advance` 按实时派生停点推进**：检查点未批、或 `when_shelved=stop` 对应的节点仍为 `shelved` 时，`advance` 绝不钉新节点，直接返回 `stop_pipeline` 并说明放行命令。
 
 **cycle 记录不保存可写状态位**：没有 `active / inactive` 开关。一条线的状态词由图、`holding`、`path` 与一个显式位——暂停位（`cycle pause` / `cycle resume` 写摘的 `paused`）——实时推算：`running`（手里有节点）、`waiting`（停在未批检查点或搁置停点）、`paused`、`archived`（子图全部交付且手里空着，里程碑）或 `idle`。记录树上唯一的指针是 `state.json` 顶层的 `current`（`cycle start` 写下的默认线），它是一份显式数据，状态词按上面那套实时推算。
@@ -100,15 +100,15 @@ cycle 的身份、当前持有节点与执行路径全部保存在同一条 cycl
 
 ## 8. 配置系统：五层解析链
 
-**每项配置即一个旋钮（knob）**，类型仅限六种：数值（number）、整数（integer）、计数（count，非负整数或唯一的词 `unlimited`）、枚举词（word）、开关（switch）、路由表（routes，按宿主分键的模型路由表）。旋钮有两个来源——核心内置配置与已安装插件在声明中注册的配置——合并为同一张全局表，每个名称仅有唯一所有者。**核心配置与插件配置走解析链，而 cycle 自身的四项策略不走解析链**（见本节末条）。
+**每项配置即一个旋钮（knob）**，类型仅限六种：数值（number）、整数（integer）、计数（count，非负整数或唯一的词 `unlimited`）、枚举词（word）、开关（switch）、路由表（routes，按宿主分键的模型路由表）。旋钮有两个来源——核心内置配置与已安装插件在声明中注册的配置——合并为同一张全局表，每个名称仅有唯一所有者。**所有旋钮统一走五层解析链**（各旋钮可接受层级见下方 `layers` 与末条）。
 
 - **五层优先级（窄覆盖宽）**：单节点 → 当前 cycle → 当前项目 → 本机全局 → 出厂默认。同一旋钮可在多层同时配置，生效层级完全确定。
-- **层级约束（`layers`）**：并非所有旋钮都允许落在全部层级。核心内置旋钮中，`max_agents` 与 `worktree_mode` 仅允许项目层与全局层，`node_review_rounds` 与 `on_review_limit` 支持全部四层；插件旋钮（含 `code` 套件的 `code` / `test_tier` / `doc_sync`）默认支持全部四层可写层级，但插件声明可通过 `layers` 收窄。若有人手工把旋钮写入不被允许的配置文件，读取时会当场报出旋钮名并跳过，绝不静默忽略。
+- **层级约束（`layers`）**：并非所有旋钮都允许落在全部层级。核心内置旋钮中，`max_agents` 仅允许项目层与全局层，`starter_preset` 仅允许全局层，`when_shelved`、`parallel` 与 `worktree_mode` 支持 `cycle`、`project`、`global` 三层，`node_review_rounds` 与 `on_review_limit` 支持全部四层；插件旋钮（含 `code` 套件的 `code` / `test_tier` / `doc_sync`）默认支持全部四层可写层级，但插件声明可通过 `layers` 收窄。若有人手工把旋钮写入不被允许的配置文件，读取时会当场报出旋钮名并跳过，绝不静默忽略。
 - **读取必给来源**：每次读取返回「生效值 + 来源层级」，直接回答「为什么我的配置没生效」。`config describe <键>` 给出值与来源，`config get <键>` 仅输出值供技能解析；按宿主分键的旋钮（`model` 与插件自带的 `*_model` 一族）处：`sources` 逐台宿主记下出处，因为线层写了自家路由、项目层留着另一台的时候，一格的来源本来就不是一个词。
 - **写入仅两条命令**：`config set` 仅写入单个层级，`config unset` 移除该层配置使更宽层级生效；写入不允许的层级会被拒绝并提示合法层级。开关的 `off` 是显式值而 `unset` 为清除覆盖；`count` 旋钮的 `0`（不触发）与 `unlimited`（无上限）均为 `set` 写入的显式值，`unset` 才移除该层。未指定层级旗标时默认写入项目层；cycle 层配置落盘在 cycle 记录上。
 - **严格报错**：文件层出现无法解析的值时立即报错退出，绝不静默回退到出厂默认（否则会误导用户以为从未配置）。唯一例外是 cycle 层：作为状态记录采用宽容读取，无法解析的值视作未配置。
 - **default 必写**：插件阈值的 `default` 键必须显式写出——写具体数值即为出厂阈值（安装即生效，交接票表单随之索取对应读数），写 `null` 表示无出厂值（未配置时不问也不判）。缺 `default` 键按声明问题处理，整个插件不参与管线。判定逻辑与表单索取读取同一数据源。
-- **cycle 策略继承宽层**：`when_shelved` 与 `parallel` 按「线层 → 项目层 → 全局层」继承；`model` 按「线层 → 项目层 → 全局层」继承，链上未落值的宿主跟随宿主自身默认（含默认强度）——每一格是「模型 + 可选思考强度」的绑定选型，旧纯串写法读作该模型默认强度。用 `config set/get/unset <键> --cycle <cycle>` 读写线层，用 `config describe --cycle <cycle>` 一次查看该线可见的所有旋钮与来源；`config list` 供解析器读取整份 JSON，技能不读它。
+- **cycle 策略继承宽层**：`when_shelved`、`parallel` 与 `worktree_mode` 按「线层 → 项目层 → 全局层」继承；`model` 按「线层 → 项目层 → 全局层」继承，链上未落值的宿主跟随宿主自身默认（含默认强度）——每一格是「模型 + 可选思考强度」的绑定选型，旧纯串写法读作该模型默认强度。用 `config set/get/unset <键> --cycle <cycle>` 读写线层，用 `config describe --cycle <cycle>` 一次查看该线可见的所有旋钮与来源；`config list` 供解析器读取整份 JSON，技能不读它。
 
 ## 9. 插件（Plugin）与维护通道
 
