@@ -554,6 +554,11 @@ export const configDescribeVerb = run("config describe", async (call) => {
         declaredKnobs: declaredKnobSpecs(disabledFolders),
       }).list(at)
     : undefined;
+  const cycleLabel = values.cycle ?? (
+    values.node !== undefined
+      ? (await superworker.ledger.cycles.holder(values.node)).holders[0]?.id
+      : undefined
+  );
   const lines: string[] = [];
   for (const key of [...Object.keys(effective), ...disabledKeys]) {
     const spec = specs[key];
@@ -566,7 +571,7 @@ export const configDescribeVerb = run("config describe", async (call) => {
     lines.push(!verbose || spec.summary === '' ? nameLine : `${nameLine} — ${spec.summary}`);
     lines.push(`  ${kindText(spec)} — default: ${defaultText(spec, root)} — layers: ${acceptedLayers(spec).join(', ')}`);
     const reading = effective[key] ?? disabledReadings?.[key];
-    lines.push(...valueLines(reading, values.cycle, values.node));
+    lines.push(...valueLines(reading, cycleLabel, values.node));
   }
   const guideLines: string[] = [];
   for (const folder of folders) {

@@ -101,6 +101,8 @@ export interface CyclePolicies {
   model?: string | ModelRouteMap;
   /** The harness that opens sessions for this line (e.g. `dsh`, `antigravity`). A line that states none inherits the project layer, and unset everywhere leaves the driving host in charge. */
   host?: string;
+  /** Whether nodes in this line get a worktree of their own (`off` / `fork` / `reuse`). A line that states none inherits the project layer, machine layer, then the per-project factory default. */
+  worktree_mode?: 'off' | 'fork' | 'reuse';
   /** Knobs a plugin declares and that are allowed to be declared on the line layer. */
   [key: string]: unknown;
 }

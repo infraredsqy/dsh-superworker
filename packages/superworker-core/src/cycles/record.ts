@@ -75,12 +75,12 @@ function buildPolicyTable(wide: boolean): PolicyTable {
     const layers = acceptedLayers(spec);
     if (!layers.includes('cycle')) continue;
     if (!wide && layers.some((layer) => layer === 'project' || layer === 'global')) continue;
-    // An engine cell's default is a literal or `null` (the worktree mode's per-project function takes
-    // wide layers, so it never reaches this fold).
+    // A function-valued default (the worktree mode's per-project default) takes wide layers and
+    // is never folded here, so it collapses to `null` for the write-gate table.
     out[name] = {
       kind: spec.kind === 'integer' ? 'integer' : spec.kind === 'routes' ? 'routes' : 'word',
       ...(spec.values === undefined ? {} : { values: spec.values }),
-      default: spec.default as string | number | null,
+      default: typeof spec.default === 'function' ? null : (spec.default as string | number | null),
     };
   }
   return out;
@@ -374,18 +374,21 @@ export interface CycleChainOptions {
   readonly drivingHost?: string;
 }
 
-/** The chain readings one policy set lays on top — the width, the not-delivered verdict, the host, and the route — taken from one resolved chain. The knobs' own gates live here once (`parallel`'s floor of one, `when_shelved`'s two words, `host`'s non-empty word), so no knob is read two ways: `policySetOf` reads them all off one `resolveConfig` instead of one per knob, and the single-knob readers answer from the same table. */
+/** The chain readings one policy set lays on top — the width, the not-delivered verdict, the worktree mode, the host, and the route — taken from one resolved chain. The knobs' own gates live here once (`parallel`'s floor of one, `when_shelved`'s two words, `worktree_mode`'s vocabulary, `host`'s non-empty word), so no knob is read two ways: `policySetOf` reads them all off one `resolveConfig` instead of one per knob, and the single-knob readers answer from the same table. */
 export function chainKnobsOf(readings: Record<string, ConfigReading>): {
   parallel: number;
   whenShelved: 'stop' | 'continue';
+  worktreeMode: 'off' | 'fork' | 'reuse' | undefined;
   host: string | undefined;
   model: ConfigValue | null | undefined;
 } {
   const width = readings['parallel']?.value;
   const host = readings['host']?.value;
+  const wt = readings['worktree_mode']?.value;
   return {
     parallel: typeof width === 'number' && width >= 1 ? width : 1,
     whenShelved: readings['when_shelved']?.value === 'continue' ? 'continue' : 'stop',
+    worktreeMode: wt === 'off' || wt === 'fork' || wt === 'reuse' ? wt : undefined,
     host: typeof host === 'string' && host !== '' ? host : undefined,
     model: readings['model']?.value,
   };
@@ -481,16 +484,17 @@ export async function cycleHost(
   return chainKnobsOf(readings).host;
 }
 
-/** One policy value on the write side: `off` / null clears the entry; the value is judged by the one gate (`parsePolicyValue`), and a value that fails it is refused. */
+/** One policy value on the write side: `null` clears the entry (and `off` clears it only when `off` is not itself a valid value in the policy's vocabulary); the value is judged by the one gate (`parsePolicyValue`), and a value that fails it is refused. */
 export function policyValueForRecord(key: string, value: CyclePolicyValue): string | number | ConfigRouteMap | null {
   const spec = cycleGateTable()[key];
   if (spec === undefined) {
     throw new Error(`unknown policy ${JSON.stringify(key)}; valid keys: ${Object.keys(cycleGateTable()).join(', ')}`);
   }
   if (value === null) return null;
-  // A route map is a value of its own, not the word `off`: only the scalar spellings are read as the
-  // clearing word, so a host literally named `off` in a map is still a host.
-  if (typeof value === 'string' && value.trim().toLowerCase() === 'off') return null;
+  const offIsValue = spec.values?.includes('off') === true;
+  // A route map is a value of its own, not the word `off`; and a knob whose own vocabulary includes
+  // `off` (such as `worktree_mode`) treats `off` as an explicit setting rather than a clear sentinel.
+  if (!offIsValue && typeof value === 'string' && value.trim().toLowerCase() === 'off') return null;
   const parsed = parsePolicyValue(spec.kind, value, spec.values);
   if (parsed === undefined) {
     if (spec.kind === 'integer') {
@@ -503,8 +507,9 @@ export function policyValueForRecord(key: string, value: CyclePolicyValue): stri
         `policy ${key} takes ${routesExpectation()} or \`off\`, got ${JSON.stringify(value)}`,
       );
     }
+    const clearHint = offIsValue ? 'null' : '`off`';
     throw new Error(
-      `policy ${key} must be one of ${JSON.stringify(spec.values ?? [])} or \`off\`, ` +
+      `policy ${key} must be one of ${JSON.stringify(spec.values ?? [])} or ${clearHint}, ` +
         `got ${JSON.stringify(value)}`,
     );
   }

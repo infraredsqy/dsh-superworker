@@ -297,8 +297,8 @@ export const BUILTIN_KNOBS: Readonly<Record<string, KnobSpec>> = {
     // `.git` is a directory in a checkout and a file in a linked worktree, so the question is whether
     // the position is occupied at all (`fs-helpers.isOccupied`), not whether it is a directory.
     default: (root: string) => (isOccupied(join(root, '.git')) ? 'fork' : 'off'),
-    layers: SETTING_LAYERS,
-    summary: 'whether a node gets a worktree of its own: fork by default in a git project, off otherwise',
+    layers: ['cycle', 'project', 'global'],
+    summary: 'whether a node gets a worktree of its own: fork by default in a git project, off otherwise; resolves cycle > project > global > factory default',
   },
   [STARTER_PRESET_KNOB]: {
     kind: 'word',
@@ -1618,22 +1618,30 @@ export function createConfigNamespace(
 /** The mode this engine works in: `off` works straight on the main tree, `fork` gives every node a worktree of its own. The third mode `reuse` is refused as soon as it is read. */
 export type WorktreeMode = 'off' | 'fork';
 
-/** The options of `worktreeModeOf`: where the machine layer's home is shut in (tests shut it into a temporary directory). */
+/** The options of `worktreeModeOf`: where the machine layer's home is shut in, and optional cycle / node scope. */
 export interface WorktreeModeOptions {
   readonly homeDir?: string;
+  readonly cycle?: string;
+  readonly node?: string;
 }
 
 /**
- * This project's worktree mode right now: the `worktree_mode` knob read through the whole chain of
- * this module (the factory default is worked out per project — `fork` in a git project, `off`
- * otherwise). `reuse` is refused on the spot: this engine works in the `off` and `fork` modes.
+ * The worktree mode in force along the chain (`node`'s holding cycle or `cycle` > `project` >
+ * `global` > factory default worked out per project — `fork` in a git project, `off` otherwise).
+ * `reuse` is refused on the spot: this engine works in the `off` and `fork` modes.
  */
 export async function worktreeModeOf(
   root: string,
   options: WorktreeModeOptions = {},
 ): Promise<WorktreeMode> {
   const config = createConfigNamespace(root, { homeDir: options.homeDir });
-  const value = (await config.get('worktree_mode')).value;
+  const at: ConfigLayer | undefined =
+    options.node !== undefined
+      ? { node: options.node }
+      : options.cycle !== undefined
+        ? { cycle: options.cycle }
+        : undefined;
+  const value = (await config.get('worktree_mode', at)).value;
   if (value === 'off' || value === 'fork') return value;
   throw new RecordError(
     'worktree_mode_unsupported',

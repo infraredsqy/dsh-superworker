@@ -68,6 +68,7 @@ export function createCycleContext(root: string, options: CycleChainOptions = {}
       ...cyclePolicy(record),
       when_shelved: knobs.whenShelved,
       parallel: knobs.parallel,
+      ...(knobs.worktreeMode === undefined ? {} : { worktree_mode: knobs.worktreeMode }),
       ...(knobs.model === null || knobs.model === undefined ? {} : { model: knobs.model }),
       ...(knobs.host === undefined ? {} : { host: knobs.host }),
     };
