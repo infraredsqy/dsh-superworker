@@ -123,6 +123,23 @@ function splitNul(buf: Buffer): string[] {
   return buf.toString('utf8').split('\0').filter((s) => s.length > 0);
 }
 
+/** Read commit SHAs strictly from `branch` history (never `:/<msg>`, which searches all refs including worktree branches). */
+async function branchCommitsBySubject(root: string, branch: string, count: number): Promise<Map<string, string>> {
+  const out = await mustGit(root, ['log', `-n`, String(count), '--format=%H%x09%s', branch]);
+  const map = new Map<string, string>();
+  for (const line of out.split(/\r?\n/)) {
+    if (!line) continue;
+    const [sha, ...rest] = line.split('\t');
+    map.set(rest.join('\t'), sha!);
+  }
+  return map;
+}
+
+async function commitPaths(root: string, sha: string): Promise<string[]> {
+  const raw = await mustGit(root, ['diff-tree', '--no-commit-id', '--no-renames', '--name-only', '-r', sha]);
+  return raw.split(/\r?\n/).filter(Boolean).sort();
+}
+
 describe.skipIf(!SLOW)('pure-Git dirty-main-tree worktree & concurrent commit protocol', () => {
   it('forks from a dirty main tree, merges back with Chinese/space/rename/delete paths via --output and --only, and preserves unrelated dirty + staged files', async () => {
     const { root, home, branch } = await initTempRepo();
@@ -159,9 +176,10 @@ describe.skipIf(!SLOW)('pure-Git dirty-main-tree worktree & concurrent commit pr
       cnFile,
     ].sort());
 
-    // Squash + path-scoped commit.
-    await mustGit(root, ['merge', '--squash', '--no-overwrite-ignore', 'sw/a1b2c3d4']);
+    // Squash (fast-forward only) + literal path-scoped commit.
+    await mustGit(root, ['merge', '--squash', '--ff-only', '--no-overwrite-ignore', 'sw/a1b2c3d4']);
     await mustGit(root, [
+      '--literal-pathspecs',
       'commit',
       '--only',
       `--pathspec-from-file=${nulPath}`,
@@ -198,7 +216,7 @@ describe.skipIf(!SLOW)('pure-Git dirty-main-tree worktree & concurrent commit pr
     await mustGit(wt, ['add', '-f', assetRel]);
     await mustGit(wt, ['commit', '-m', 'feat: force-add asset']);
 
-    const mergeRes = await git(root, ['merge', '--squash', '--no-overwrite-ignore', 'sw/ign00001']);
+    const mergeRes = await git(root, ['merge', '--squash', '--ff-only', '--no-overwrite-ignore', 'sw/ign00001']);
     expect(mergeRes.code).not.toBe(0);
     expect(readRel(root, assetRel)).toBe(sentinel);
 
@@ -209,10 +227,22 @@ describe.skipIf(!SLOW)('pure-Git dirty-main-tree worktree & concurrent commit pr
     writeRel(wtDirty, 'untracked-unrelated.txt', 'OVERWRITE_UNTRACKED\n');
     await mustGit(wtDirty, ['add', 'dirty-unrelated.txt', 'untracked-unrelated.txt']);
     await mustGit(wtDirty, ['commit', '-m', 'feat: collide']);
-    const collideRes = await git(root, ['merge', '--squash', '--no-overwrite-ignore', 'sw/drt00001']);
+    const collideRes = await git(root, ['merge', '--squash', '--ff-only', '--no-overwrite-ignore', 'sw/drt00001']);
     expect(collideRes.code).not.toBe(0);
     expect(readRel(root, 'dirty-unrelated.txt')).toBe('local wip by another agent\n');
     expect(readRel(root, 'untracked-unrelated.txt')).toBe('scratch file\n');
+
+    // Verify --ff-only refuses a 3-way merge when main advances on the same file (no conflict markers written).
+    const wtFf = join(root, '.superworker', 'worktrees', 'ff000001');
+    await mustGit(root, ['worktree', 'add', wtFf, '-b', 'sw/ff000001']);
+    writeRel(wtFf, 'tools/plugin-a/mod.txt', 'wt conflicting edit\n');
+    await mustGit(wtFf, ['add', 'tools/plugin-a/mod.txt']);
+    await mustGit(wtFf, ['commit', '-m', 'feat: wt edit']);
+    writeRel(root, 'tools/plugin-a/mod.txt', 'main advanced edit\n');
+    await mustGit(root, ['--literal-pathspecs', 'commit', '--only', '-m', 'feat: main advance', '--', 'tools/plugin-a/mod.txt']);
+    const ffRes = await git(root, ['merge', '--squash', '--ff-only', '--no-overwrite-ignore', 'sw/ff000001']);
+    expect(ffRes.code).not.toBe(0);
+    expect(readRel(root, 'tools/plugin-a/mod.txt')).toBe('main advanced edit\n');
 
     // Empty HEAD..sw/<id> diff produces a 0-byte land-paths.nul (must be skipped before commit --only).
     const wtEmpty = join(root, '.superworker', 'worktrees', 'emp00001');
@@ -223,23 +253,58 @@ describe.skipIf(!SLOW)('pure-Git dirty-main-tree worktree & concurrent commit pr
     expect(readFileSync(emptyNul).length).toBe(0);
   });
 
+  it('keeps bracketed literal paths isolated from glob matches in both off and fork commits', async () => {
+    const { root, branch } = await initTempRepo();
+    writeRel(root, 'shot[1].txt', 'base bracket\n');
+    writeRel(root, 'shot1.txt', 'base plain\n');
+    await mustGit(root, ['add', 'shot[1].txt', 'shot1.txt']);
+    await mustGit(root, ['commit', '-m', 'chore: add shot files']);
+
+    // Off-mode CLI pathspec: committing shot[1].txt must NOT sweep in shot1.txt.
+    writeRel(root, 'shot[1].txt', 'off edit bracket\n');
+    writeRel(root, 'shot1.txt', 'other agent edit plain\n');
+    await mustGit(root, ['--literal-pathspecs', 'commit', '--only', '-m', 'feat: off bracket', '--', 'shot[1].txt']);
+    expect(await commitPaths(root, 'HEAD')).toEqual(['shot[1].txt']);
+    expect(readRel(root, 'shot1.txt')).toBe('other agent edit plain\n');
+
+    // Fork-mode NUL pathspec-from-file: committing shot[1].txt must NOT sweep in shot1.txt.
+    const wt = join(root, '.superworker', 'worktrees', 'lit00001');
+    await mustGit(root, ['worktree', 'add', wt, '-b', 'sw/lit00001']);
+    writeRel(wt, 'shot[1].txt', 'fork edit bracket\n');
+    await mustGit(wt, ['add', 'shot[1].txt']);
+    await mustGit(wt, ['commit', '-m', 'feat: fork bracket']);
+    await mustGit(wt, ['merge', '--no-edit', branch]);
+    const nulPath = join(root, '.superworker', 'nodes', 'lit-node', 'temp', 'land-paths.nul');
+    mkdirSync(dirname(nulPath), { recursive: true });
+    await mustGit(root, ['diff', '--no-renames', '--name-only', '-z', `--output=${nulPath}`, 'HEAD..sw/lit00001']);
+    await mustGit(root, ['merge', '--squash', '--ff-only', '--no-overwrite-ignore', 'sw/lit00001']);
+    await mustGit(root, [
+      '--literal-pathspecs',
+      'commit',
+      '--only',
+      `--pathspec-from-file=${nulPath}`,
+      '--pathspec-file-nul',
+      '-m',
+      'feat: fork bracket',
+    ]);
+    expect(await commitPaths(root, 'HEAD')).toEqual(['shot[1].txt']);
+    expect(readRel(root, 'shot1.txt')).toBe('other agent edit plain\n');
+  });
+
   it('keeps intent-to-add new files out of another agent plain commit and rolls back cleanly on failed commit --only', async () => {
     const { root } = await initTempRepo();
     const myNew = 'tools/edit-a/intent-only.txt';
     writeRel(root, myNew, 'mine\n');
-    await mustGit(root, ['add', '-N', '--', myNew]);
+    await mustGit(root, ['--literal-pathspecs', 'add', '-N', '--', myNew]);
 
     // External agent runs plain `git commit` while only `staged-unrelated.txt` is staged.
     await mustGit(root, ['commit', '-m', 'chore: external commit']);
-    const extFiles = (await mustGit(root, ['diff-tree', '--no-commit-id', '--no-renames', '--name-only', '-r', 'HEAD']))
-      .split(/\r?\n/)
-      .filter(Boolean);
-    expect(extFiles).toEqual(['staged-unrelated.txt']);
+    expect(await commitPaths(root, 'HEAD')).toEqual(['staged-unrelated.txt']);
 
     // Failed commit --only on a non-existent path -> rollback only `-N` entries; disk bytes stay intact.
-    const bad = await git(root, ['commit', '--only', '-m', 'feat: bad', '--', 'tools/edit-a/does-not-exist.txt']);
+    const bad = await git(root, ['--literal-pathspecs', 'commit', '--only', '-m', 'feat: bad', '--', 'tools/edit-a/does-not-exist.txt']);
     expect(bad.code).not.toBe(0);
-    await mustGit(root, ['reset', '--', myNew]);
+    await mustGit(root, ['--literal-pathspecs', 'reset', '--', myNew]);
     expect(readRel(root, myNew)).toBe('mine\n');
     expect((await mustGit(root, ['diff', '--cached', '--name-only'])).trim()).toBe('');
   });
@@ -257,7 +322,7 @@ describe.skipIf(!SLOW)('pure-Git dirty-main-tree worktree & concurrent commit pr
   });
 
   it('supports concurrent interleaved off-mode commits without cross-contamination', async () => {
-    const { root } = await initTempRepo();
+    const { root, branch } = await initTempRepo();
 
     writeRel(root, 'tools/edit-a/a.txt', 'a-edit\n');
     writeRel(root, 'tools/edit-a/new-a.txt', 'a-new\n');
@@ -265,10 +330,10 @@ describe.skipIf(!SLOW)('pure-Git dirty-main-tree worktree & concurrent commit pr
     writeRel(root, 'tools/edit-b/new-b.txt', 'b-new\n');
 
     const runOffCommit = async (newFile: string, files: string[], msg: string): Promise<void> => {
-      const addRes = await withIndexLockRetry(() => git(root, ['add', '-N', '--', newFile]));
+      const addRes = await withIndexLockRetry(() => git(root, ['--literal-pathspecs', 'add', '-N', '--', newFile]));
       if (addRes.code !== 0) throw new Error(`add -N failed: ${addRes.stderr}`);
       const commitRes = await withIndexLockRetry(() =>
-        git(root, ['commit', '--only', '-m', msg, '--', ...files]),
+        git(root, ['--literal-pathspecs', 'commit', '--only', '-m', msg, '--', ...files]),
       );
       if (commitRes.code !== 0) throw new Error(`commit --only failed: ${commitRes.stderr}`);
     };
@@ -279,21 +344,12 @@ describe.skipIf(!SLOW)('pure-Git dirty-main-tree worktree & concurrent commit pr
       runOffCommit('tools/edit-b/new-b.txt', ['tools/edit-b/b.txt', 'tools/edit-b/new-b.txt'], 'feat: edit-b'),
     ]);
 
-    const log = await mustGit(root, ['log', '-n', '2', '--pretty=%s']);
-    const subjects = log.split(/\r?\n/).filter(Boolean).sort();
-    expect(subjects).toEqual(['feat: edit-a', 'feat: edit-b']);
+    const commits = await branchCommitsBySubject(root, branch, 2);
+    expect([...commits.keys()].sort()).toEqual(['feat: edit-a', 'feat: edit-b']);
 
-    // Check each commit contains strictly its own files.
-    const showA = (await mustGit(root, ['show', '--pretty=', '--name-only', ':/feat: edit-a']))
-      .split(/\r?\n/)
-      .filter(Boolean)
-      .sort();
-    const showB = (await mustGit(root, ['show', '--pretty=', '--name-only', ':/feat: edit-b']))
-      .split(/\r?\n/)
-      .filter(Boolean)
-      .sort();
-    expect(showA).toEqual(['tools/edit-a/a.txt', 'tools/edit-a/new-a.txt']);
-    expect(showB).toEqual(['tools/edit-b/b.txt', 'tools/edit-b/new-b.txt']);
+    // Check each commit on main contains strictly its own files.
+    expect(await commitPaths(root, commits.get('feat: edit-a')!)).toEqual(['tools/edit-a/a.txt', 'tools/edit-a/new-a.txt']);
+    expect(await commitPaths(root, commits.get('feat: edit-b')!)).toEqual(['tools/edit-b/b.txt', 'tools/edit-b/new-b.txt']);
 
     // Unrelated dirty and staged files remain intact.
     expect(readRel(root, 'dirty-unrelated.txt')).toBe('local wip by another agent\n');
@@ -325,7 +381,9 @@ describe.skipIf(!SLOW)('pure-Git dirty-main-tree worktree & concurrent commit pr
         const anc = await git(root, ['merge-base', '--is-ancestor', 'HEAD', ref]);
         if (anc.code !== 0) continue;
         await mustGit(root, ['diff', '--no-renames', '--name-only', '-z', `--output=${nulPath}`, `HEAD..${ref}`]);
-        const mergeRes = await withIndexLockRetry(() => git(root, ['merge', '--squash', '--no-overwrite-ignore', ref]));
+        const mergeRes = await withIndexLockRetry(() =>
+          git(root, ['merge', '--squash', '--ff-only', '--no-overwrite-ignore', ref]),
+        );
         if (mergeRes.code !== 0) {
           const stillAnc = await git(root, ['merge-base', '--is-ancestor', 'HEAD', ref]);
           if (stillAnc.code !== 0 || mergeRes.stderr.includes('index.lock') || mergeRes.stderr.includes('Another git process')) {
@@ -335,7 +393,7 @@ describe.skipIf(!SLOW)('pure-Git dirty-main-tree worktree & concurrent commit pr
           throw new Error(`unexpected merge failure for ${ref}: ${mergeRes.stderr}`);
         }
         const commitRes = await withIndexLockRetry(() =>
-          git(root, ['commit', '--only', `--pathspec-from-file=${nulPath}`, '--pathspec-file-nul', '-m', msg]),
+          git(root, ['--literal-pathspecs', 'commit', '--only', `--pathspec-from-file=${nulPath}`, '--pathspec-file-nul', '-m', msg]),
         );
         if (commitRes.code === 0) return;
       }
@@ -347,16 +405,10 @@ describe.skipIf(!SLOW)('pure-Git dirty-main-tree worktree & concurrent commit pr
       landFork(wtB, 'sw/forkb001', 'n-b', 'feat: fork-b'),
     ]);
 
-    const showA = (await mustGit(root, ['show', '--pretty=', '--name-only', ':/feat: fork-a']))
-      .split(/\r?\n/)
-      .filter(Boolean)
-      .sort();
-    const showB = (await mustGit(root, ['show', '--pretty=', '--name-only', ':/feat: fork-b']))
-      .split(/\r?\n/)
-      .filter(Boolean)
-      .sort();
-    expect(showA).toEqual(['tools/plugin-a/added-a.txt', 'tools/plugin-a/mod.txt']);
-    expect(showB).toEqual(['tools/plugin-b/added-b.txt', 'tools/plugin-b/b.txt']);
+    const commits = await branchCommitsBySubject(root, branch, 2);
+    expect([...commits.keys()].sort()).toEqual(['feat: fork-a', 'feat: fork-b']);
+    expect(await commitPaths(root, commits.get('feat: fork-a')!)).toEqual(['tools/plugin-a/added-a.txt', 'tools/plugin-a/mod.txt']);
+    expect(await commitPaths(root, commits.get('feat: fork-b')!)).toEqual(['tools/plugin-b/added-b.txt', 'tools/plugin-b/b.txt']);
     expect(readRel(root, 'dirty-unrelated.txt')).toBe('local wip by another agent\n');
     expect((await mustGit(root, ['diff', '--cached', '--name-only'])).trim()).toBe('staged-unrelated.txt');
   });

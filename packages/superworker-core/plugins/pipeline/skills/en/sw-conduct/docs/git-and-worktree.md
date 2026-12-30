@@ -121,11 +121,13 @@ Prerequisite: `run.md` (and Doc-sync when enabled) has landed. **Run all command
      If `land-paths.nul` is empty (0 bytes, i.e. no net diff), skip `merge --squash` and `commit --only` below (nothing to land).
    - Run squash and path-scoped commit as **one chained command** (**never use a bare `git commit`**):
      ```pwsh
-     git merge --squash --no-overwrite-ignore sw/<node short id> && git commit --only --pathspec-from-file=.superworker/nodes/<uuid>/temp/land-paths.nul --pathspec-file-nul -m "feat: <same message>"
+     git merge --squash --ff-only --no-overwrite-ignore sw/<node short id> && git --literal-pathspecs commit --only --pathspec-from-file=.superworker/nodes/<uuid>/temp/land-paths.nul --pathspec-file-nul -m "feat: <same message>"
      ```
+     - **`--ff-only`**: aborts cleanly instead of falling into a 3-way merge if another line advances `HEAD` between `is-ancestor` and `merge --squash`, preventing conflict markers from landing in a shared dirty main tree.
      - **`--no-overwrite-ignore`**: git's C engine refuses—in O(k) on delivery paths only, without scanning the whole working tree—to overwrite dirty tracked files, untracked files, **gitignored local assets**, file/directory prefix collisions, or Windows case-folding collisions, leaving unrelated files untouched.
-     - **`commit --only --pathspec-from-file`**: guarantees concurrent cycles and external agents' staged files are never swept into this commit.
-     - On refusal (dirty/untracked/ignored overlap) or unexpected conflict, **never stash/reset/checkout local files**—escalate with the exact colliding paths. On `index.lock` contention, wait a few seconds and retry 2–3 times. **If `merge --squash` already succeeded and only `commit --only` failed, retry only `git commit --only ...`—do not re-run the whole `&&` chain.**
+     - **`--literal-pathspecs` + `commit --only --pathspec-from-file`**: disables pathspec globbing (so `shot[1].txt` never matches `shot1.txt`) and guarantees concurrent cycles and external agents' staged files are never swept into this commit.
+     - On refusal (non-fast-forward or dirty/untracked/ignored overlap) or unexpected conflict, **never stash/reset/checkout local files**—escalate with the exact colliding paths. On `index.lock` contention, wait a few seconds and retry 2–3 times. **If `merge --squash` already succeeded and only `commit --only` failed, retry only `git --literal-pathspecs commit --only ...`—do not re-run the whole `&&` chain.**
+     - Note: a shared working tree cannot prevent an unrelated external process from concurrently editing the exact same path during merge-back; coordinate externally when another session touches the same file.
    - Verify afterwards that `git -c core.quotepath=false diff-tree --no-commit-id --no-renames --name-only -r HEAD` matches the delivery path list.
 3. **Verify on the main tree**:
    - Verify this node's deliverables and module checks on the main tree (if `code = on`, follow node and project conventions; do not treat unrelated uncommitted edits in **other modules** of a shared dirty main tree as this node's failure). Before reporting numbers, confirm no other cycle overwrote the paths touched by this node.

@@ -111,8 +111,10 @@ disable-model-invocation: true
 
 - 仅当评估单次 Execute 明显装不下主体、会撑爆会话时，停手请用户回 `sw-route` 拆节点（做到一半发现撑不下同样停手）；不要因完整交付单元触及文件较多而过度拆分。
 - **执行方式与中断/重跑恢复判定（无论 `worktree_mode` 取何值，本节始终适用）**：在 git 仓库中，结合 `git worktree list --porcelain` 与 `refs/heads/sw/<节点短 id>` 判断实际工作区状态（不要只看目录是否存在或旧 `run.md`）：
-  1. **未开工节点**（无注册为 `.superworker/worktrees/<节点短 id>` 且挂在 `sw/<节点短 id>` 上的有效 worktree）：严格采用 `config describe --node <id>` 返回的最新 `worktree_mode`。若为 `fork`，按已加载的 [`docs/git-and-worktree.md`](docs/git-and-worktree.md) 建树；并在 `run.md`「已核事实」中记下**本轮实际采用的执行方式**（重跑时覆盖上一轮的旧事实行；注意区分「本轮实际执行方式」与 `cycle current` 中的「当前配置」）。
-  2. **中途改模式后的在跑节点恢复**：若 `git worktree list --porcelain` 显示本节点存在有效的已注册 worktree（`.superworker/worktrees/<节点短 id>`，分支 `sw/<节点短 id>`），**即便 `worktree_mode` 在中途被改成了 `off`，仍必须沿用该 worktree 完成执行、合回与 `settle` 后清理**。若因改为 `off` 导致 `config describe` 不再返回 `git-and-worktree.md`，请**主动直接读取本技能目录下的 [`docs/git-and-worktree.md`](docs/git-and-worktree.md)** 按 `fork` 规程收尾。
+  1. **未开工节点**（无注册为 `.superworker/worktrees/<节点短 id>` 且挂在 `sw/<节点短 id>` 上的有效 worktree，且 `run.md`「已核事实」未记录本轮已按 `off` 开工）：严格采用 `config describe --node <id>` 返回的最新 `worktree_mode`。若为 `fork`，按已加载的 [`docs/git-and-worktree.md`](docs/git-and-worktree.md) 建树；并在 `run.md`「已核事实」中记下**本轮实际采用的执行方式**（重跑时覆盖上一轮的旧事实行；注意区分「本轮实际执行方式」与 `cycle current` 中的「当前配置」）。
+  2. **中途改模式后的在跑节点恢复**：
+     - **`fork → off`**：若 `git worktree list --porcelain` 显示本节点存在有效的已注册 worktree（`.superworker/worktrees/<节点短 id>`，分支 `sw/<节点短 id>`），**即便 `worktree_mode` 在中途被改成了 `off`，仍必须沿用该 worktree 完成执行、合回与 `settle` 后清理**。若因改为 `off` 导致 `config describe` 不再返回 `git-and-worktree.md`，请**主动直接读取本技能目录下的 [`docs/git-and-worktree.md`](docs/git-and-worktree.md)** 按 `fork` 规程收尾。
+     - **`off → fork`**：若没有已注册 worktree，但本轮 `run.md`「已核事实」已记录本轮按 `off` 在主树开工（或存在进行中的主树改动上下文），**不要静默新建 worktree 丢弃主树上的半成品**——继续按 `off` 在主树收尾，或停手请用户确认。
   3. **重试残留 / 孤儿目录**：若当前配置为 `off` 但磁盘仍遗留该节点的旧目录或 `sw/<节点短 id>` 分支，或该目录未在 `git worktree list --porcelain` 中注册为有效 worktree，**既不静默沿用也不自动删除**——停手向用户汇报残留路径与分支，由用户确认继续复用还是先清理。
 - **绝不手动标 DAG 完成**——节点完成状态由收尾命令落笔。
 
@@ -161,8 +163,8 @@ disable-model-invocation: true
   - **严禁** `git add -A`、`git add .` 或 `git commit -a`；**严禁** stash / reset / checkout / 覆盖或顺手提交其他 Agent 和用户的未提交改动。
   - 开工或提交前若发现本节点需修改的文件**自身已有无关的未提交改动**（共享文件碰撞），停手上报用户，不强行覆盖或混编。
   - 提交前经 `git rev-parse --git-path <名>` 确认主树无进行中的 git 操作（`MERGE_HEAD`、`REBASE_HEAD`、`rebase-merge`、`rebase-apply`、`CHERRY_PICK_HEAD`、`REVERT_HEAD`、`BISECT_LOG` 均不存在）且 `git ls-files -u` 为空。
-  - 仅对本节点新建的未跟踪文件执行 `git add -N -- <new_files>`（intent-to-add：只占路径不暂存内容，其他 Agent 的普通 `git commit` 不会带入）。
-  - 严格按路径限定提交：`git commit --only -m "feat: <这个节点做了什么>" -- <本节点全部改动路径>`（包含修改、删除、重命名的旧路径与新路径、以及 `-N` 新文件；路径较多或含空格/中文时，改用 `--pathspec-from-file=<nul清单> --pathspec-file-nul`）。若提交失败且此前用 `-N` 加过新文件，仅执行 `git reset -- <new_files>` 清掉 `-N` 空槽（切勿跑裸 `git reset --`，不动磁盘字节）。
+  - 仅对本节点新建的未跟踪文件执行 `git --literal-pathspecs add -N -- <new_files>`（intent-to-add：只占路径不暂存内容，其他 Agent 的普通 `git commit` 不会带入；`--literal-pathspecs` 防止 `shot[1].txt` 等含方括号路径被当成通配符）。
+  - 严格按路径限定提交：`git --literal-pathspecs commit --only -m "feat: <这个节点做了什么>" -- <本节点全部改动路径>`（包含修改、删除、重命名的旧路径与新路径、以及 `-N` 新文件；路径较多或含空格/中文时，改用 `--pathspec-from-file=<nul清单> --pathspec-file-nul`）。若提交失败且此前用 `-N` 加过新文件，仅执行 `git --literal-pathspecs reset -- <new_files>` 清掉 `-N` 空槽（切勿跑裸 `git reset --`，不动磁盘字节）。
   - 事后核对 `git -c core.quotepath=false diff-tree --no-commit-id --no-renames --name-only -r HEAD` 与本节点预期文件集合一致。
 - **进入第 6 步前，读 [`docs/close-and-handoff.md`](docs/close-and-handoff.md)**，获取 `handoff -o` 读数口径、`checkpoint` / 维护节点 / `failed` & `stopped` 及 `advance` 动作处理。
 - **手动触发（无 `[pipeline]`）**：跳过第 6、9 步，完成提交推送并向用户汇报产物位置即可。

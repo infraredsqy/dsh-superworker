@@ -121,11 +121,13 @@ git worktree add .superworker/worktrees/<节点短id> -b sw/<节点短id>
      若 `land-paths.nul` 为空（0 字节，即无净差异），跳过下面的 `merge --squash` 与 `commit --only`（无需空提交）。
    - 单条链式命令完成合回与定向提交（**严禁使用裸 `git commit`**）：
      ```pwsh
-     git merge --squash --no-overwrite-ignore sw/<节点短id> && git commit --only --pathspec-from-file=.superworker/nodes/<uuid>/temp/land-paths.nul --pathspec-file-nul -m "feat: <同上>"
+     git merge --squash --ff-only --no-overwrite-ignore sw/<节点短id> && git --literal-pathspecs commit --only --pathspec-from-file=.superworker/nodes/<uuid>/temp/land-paths.nul --pathspec-file-nul -m "feat: <同上>"
      ```
+     - **`--ff-only`**：若 `is-ancestor` 检查之后、合回之前他线恰好推进了 `HEAD`，直接中止拒绝进入 3-way merge，避免把冲突标记写入共享主树。
      - **`--no-overwrite-ignore`**：让 git 在 C 层仅按交付路径 O(k) 精准拒绝覆盖已跟踪脏文件、未跟踪文件、**被 gitignore 排除的本地资产**、文件/目录前缀冲突及 Windows 大小写碰撞（不扫描整个工作区，拒绝时不改动无关文件）。
-     - **`commit --only --pathspec-from-file`**：即便多条线并发收尾，也绝不把其他线或外部 Agent 已暂存的文件带入本次提交。
-     - 若因路径重叠或 ignored 资产冲突被拒，**严禁 stash/reset/checkout 覆盖本地文件**，直接把冲突路径报给用户；若遇到 `index.lock` 竞争，等几秒重试 2~3 次。**若 `merge --squash` 已成功而仅 `commit --only` 失败，重试时只重跑 `git commit --only ...`，不要重跑整条 `&&` 链。**
+     - **`--literal-pathspecs` + `commit --only --pathspec-from-file`**：关闭 pathspec 通配符（防止 `shot[1].txt` 误匹配 `shot1.txt`），并保证并发收尾的各线及外部 Agent 已暂存的文件绝不会被带入本次提交。
+     - 若因路径重叠、非快进或 ignored 资产冲突被拒，**严禁 stash/reset/checkout 覆盖本地文件**，直接把冲突路径报给用户；若遇到 `index.lock` 竞争，等几秒重试 2~3 次。**若 `merge --squash` 已成功而仅 `commit --only` 失败，重试时只重跑 `git --literal-pathspecs commit --only ...`，不要重跑整条 `&&` 链。**
+     - 注意：共享工作树无法完全阻止无关外部进程在合回瞬间同时修改**同一路径**；跨会话同时改同一文件需在外部协调。
    - 事后核对 `git -c core.quotepath=false diff-tree --no-commit-id --no-renames --name-only -r HEAD` 与本次交付路径一致。
 3. **主树核验**：
    - 在主树核验本节点的交付物 / 目标模块检查（若启用了 `code = on`，按本节点与项目约定核验；不要把共享脏主树中**无关模块**的未提交改动误判为本节点故障）。报数前确认本节点涉及的路径未被他线新提交覆盖。
