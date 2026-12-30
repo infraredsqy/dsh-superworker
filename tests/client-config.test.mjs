@@ -65,7 +65,7 @@ function projectReading(over = {}) {
     max_agents: entry('3', 'default', wide),
     parallel: entry('1', 'default', chain),
     when_shelved: entry('stop', 'default', { ...chain, options: ['stop', 'continue'] }),
-    worktree_mode: entry('fork', 'default', { ...wide, options: ['off', 'fork', 'reuse'] }),
+    worktree_mode: entry('fork', 'default', { layers: ['cycle', 'project', 'global'], options: ['off', 'fork', 'reuse'] }),
     code: entry('on', 'default', chain),
     test_tier: entry('full', 'default', { ...wide, options: ['full', 'minimal'] }),
     doc_sync: entry('on', 'default', chain),
@@ -93,6 +93,7 @@ function lineReading(over = {}) {
     parallel: entry('2', 'cycle', chain),
     model: entry('-', 'default', { layers: ['cycle', 'project'] }),
     when_shelved: entry('stop', 'cycle', { ...chain, options: ['stop', 'continue'] }),
+    worktree_mode: entry('fork', 'cycle', { ...chain, options: ['off', 'fork', 'reuse'] }),
     code: entry('on', 'default', chain),
     test_tier: entry('full', 'default', { ...wide, options: ['full', 'minimal'] }),
     doc_sync: entry('on', 'default', chain),
@@ -245,7 +246,7 @@ test('the gate helper answers for the settings drawer\'s plugin ids off the same
 test('a line row is drawn only for a key the declaration lets a line carry', () => {
   const page = linePageOf(lineReading())
   assert.equal(rowKeys(page).includes('max_agents'), false, 'a wide-only knob is not a line setting')
-  assert.equal(rowKeys(page).includes('worktree_mode'), false)
+  assert.equal(rowKeys(page).includes('worktree_mode'), true, 'worktree_mode supports cycle overrides')
   assert.equal(page.advanced.thresholds.some((row) => row.key === 'max_agents'), false)
 })
 
@@ -589,7 +590,7 @@ test('pluginEventsFor scopes events by plugin and cycle and locale tables stay s
 
 test('node scope filters to node-layer keys, tracks node overrides, and resolves paired hosts', () => {
   const entries = {
-    worktree_mode: entry('fork', 'project', { options: ['off', 'fork', 'reuse'], layers: ['project', 'global'] }),
+    worktree_mode: entry('fork', 'project', { options: ['off', 'fork', 'reuse'], layers: ['cycle', 'project', 'global'] }),
     model: entry({ dsh: 'zai/glm-5.4' }, 'node', { layers: ['node', 'cycle', 'project'], sources: { dsh: 'node' } }),
     host: entry('antigravity', 'node', { layers: ['node', 'cycle', 'project'] }),
     file_split: entry('on', 'cycle', { layers: ['node', 'cycle', 'project', 'global'] }),

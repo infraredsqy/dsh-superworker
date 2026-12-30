@@ -423,10 +423,12 @@ describe('policy: the cycle\'s own policies', () => {
     expect(await superworker.ledger.cycles.setPolicy('main', 'parallel', 3)).toEqual({
       when_shelved: 'stop',
       parallel: 3,
+      worktree_mode: 'off',
     });
     expect(await superworker.ledger.cycles.setPolicy('main', 'when_shelved', 'continue')).toEqual({
       when_shelved: 'continue',
       parallel: 3,
+      worktree_mode: 'off',
     });
     const shown = await superworker.ledger.cycles.show('main');
     expect(shown.policies).toEqual({ parallel: 3, when_shelved: 'continue' });
@@ -439,6 +441,7 @@ describe('policy: the cycle\'s own policies', () => {
     expect(await superworker.ledger.cycles.setPolicy('main', 'model', { dsh: 'zai/glm-5.4' })).toEqual({
       when_shelved: 'stop',
       parallel: 1,
+      worktree_mode: 'off',
       model: { dsh: 'zai/glm-5.4' },
     });
     expect((await superworker.ledger.cycles.show('main')).policies).toEqual({ model: { dsh: 'zai/glm-5.4' } });
@@ -451,6 +454,7 @@ describe('policy: the cycle\'s own policies', () => {
     ).toEqual({
       when_shelved: 'stop',
       parallel: 1,
+      worktree_mode: 'off',
       model: { dsh: 'zai/glm-5.4', antigravity: 'hydrogen' },
     });
     // Unlike the always-present keys this one has no default: clearing it leaves the effective set, and
@@ -458,6 +462,7 @@ describe('policy: the cycle\'s own policies', () => {
     expect(await superworker.ledger.cycles.setPolicy('main', 'model', 'off')).toEqual({
       when_shelved: 'stop',
       parallel: 1,
+      worktree_mode: 'off',
     });
     expect((await superworker.ledger.cycles.show('main')).policies).toEqual({});
     // A value that is neither a map nor a route is refused rather than stored mangled.
@@ -471,6 +476,7 @@ describe('policy: the cycle\'s own policies', () => {
     expect(await superworker.ledger.cycles.setPolicy('main', 'parallel', '1_000')).toEqual({
       when_shelved: 'stop',
       parallel: 1000,
+      worktree_mode: 'off',
     });
     expect((await superworker.ledger.cycles.policies('main')).parallel).toBe(1000);
     expect((await superworker.ledger.cycles.show('main')).policies).toEqual({ parallel: 1000 });
@@ -488,13 +494,14 @@ describe('policy: the cycle\'s own policies', () => {
     state.cycles[0].policies = { parallel: 2, spawner: 'zcode' };
     writeFileSync(statePath, JSON.stringify(state, null, 2));
 
-    expect(await superworker.ledger.cycles.policies('main')).toEqual({ when_shelved: 'stop', parallel: 2 });
+    expect(await superworker.ledger.cycles.policies('main')).toEqual({ when_shelved: 'stop', parallel: 2, worktree_mode: 'off' });
     expect((await superworker.ledger.cycles.show('main')).policies).toEqual({ parallel: 2, spawner: 'zcode' });
     // Writing one key of the effective set goes through the same tolerant read: the old word is not
     // carried into the set it echoes back, and it is still there on the record, untouched.
     expect(await superworker.ledger.cycles.setPolicy('main', 'parallel', 3)).toEqual({
       when_shelved: 'stop',
       parallel: 3,
+      worktree_mode: 'off',
     });
     expect(JSON.parse(readFileSync(statePath, 'utf8')).cycles[0].policies).toEqual({
       parallel: 3,
@@ -514,10 +521,10 @@ describe('policy: the cycle\'s own policies', () => {
     await superworker.ledger.cycles.create({ id: 'main' });
     await superworker.ledger.cycles.setPolicy('main', 'parallel', 2);
     const cleared = await superworker.ledger.cycles.setPolicy('main', 'parallel', 'off');
-    expect(cleared).toEqual({ when_shelved: 'stop', parallel: 1 });
+    expect(cleared).toEqual({ when_shelved: 'stop', parallel: 1, worktree_mode: 'off' });
     expect((await superworker.ledger.cycles.show('main')).policies).toEqual({});
     const nullCleared = await superworker.ledger.cycles.setPolicy('main', 'when_shelved', null);
-    expect(nullCleared).toEqual({ when_shelved: 'stop', parallel: 1 });
+    expect(nullCleared).toEqual({ when_shelved: 'stop', parallel: 1, worktree_mode: 'off' });
   });
 });
 

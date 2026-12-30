@@ -98,11 +98,11 @@ describe('config help layer semantics', () => {
         'on_review_limit',
         'when_shelved',
         'parallel',
+        'worktree_mode',
         'model',
         'host',
       ]));
       expect(keys).not.toContain('max_agents');
-      expect(keys).not.toContain('worktree_mode');
       expect(keys).not.toContain('starter_preset');
     }
 
@@ -176,7 +176,7 @@ describe('config help layer semantics', () => {
     expect(setNode).not.toContain('starter_preset');
 
     const setCycle = helpKeyChoices(await runHelp(io, ['config', 'set', '--cycle=c1', '--help']));
-    expect(setCycle).toEqual(expect.arrayContaining(['host', 'model', 'parallel', 'when_shelved']));
+    expect(setCycle).toEqual(expect.arrayContaining(['host', 'model', 'parallel', 'when_shelved', 'worktree_mode']));
     expect(setCycle).not.toContain('max_agents');
     expect(setCycle).not.toContain('starter_preset');
 

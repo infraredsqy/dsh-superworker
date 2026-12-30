@@ -68,7 +68,7 @@ export const projectReading = (over = {}, presetOver = {}) => ({
     model: entry('-', 'default', { layers: ['cycle', 'project'] }),
     max_agents: entry('3', 'default', wide),
     parallel: entry('1', 'default', chain),
-    worktree_mode: entry('fork', 'default', { ...wide, options: ['off', 'fork', 'reuse'] }),
+    worktree_mode: entry('fork', 'default', { layers: ['cycle', 'project', 'global'], options: ['off', 'fork', 'reuse'] }),
     code: entry('on', 'default', chain),
     test_tier: entry('full', 'default', { ...wide, options: ['full', 'minimal'] }),
     doc_sync: entry('on', 'default', chain),

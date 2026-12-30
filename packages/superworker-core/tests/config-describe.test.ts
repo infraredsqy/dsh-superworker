@@ -374,6 +374,31 @@ describe('the guides block', () => {
     expect(out).toContain('plugins/code/docs/zh/code.md');
     expect(out).not.toContain('plugins/code/docs/zh/doc-sync.md');
   });
+
+  it('worktree guide follows the holding cycle override when described per node', async () => {
+    const { root, home } = await kitProject();
+    await setKnob(root, home, 'worktree_mode', 'fork');
+    const ledger = open(root, { homeDir: home }).ledger;
+    const nodeFork = await ledger.dag.add({ title: 'fork-node' });
+    const nodeOff = await ledger.dag.add({ title: 'off-node' });
+    await ledger.cycles.start({ id: 'c-fork', nodes: [nodeFork.id] });
+    await ledger.cycles.start({ id: 'c-off', nodes: [nodeOff.id] });
+    await answer(['config', 'set', 'worktree_mode', 'off', '--cycle', 'c-off'], io(root, home));
+
+    const forkOut = (await answer(['config', 'describe', '--node', nodeFork.id, 'worktree_mode'], io(root, home))).stdout;
+    expect(forkOut).toMatch(/value: fork \(from project/u);
+    expect(forkOut).toContain('git-and-worktree.md');
+
+    const offOut = (await answer(['config', 'describe', '--node', nodeOff.id, 'worktree_mode'], io(root, home))).stdout;
+    expect(offOut).toMatch(/value: off \(from cycle c-off\)/u);
+    expect(offOut).not.toContain('git-and-worktree.md');
+
+    const currentOut = (await answer(['cycle', 'current'], io(root, home))).stdout;
+    expect(await ledger.cycles.policies('c-fork')).toMatchObject({ worktree_mode: 'fork' });
+    expect(await ledger.cycles.policies('c-off')).toMatchObject({ worktree_mode: 'off' });
+    expect(currentOut).toContain('worktree_mode=fork');
+    expect(currentOut).toContain('worktree_mode=off');
+  });
 });
 
 describe('missing code notice', () => {
