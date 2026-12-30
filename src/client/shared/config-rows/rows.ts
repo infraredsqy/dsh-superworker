@@ -358,7 +358,7 @@ export const PROJECT_REVIEW_KEYS: readonly string[] = ['node_review_rounds', 'on
 export const PROJECT_SETTINGS_KEYS: readonly string[] = ['worktree_mode', 'answer']
 
 /** The frequent rows of a line's page, in the order readers meet them. */
-export const LINE_COMMON_KEYS: readonly string[] = ['model', 'host', 'parallel', 'when_shelved']
+export const LINE_COMMON_KEYS: readonly string[] = ['model', 'host', 'parallel', 'when_shelved', 'worktree_mode']
 
 /** The caption under unregistered keys: the key name is already in the name cell, so this only says who judges the value. */
 const UNREGISTERED_CAPTION: WordKey = 'config.unregistered-caption'
@@ -397,9 +397,15 @@ export const KNOWN_LINE_ROWS: Readonly<Record<string, ConfigRow>> = {
     caption: 'config.line.row.when_shelved.caption',
     kind: 'pick',
   },
+  worktree_mode: {
+    key: 'worktree_mode',
+    name: 'config.line.row.worktree_mode.name',
+    caption: 'config.line.row.worktree_mode.caption',
+    kind: 'pick',
+  },
 }
 
-/** The knobs a line may carry beyond its own three, with the line-flavored caption each speaks under the line picker: the kit's knobs, the per-node review knobs, and the plugin knobs. */
+/** The knobs a line may carry beyond its own, with the line-flavored caption each speaks under the line picker: the kit's knobs, the per-node review knobs, and the plugin knobs. */
 const KNOWN_LINE_CAPTIONS: Readonly<Record<string, WordKey>> = {
   code: 'config.line.row.code.caption',
   test_tier: 'config.line.row.test_tier.caption',

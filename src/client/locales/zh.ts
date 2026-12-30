@@ -574,6 +574,8 @@ export const zh = {
   'config.line.row.when_shelved.caption': '该管线内节点未能交付时的处理方式，留空则继承项目配置',
   'config.line.row.parallel.name': '管线最大并发数',
   'config.line.row.parallel.caption': '该管线同时执行的最大节点与会话数量，留空则继承项目或全局配置',
+  'config.line.row.worktree_mode.name': 'Worktree 隔离模式',
+  'config.line.row.worktree_mode.caption': '该管线节点是否在独立 Git worktree 中执行，留空则继承项目或全局配置',
   'config.line.row.model.name': '本机模型',
   'config.line.row.model.caption': '该管线的会话在本机 DSH 上使用的模型，留空则继承项目配置',
   'config.line.row.model.caption.antigravity': '该管线的会话在本机 Antigravity 上使用的模型，留空则继承项目配置',

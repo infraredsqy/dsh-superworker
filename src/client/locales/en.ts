@@ -514,6 +514,8 @@ export const en: Readonly<Record<WordKey, string>> = {
   'config.line.row.when_shelved.caption': 'Policy when a node is undelivered on this pipeline; leave blank to inherit project setting',
   'config.line.row.parallel.name': 'Pipeline concurrency',
   'config.line.row.parallel.caption': 'Maximum number of nodes and sessions this pipeline runs concurrently; leave blank to inherit the project or global setting',
+  'config.line.row.worktree_mode.name': 'Worktree mode',
+  'config.line.row.worktree_mode.caption': 'Whether this pipeline runs nodes in isolated Git worktrees; leave blank to inherit the project or global setting',
   'config.line.row.model.name': 'Local model',
   'config.line.row.model.caption': 'Model this pipeline’s sessions run on the local DSH; leave blank to inherit the project setting',
   'config.line.row.model.caption.antigravity': 'Model this pipeline’s sessions run on the local Antigravity; leave blank to inherit the project setting',
