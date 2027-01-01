@@ -262,13 +262,16 @@ export async function withStandalonePage(run) {
  * `lateConfigForms: true` mounts the same store, but the settings service is not served yet: the panel
  * draws first and `deliverConfigForms()` puts the service in place and fires the injections it
  * completed. That is the shape a settings document that arrives a beat after the first screen has.
+ * `beforePort` hands the case the port object before the panel first renders, so a case that needs
+ * one call held open from the very first read (a node's own config, say) can replace that member
+ * before the mount asks it anything — the same replacement a later frame would need, only earlier.
  */
-export async function mountBuiltPanel({ record, workspaceRoot = 'C:\\workspace-for-the-render-check', sessionId = 'render-check-session', useSessions, sessionsService, workspaces, settingsForm, onConsult, openSession, agents, weightsFolder, guideSeen = true, withPrefs = true, withConfigForms = true, lateConfigForms = false, sessionStorage = true, sessionStorageSeed, localStorageSeed }) {
+export async function mountBuiltPanel({ record, workspaceRoot = 'C:\\workspace-for-the-render-check', sessionId = 'render-check-session', useSessions, sessionsService, workspaces, settingsForm, onConsult, openSession, agents, weightsFolder, guideSeen = true, withPrefs = true, withConfigForms = true, lateConfigForms = false, sessionStorage = true, sessionStorageSeed, localStorageSeed, beforePort }) {
   const page = { ...bootPage({ sessionStorage }), actEnvironment: Object.getOwnPropertyDescriptor(globalThis, 'IS_REACT_ACT_ENVIRONMENT') }
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   const realError = console.error
   try {
-    return await bootMountedPanel(page, { record, workspaceRoot, sessionId, useSessions, sessionsService, workspaces, settingsForm, onConsult, openSession, agents, weightsFolder, guideSeen, withPrefs, withConfigForms, lateConfigForms, sessionStorageSeed, localStorageSeed })
+    return await bootMountedPanel(page, { record, workspaceRoot, sessionId, useSessions, sessionsService, workspaces, settingsForm, onConsult, openSession, agents, weightsFolder, guideSeen, withPrefs, withConfigForms, lateConfigForms, sessionStorageSeed, localStorageSeed, beforePort })
   } catch (error) {
     /* The boot died before any case held the mount: put everything the boot wrote back before the
      * refusal travels — the same taking-down the mount's own `unmount` performs. */
@@ -281,7 +284,7 @@ export async function mountBuiltPanel({ record, workspaceRoot = 'C:\\workspace-f
 
 /** The boot itself, over the page the wrapper laid down: the globals it may still write are the
  * console capture (restored by `unmount`), and the page's own bindings ride `page.restore()`. */
-async function bootMountedPanel(page, { record, workspaceRoot = 'C:\\workspace-for-the-render-check', sessionId = 'render-check-session', useSessions, sessionsService, workspaces, settingsForm, onConsult, openSession, agents, weightsFolder, guideSeen = true, withPrefs = true, withConfigForms = true, lateConfigForms = false, sessionStorage = true, sessionStorageSeed, localStorageSeed }) {
+async function bootMountedPanel(page, { record, workspaceRoot = 'C:\\workspace-for-the-render-check', sessionId = 'render-check-session', useSessions, sessionsService, workspaces, settingsForm, onConsult, openSession, agents, weightsFolder, guideSeen = true, withPrefs = true, withConfigForms = true, lateConfigForms = false, sessionStorage = true, sessionStorageSeed, localStorageSeed, beforePort }) {
   const { window } = page
   if (sessionStorage && sessionStorageSeed !== undefined) {
     for (const [key, value] of Object.entries(sessionStorageSeed)) window.sessionStorage.setItem(key, value)
@@ -467,6 +470,7 @@ async function bootMountedPanel(page, { record, workspaceRoot = 'C:\\workspace-f
     }
   }
 
+  if (beforePort !== undefined) await beforePort(port)
   await act(async () => {
     /* `windows` is the panel api's own forwarding face over the context's `sessions` service — the
      * same object the slot's inject hands the real panel. */

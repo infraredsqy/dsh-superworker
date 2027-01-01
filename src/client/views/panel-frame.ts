@@ -76,6 +76,9 @@ const NO_TICKETS: Readonly<Record<string, string>> = Object.freeze({})
 /** The node ids carrying a non-empty `config.json` override when none have been read. */
 const NO_NODE_CONFIGS: ReadonlySet<string> = new Set<string>()
 
+/** Which node directories could not be confirmed to hold no `config.json` when none was read. */
+const NO_NODE_CONFIG_PRESENCE: Readonly<Record<string, 'present' | 'unknown'>> = Object.freeze({})
+
 /** The planned targets when no record has been read: no cell has a target at all. */
 const NO_TARGETS: Readonly<Record<string, DispatchTargetReading | null>> = Object.freeze({})
 
@@ -109,6 +112,12 @@ export interface FrameChannel {
   readonly stranded: Record<string, string>
   readonly relayFaults: ReturnType<typeof readRelayFaultsMap>
   readonly nodeConfigs: ReadonlySet<string>
+  /**
+   * The node directories that may hold an own `config.json` (listed, or unlistable); a node absent
+   * from this table is confirmed to have none. The platform reading consults the config door for
+   * every id listed here and takes no line or driving destination until that door answers.
+   */
+  readonly nodeConfigPresence: Readonly<Record<string, 'present' | 'unknown'>>
   /** The platform each cell's latest round really ran on, by node id, verbatim off the winning run entry; a cell whose entry names none is absent. */
   readonly runHosts: Readonly<Record<string, string>>
   /**
@@ -205,6 +214,7 @@ export function useFrameChannel(options: {
     () => sessions?.nodeConfigs?.length ? new Set(sessions.nodeConfigs) : NO_NODE_CONFIGS,
     [sessions],
   )
+  const nodeConfigPresence = sessions?.nodeConfigPresence ?? NO_NODE_CONFIG_PRESENCE
   const alive = React.useMemo(() => sessions === null || sessions.alive === null ? null : new Set(sessions.alive), [sessions])
   /* The session-event windows behind the overview: one external store, read the same way every
      pushed state here is read — its durable events and, beside them, the windows' transient live
@@ -483,7 +493,7 @@ export function useFrameChannel(options: {
 
   return {
     load, reading, pageSpace, project, overview, stage, stranded, relayFaults, nodeConfigs,
-    runHosts, dispatchTargets,
+    nodeConfigPresence, runHosts, dispatchTargets,
     ready, lastDone, finishedNodes, inFlight, retry, notes, birthplaces, setPickedLeg, now, refresh,
   }
 }

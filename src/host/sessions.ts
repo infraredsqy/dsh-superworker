@@ -55,6 +55,14 @@ export interface SuperworkerSessionsReading {
    * Absent or empty when no node declares its own override layer.
    */
   readonly nodeConfigs?: readonly string[]
+  /**
+   * Which node directories could not be confirmed to hold no `config.json`: `present` when the
+   * directory lists the file (its contents may still be unreadable), `unknown` when the directory
+   * itself could not be listed. A node absent from this table has no own config file — the only
+   * reading from which "no node-layer override" may be concluded; the two listed states leave that
+   * open until the config reader answers.
+   */
+  readonly nodeConfigPresence?: Readonly<Record<string, 'present' | 'unknown'>>
 }
 
 /**
@@ -216,6 +224,56 @@ export async function readRelayFaultsRaw(
 }
 
 /**
+ * One walk of the node directories, answering two separate facts: which own override files were
+ * read as a non-empty JSON object (for the badges that mark real overrides), and which node
+ * directories could not be confirmed to hold no `config.json` at all. An unreadable file still
+ * counts as present — the reader that judges its values has not answered yet — and an unlistable
+ * directory counts as unknown. An absent `.superworker/nodes` layer confirms every node has no own
+ * config; a refusing one rides up rather than reading as absence.
+ */
+export interface NodeConfigScan {
+  readonly overrides: readonly string[]
+  readonly presence: Readonly<Record<string, 'present' | 'unknown'>>
+}
+
+export async function readNodeConfigScan(
+  port: WorkspaceFilesPort,
+  scope: SuperworkerScope,
+  signal: AbortSignal,
+): Promise<NodeConfigScan> {
+  let entries: readonly WorkspaceDirectoryEntry[]
+  try {
+    entries = (await port.list(scope, RECORD_NODES, signal)).entries
+  } catch (error) {
+    if (!isAbsent(error)) throw error
+    return { overrides: [], presence: {} }
+  }
+  const overrides: string[] = []
+  const presence: Record<string, 'present' | 'unknown'> = {}
+  await Promise.all(entries.map(async (entry) => {
+    if (entry.type !== 'directory') return
+    let children: readonly WorkspaceDirectoryEntry[]
+    try {
+      children = (await port.list(scope, `${RECORD_NODES}/${entry.name}`, signal)).entries
+    } catch (error) {
+      if (!isAbsent(error)) presence[entry.name] = 'unknown'
+      return
+    }
+    if (!children.some((child) => child.name === 'config.json')) return
+    presence[entry.name] = 'present'
+    let raw: string
+    try {
+      raw = await readWholeFile(port, scope, `${RECORD_NODES}/${entry.name}/config.json`, signal)
+    } catch {
+      return
+    }
+    if (hasJsonOverride(raw)) overrides.push(entry.name)
+  }))
+  overrides.sort()
+  return { overrides, presence }
+}
+
+/**
  * Discover which node directories hold a non-empty `config.json` override file.
  * Absent `.superworker/nodes` directory returns an empty list; unreadable or empty/non-object
  * `config.json` files are ignored so badges only mark real overrides.
@@ -225,33 +283,7 @@ export async function readNodeConfigs(
   scope: SuperworkerScope,
   signal: AbortSignal,
 ): Promise<string[]> {
-  let entries: readonly WorkspaceDirectoryEntry[]
-  try {
-    entries = (await port.list(scope, RECORD_NODES, signal)).entries
-  } catch (error) {
-    if (!isAbsent(error)) throw error
-    return []
-  }
-  const found: string[] = []
-  await Promise.all(entries.map(async (entry) => {
-    if (entry.type !== 'directory') return
-    let children: readonly WorkspaceDirectoryEntry[]
-    try {
-      children = (await port.list(scope, `${RECORD_NODES}/${entry.name}`, signal)).entries
-    } catch {
-      return
-    }
-    if (!children.some((child) => child.type === 'file' && child.name === 'config.json')) return
-    let raw: string
-    try {
-      raw = await readWholeFile(port, scope, `${RECORD_NODES}/${entry.name}/config.json`, signal)
-    } catch {
-      return
-    }
-    if (hasJsonOverride(raw)) found.push(entry.name)
-  }))
-  found.sort()
-  return found
+  return [...(await readNodeConfigScan(port, scope, signal)).overrides]
 }
 
 function hasJsonOverride(raw: string): boolean {
@@ -265,14 +297,19 @@ export async function readSessionSide(
   signal: AbortSignal,
   alive: () => readonly string[] | null,
 ): Promise<SuperworkerSessionsReading> {
-  const [notes, claims, tickets, relayFaults, nodeConfigs] = await Promise.all([
+  const [notes, claims, tickets, relayFaults, nodeConfigScan] = await Promise.all([
     readSessionNotes(port, scope, signal),
     readClaims(port, scope, signal),
     readTickets(port, scope, signal),
     readRelayFaultsRaw(port, scope, signal),
-    readNodeConfigs(port, scope, signal),
+    readNodeConfigScan(port, scope, signal),
   ])
-  return { ...notes, claims, tickets, relayFaults, nodeConfigs, alive: alive() }
+  return {
+    ...notes, claims, tickets, relayFaults,
+    nodeConfigs: nodeConfigScan.overrides,
+    nodeConfigPresence: nodeConfigScan.presence,
+    alive: alive(),
+  }
 }
 
 /**

@@ -89,6 +89,28 @@ test('the node layer overrides only a planned target; the viewer\'s own platform
   )
 })
 
+test('a node-layer override that was not read yet, or could not be read, keeps the plan unjudged', () => {
+  const planned = node('n1')
+  const unknown = new Set(['n1'])
+  const line = { dispatchTargets: { n1: { host: 'antigravity', from: 'cycle' } } }
+  assert.equal(platformOf(planned, inputs({ ...line, nodeHostUnknown: unknown })), null,
+    'the line or driving destination is not borrowed while the node layer is unconfirmed')
+  assert.deepEqual(
+    platformOf(planned, inputs({ ...line, nodeHosts: { n1: 'codex' }, nodeHostUnknown: unknown })),
+    { host: 'codex', label: 'Codex', kind: 'plan', away: true },
+    'a node-layer override that did answer still stands, even if an older round was unconfirmed',
+  )
+  assert.deepEqual(platformOf(planned, inputs(line)),
+    { host: 'antigravity', label: 'Antigravity', kind: 'plan', away: true },
+    'once the node layer is confirmed to state no host, the line destination stands again')
+  const running = node('n1', { running: true, ready: false })
+  assert.deepEqual(
+    platformOf(running, inputs({ runHosts: { n1: 'antigravity' }, nodeHostUnknown: unknown })),
+    { host: 'antigravity', label: 'Antigravity', kind: 'run', away: true },
+    'history reads the actual run host, never the node-layer plan state',
+  )
+})
+
 test('an unknown platform keeps its own word and mark; a blank or missing host draws nothing', () => {
   assert.deepEqual(
     platformOf(node('n1'), inputs({ dispatchTargets: { n1: { host: '  Somewhere-Else ', from: 'cycle' } } })),

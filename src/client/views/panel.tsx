@@ -139,6 +139,23 @@ const NO_SESSIONS: ReadonlySet<string> = new Set<string>()
 const NO_NODE_HOSTS: Readonly<Record<string, string>> = Object.freeze({})
 /** No node-layer local policy has been read yet, or none this frame can see. */
 const NO_NODE_CUSTOMS: ReadonlySet<string> = new Set<string>()
+/** No node's own config read is still unanswered. */
+const NO_NODE_HOST_UNKNOWN: ReadonlySet<string> = new Set<string>()
+
+/**
+ * One round of node-config reads, bound to the exact presence table it started from: the config
+ * door's answers, the node-layer host each stated and the other local policies they carry. A node
+ * absent from `answered` — still reading, refused, or its directory unlistable — has not been
+ * confirmed to state no host, so its plan stays unjudged rather than borrowing the line's. Binding
+ * the round to its presence object is what keeps a late answer from settling a newer frame, another
+ * record or another workspace.
+ */
+interface NodeConfigRound {
+  readonly presence: Readonly<Record<string, 'present' | 'unknown'>>
+  readonly answered: ReadonlySet<string>
+  readonly hosts: Readonly<Record<string, string>>
+  readonly customs: ReadonlySet<string>
+}
 /** The status reading when this host has no session-status road at all: one stable object. */
 const NO_STATUS: SessionStatusSnapshot = { readingReady: false, rows: new Map() }
 const subscribeNone = (): (() => void) => () => undefined
@@ -242,45 +259,56 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   })
   const {
     load, reading, pageSpace, project, overview, stage, stranded, relayFaults, nodeConfigs,
-    runHosts, dispatchTargets, ready, lastDone, finishedNodes, inFlight, retry, notes, birthplaces,
+    nodeConfigPresence, runHosts, dispatchTargets, ready, lastDone, finishedNodes, inFlight, retry, notes, birthplaces,
     setPickedLeg, now, refresh,
   } = frame
 
-  /* The node-layer host overrides, read only for nodes whose own configuration file exists. The
-   * routing chain in the frame already carries the line and driving legs; this is the narrowest
-   * leg, and a failed read simply leaves the cell's plan at the chain's answer rather than guessing
-   * a host. The effect follows each fresh frame, so a write to a node's own host re-reads it. */
-  const [nodeHosts, setNodeHosts] = React.useState<Readonly<Record<string, string>>>(NO_NODE_HOSTS)
-  const [nodeCustoms, setNodeCustoms] = React.useState<ReadonlySet<string>>(NO_NODE_CUSTOMS)
+  /* The node-layer host overrides, read through the config door for every node whose own config
+   * file the directory layer did not confirm absent. The routing chain in the frame already carries
+   * the line and driving legs; this is the narrowest leg. A read that has not answered leaves the
+   * node unconfirmed — never "no override" — and the effect follows each fresh frame's presence
+   * table, so a write to a node's own config re-reads it. */
+  const [nodeRound, setNodeRound] = React.useState<NodeConfigRound | null>(null)
   React.useEffect(() => {
-    const ids = [...nodeConfigs]
+    const ids = Object.keys(nodeConfigPresence)
     if (ids.length === 0 || pickedNone || (sessionId === undefined && workspaceRoot.length === 0)) {
-      setNodeHosts(NO_NODE_HOSTS)
-      setNodeCustoms(NO_NODE_CUSTOMS)
+      setNodeRound(null)
       return undefined
     }
     let live = true
     void Promise.all(ids.map(async (id) => {
       try {
         const read = await port.readNodeConfig(sessionId ?? '', workspaceRoot, id)
+        if (!read.ok) return null
         return { id, host: statedNodeHost(read.entries['host']), local: hasLocalNodePolicy(read.entries) }
       } catch {
         return null
       }
     })).then((rows) => {
       if (!live) return
+      const answered = new Set<string>()
       const hosts: Record<string, string> = {}
       const customs = new Set<string>()
       for (const row of rows) {
         if (row === null) continue
+        answered.add(row.id)
         if (row.host !== undefined) hosts[row.id] = row.host
         if (row.local) customs.add(row.id)
       }
-      setNodeHosts(hosts)
-      setNodeCustoms(customs)
+      setNodeRound({ presence: nodeConfigPresence, answered, hosts, customs })
     })
     return () => { live = false }
-  }, [nodeConfigs, pickedNone, sessionId, workspaceRoot, port])
+  }, [nodeConfigPresence, pickedNone, sessionId, workspaceRoot, port])
+  const nodeRoundNow = nodeRound !== null && nodeRound.presence === nodeConfigPresence ? nodeRound : null
+  const nodeHosts = nodeRoundNow?.hosts ?? NO_NODE_HOSTS
+  const nodeCustoms = nodeRoundNow?.customs ?? NO_NODE_CUSTOMS
+  const nodeHostUnknown = React.useMemo(() => {
+    const ids = Object.keys(nodeConfigPresence)
+    if (ids.length === 0) return NO_NODE_HOST_UNKNOWN
+    const out = new Set<string>()
+    for (const id of ids) if (nodeRoundNow === null || !nodeRoundNow.answered.has(id)) out.add(id)
+    return out
+  }, [nodeConfigPresence, nodeRoundNow])
 
   const [note, setNote] = React.useState<Note | null>(null)
   const [deleting, setDeleting] = React.useState<InstructionReading | null>(null)
@@ -1002,6 +1030,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             runHosts={runHosts}
             dispatchTargets={dispatchTargets}
             nodeHosts={nodeHosts}
+            nodeHostUnknown={nodeHostUnknown}
             nodeCustoms={nodeCustoms}
             viewer={host}
             onRefresh={refresh}

@@ -63,6 +63,8 @@ export function BoardPane(props: {
   readonly dispatchTargets: Readonly<Record<string, DispatchTargetReading | null>>
   /** The node-layer host overrides the shell has read, by node id. */
   readonly nodeHosts?: Readonly<Record<string, string>> | undefined
+  /** The cells whose own config read is not answered (pending, refused, or unlistable). */
+  readonly nodeHostUnknown?: ReadonlySet<string> | undefined
   /** The cells stating a non-host local policy, by node id: the map entry's configured state. */
   readonly nodeCustoms?: ReadonlySet<string> | undefined
   /** The host this panel is viewed from. */
@@ -174,6 +176,7 @@ export function BoardPane(props: {
         runHosts={props.runHosts}
         dispatchTargets={props.dispatchTargets}
         nodeHosts={props.nodeHosts}
+        nodeHostUnknown={props.nodeHostUnknown}
         nodeCustoms={props.nodeCustoms}
         viewer={props.viewer}
         onRefresh={props.onRefresh}

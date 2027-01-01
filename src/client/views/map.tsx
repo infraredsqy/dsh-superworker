@@ -123,6 +123,8 @@ export function MapBody(props: {
   readonly dispatchTargets: Readonly<Record<string, DispatchTargetReading | null>>
   /** The node-layer host overrides the shell has read, by node id. */
   readonly nodeHosts?: Readonly<Record<string, string>> | undefined
+  /** The cells whose own config read is not answered (pending, refused, or unlistable): no borrowed destination. */
+  readonly nodeHostUnknown?: ReadonlySet<string> | undefined
   /** The host this panel is viewed from: its own platform marks are hidden on cards. */
   readonly viewer: string
   /** Read the record again: the page's own reading is fixed until this lands. */
@@ -982,6 +984,7 @@ export function MapBody(props: {
                   runHosts: props.runHosts,
                   dispatchTargets: props.dispatchTargets,
                   nodeHosts: props.nodeHosts,
+                  nodeHostUnknown: props.nodeHostUnknown,
                   viewer: props.viewer,
                 })
                 return (

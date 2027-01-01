@@ -14,7 +14,7 @@ import { absentError, fakeWorkspaceFiles } from './helpers/workspace-files-port.
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { readClaims, readNodeConfigs, readRelayFaultsRaw, readSessionNotes, readTickets } from '../src/host/sessions.ts'
+import { readClaims, readNodeConfigScan, readNodeConfigs, readRelayFaultsRaw, readSessionNotes, readSessionSide, readTickets } from '../src/host/sessions.ts'
 import { noteOpenedSession } from '../src/host/session-note.ts'
 
 /** This file's own cases on top of the shared stand-in: the whole layer absent from the workspace,
@@ -173,6 +173,50 @@ test('readNodeConfigs returns only sorted node ids with non-empty JSON object co
   assert.deepEqual(await readNodeConfigs(port, scope, signal), ['n-a', 'n-b'])
   assert.deepEqual(await readNodeConfigs(fakePort({}, { absent: true }), scope, signal), [])
   await assert.rejects(() => readNodeConfigs(fakePort({}, { refuse: true }), scope, signal), { message: /refused/u })
+})
+
+test('readNodeConfigScan keeps every listed config file in presence, including the ones it cannot read', async () => {
+  const port = fakePort({
+    '.superworker/nodes/n-b/config.json': JSON.stringify({ file_split: 'off' }),
+    '.superworker/nodes/n-a/config.json': JSON.stringify({ host: 'antigravity' }),
+    '.superworker/nodes/n-empty/config.json': '{}',
+    '.superworker/nodes/n-array/config.json': '[]',
+    '.superworker/nodes/n-bad/config.json': '{not-json',
+    '.superworker/nodes/n-spec/spec.md': '# spec only',
+  })
+  const scan = await readNodeConfigScan(port, scope, signal)
+  assert.deepEqual([...scan.overrides].sort(), ['n-a', 'n-b'])
+  assert.deepEqual(scan.presence, {
+    'n-a': 'present', 'n-b': 'present', 'n-bad': 'present', 'n-array': 'present', 'n-empty': 'present',
+  })
+  assert.deepEqual(await readNodeConfigScan(fakePort({}, { absent: true }), scope, signal), { overrides: [], presence: {} })
+})
+
+test('a node directory that cannot be listed leaves its config presence unknown, never absent', async () => {
+  const port = fakePort({
+    '.superworker/nodes/n-ok/config.json': JSON.stringify({ host: 'dsh' }),
+    '.superworker/nodes/n-hidden/config.json': JSON.stringify({ host: 'codex' }),
+  })
+  const flaky = {
+    list: async (scope, path, signal) => {
+      if (path === '.superworker/nodes/n-hidden') throw new Error('listing refused')
+      return port.list(scope, path, signal)
+    },
+    read: port.read,
+  }
+  const scan = await readNodeConfigScan(flaky, scope, signal)
+  assert.deepEqual(scan.overrides, ['n-ok'])
+  assert.deepEqual(scan.presence, { 'n-ok': 'present', 'n-hidden': 'unknown' })
+})
+
+test('the session side carries the config presence beside the readable override ids', async () => {
+  const port = fakePort({
+    '.superworker/nodes/n-a/config.json': JSON.stringify({ host: 'antigravity' }),
+    '.superworker/nodes/n-empty/config.json': '{}',
+  })
+  const reading = await readSessionSide(port, scope, signal, () => null)
+  assert.deepEqual(reading.nodeConfigs, ['n-a'])
+  assert.deepEqual(reading.nodeConfigPresence, { 'n-a': 'present', 'n-empty': 'present' })
 })
 
 test('noteOpenedSession forwards explicit host and defaults to dsh when omitted', async () => {

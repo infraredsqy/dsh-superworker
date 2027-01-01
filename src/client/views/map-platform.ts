@@ -34,14 +34,21 @@ export interface PlatformInputs {
   readonly dispatchTargets: Readonly<Record<string, DispatchTargetReading | null>>
   /** The node-layer host overrides the shell has read; absent when no override was read. */
   readonly nodeHosts?: Readonly<Record<string, string>> | undefined
+  /**
+   * Node ids whose own config file may state a host but could not be confirmed to state none: the
+   * read is still pending, was refused, or the file could not be listed. Their planned target stays
+   * unjudged — a wider layer's destination is never borrowed while the narrowest leg is unknown.
+   */
+  readonly nodeHostUnknown?: ReadonlySet<string> | undefined
   /** The host this panel is viewed from. */
   readonly viewer: string
 }
 
 /**
  * The platform one card names, or `null` when it has none to name: a planned cell whose chain
- * cannot judge its target, a run cell whose record wrote no host, and every cell whose platform is
- * the viewer's own machine draw no mark at all.
+ * cannot judge its target, a planned cell whose own node-layer override is still unknown (so the
+ * wider layers may not stand in for it), a run cell whose record wrote no host, and every cell whose
+ * platform is the viewer's own machine draw no mark at all.
  */
 export function platformOf(node: NodeReading, inputs: PlatformInputs): PlatformMark | null {
   const bucket = bucketOf(node)
@@ -49,7 +56,10 @@ export function platformOf(node: NodeReading, inputs: PlatformInputs): PlatformM
   let host: string | undefined
   if (planned) {
     const own = inputs.nodeHosts?.[node.id]
-    host = typeof own === 'string' && own.trim().length > 0 ? own.trim() : inputs.dispatchTargets[node.id]?.host
+    const stated = typeof own === 'string' && own.trim().length > 0 ? own.trim() : undefined
+    if (stated !== undefined) host = stated
+    else if (inputs.nodeHostUnknown?.has(node.id) === true) return null
+    else host = inputs.dispatchTargets[node.id]?.host
   } else {
     host = inputs.runHosts[node.id]
   }
