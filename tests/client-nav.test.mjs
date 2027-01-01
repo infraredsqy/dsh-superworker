@@ -118,6 +118,20 @@ test('the row fold: unmeasured stops never fold, and measured tails fold with ro
   assert.ok(wider >= wide, 'a wider row never shows fewer stops than a narrower one')
 })
 
+test('the row fold keeps the door\'s room when a view waits pinned nowhere', () => {
+  const gap = 36
+  const door = 72
+  /* Two stops fit without a door. A third view pinned nowhere keeps the door on the row, so the
+   * fold has to give up a stop the old arithmetic would have kept — and the door can never sit on
+   * top of the tools beside the row. */
+  assert.equal(fittingCount([100, 100], 250, gap, door), 2, 'nothing waits: no door to reserve')
+  assert.equal(fittingCount([100, 100], 250, gap, door, true), 1, 'a view pinned nowhere spends the door\'s room')
+  assert.equal(fittingCount([100, 100], 344, gap, door, true), 2, 'both stops and the door fit: none folds')
+  assert.equal(fittingCount([100, 100], 343, gap, door, true), 1, 'one pixel short folds the tail, not the door')
+  assert.equal(fittingCount([100, undefined], 250, gap, door, true), 2, 'an unmeasured stop still never folds')
+  assert.equal(fittingCount([], 250, gap, door, true), 0, 'no stops, no door')
+})
+
 test('the toolbox registry: mounts are per view, ordered, observable, and removable once', () => {
   const registry = createPaneToolsRegistry()
   let beats = 0

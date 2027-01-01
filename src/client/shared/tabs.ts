@@ -95,18 +95,21 @@ export function moveView(
  * @param budget - The width the row may fill.
  * @param gap - The row's own gap between neighbouring stops.
  * @param moreWidth - The trigger's drawn width: the room the folded views' door takes.
+ * @param doorAlways - Whether the door stands whatever the fold: the views pinned nowhere still
+ * need it, so its room is spent even when every stop in the row fits.
  */
 export function fittingCount(
   widths: readonly (number | undefined)[],
   budget: number,
   gap: number,
   moreWidth: number,
+  doorAlways = false,
 ): number {
   const total = widths.length
   if (!(budget > 0) || total === 0) return total
   if (widths.some((width) => width === undefined)) return total
   for (let count = total; count >= 1; count -= 1) {
-    const needsDoor = count < total
+    const needsDoor = count < total || doorAlways
     let span = 0
     for (let at = 0; at < count; at += 1) {
       span += widths[at] ?? 0

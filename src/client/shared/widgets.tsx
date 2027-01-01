@@ -1024,6 +1024,11 @@ export interface LensRow {
   readonly group?: string | undefined
 }
 
+/** The fixed list's preferred width (the sheet's own) and the least room it keeps from the page's edges:
+ * an open list stays inside the panel, narrowing below its preferred width only when the panel is narrower. */
+const LENS_POP_WIDTH = 296
+const LENS_POP_INSET = 8
+
 /**
  * The lens control: the pill that names the line the page in front is reading, and the list it opens
  * to pick another. One primitive for every view that answers "which line am I reading" the same way —
@@ -1071,9 +1076,12 @@ export function LensControl(props: {
 }): React.ReactElement {
   const pill = React.useRef<HTMLButtonElement | null>(null)
   const fixed = props.anchor === 'fixed'
-  /* The fixed list's viewport box, measured from the pill on the open beat: measured layout, never
-   * an assumed one, and measured afresh every open (the pill moves with its head between opens). */
-  const [stand, setStand] = React.useState<{ readonly top: number; readonly left: number } | null>(null)
+  /* The fixed list's box, measured from the pill on the open beat: measured layout, never an assumed
+   * one, and measured afresh every open (the pill moves with its head between opens). The width the
+   * sheet gives the list is its preferred width; the page's own room is the ceiling, and the list
+   * slides left before it would cross the page's right edge — the panel, never the window, is the
+   * box this control lives in. */
+  const [stand, setStand] = React.useState<{ readonly top: number; readonly left: number; readonly width: number } | null>(null)
   React.useLayoutEffect(() => {
     if (!props.open || !fixed) {
       setStand(null)
@@ -1082,7 +1090,16 @@ export function LensControl(props: {
     const el = pill.current
     if (el === null) return
     const r = el.getBoundingClientRect()
-    setStand({ top: r.bottom + 6, left: r.left })
+    const page = el.closest('.superworker-page')
+    const box = page?.getBoundingClientRect() ?? null
+    const gap = LENS_POP_INSET
+    const width = box === null || !(box.width > 0)
+      ? LENS_POP_WIDTH
+      : Math.min(LENS_POP_WIDTH, Math.max(0, box.width - gap * 2))
+    const left = box === null || !(box.width > 0)
+      ? r.left
+      : Math.min(Math.max(r.left, box.left + gap), Math.max(box.left + gap, box.right - gap - width))
+    setStand({ top: r.bottom + 6, left, width })
   }, [props.open, fixed])
   /* The two closes every open list owes, plus the fixed list's third: anything that moves the page
    * under it — a scroll in any scroller, a window resize — folds it, because the box it was measured
@@ -1138,7 +1155,7 @@ export function LensControl(props: {
           className="superworker-lens-pop"
           role="region"
           aria-label={props.popAria}
-          style={fixed && stand !== null ? { position: 'fixed', top: stand.top, left: stand.left } : undefined}
+          style={fixed && stand !== null ? { position: 'fixed', top: stand.top, left: stand.left, width: stand.width } : undefined}
         >
           {props.head}
           {props.rows.length === 0 ? null : (

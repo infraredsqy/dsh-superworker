@@ -13,6 +13,9 @@
  * unfolds it as the row grows back. The fold is measured, not guessed — each stop's drawn width is
  * read off the page after it renders, and a stop whose width the row has not seen is never folded,
  * so a headless or un-laid-out reading draws the row whole.
+ * The trigger's own room is part of that arithmetic whenever anything waits — a view pinned nowhere
+ * keeps it on the row even when every pinned stop fits — so the door can never spill over the tools
+ * beside the row.
  *
  * Dragging is the browser's own reorder gesture over the row: the pressed element is the source, the
  * element under the pointer is the target, and which half of the target the pointer was over decides
@@ -119,9 +122,15 @@ export function TabRow(props: TabRowProps): React.ReactElement {
   const [dropAt, setDropAt] = React.useState<{ readonly id: ViewId; readonly side: DropSide } | null>(null)
   const moreRef = React.useRef<HTMLDivElement | null>(null)
   const triggerRef = React.useRef<HTMLButtonElement | null>(null)
-  /** Whether the fold that just happened has to hand focus back: set by the closes that take the
-   * focused item off the page with them, read once the menu is gone. */
-  const handBack = React.useRef(false)
+  /** Where focus lands once the commit that took the focused control off the page is drawn: the view
+   * just picked or pinned, or the trigger a close came from. The trigger may itself be gone by then —
+   * picking a view the row now has room for unmounts it — so the view's own tab is the first answer. */
+  const handBack = React.useRef<{ readonly kind: 'trigger' } | { readonly kind: 'view'; readonly id: ViewId } | null>(null)
+  /** Whether the More control is where the reader's focus rests. The row can grow wider one beat
+   * after the pick (the chosen view's own tools leave, the trigger then retires) — the door is
+   * removed after it was focused, so its removal needs a place to hand that focus to. A press or a
+   * focus that lands outside the control clears the claim: those are the reader choosing elsewhere. */
+  const doorHeld = React.useRef(false)
 
   /* The row's own room, fed by the observer; a box not yet measured folds nothing. */
   const [budget, setBudget] = React.useState(0)
@@ -165,11 +174,16 @@ export function TabRow(props: TabRowProps): React.ReactElement {
 
   /* Who stands and who waits: the reader's order, folded at the width the row has, with the tail
    * — and the views pinned nowhere — waiting under the trigger. Unmeasured stops never fold. */
+  const unpinned = unpinnedViews(props.order, props.disabled)
+  /* Something pinned nowhere keeps the trigger on the row whatever the pinned stops need, so the
+   * door's room is spent even while no stop folds. */
+  const doorAlways = unpinned.length > 0
   const foldAt = fittingCount(
     props.order.map((id) => wrapWidths.current.get(id)),
     budget,
     ROW_GAP,
     triggerWidth.current ?? MORE_WIDTH_FALLBACK,
+    doorAlways,
   )
   /* The beat is in the cache key: a width that just moved is a different row, so the standing
    * slice recomputes on what is really drawn rather than holding the last fold. */
@@ -177,7 +191,7 @@ export function TabRow(props: TabRowProps): React.ReactElement {
     () => [props.order.slice(0, foldAt), props.order.slice(foldAt)] as const,
     [props.order, foldAt, measured],
   )
-  const waiting = [...folded, ...unpinnedViews(props.order, props.disabled).filter((id) => !folded.includes(id))]
+  const waiting = [...folded, ...unpinned.filter((id) => !folded.includes(id))]
   /** The view the reader is on, when it waits under the trigger rather than standing in the row. */
   const waitingHere = waiting.includes(props.active) ? props.active : null
 
@@ -199,18 +213,80 @@ export function TabRow(props: TabRowProps): React.ReactElement {
     /* Escape is the keyboard reader's own way out of the menu: the item they were standing on is
      * about to be removed by the fold, so the press hands them back the trigger it opened with. */
     onEscape: (event) => {
-      if (moreRef.current?.contains(event.target as Node | null) === true) handBack.current = true
+      if (moreRef.current?.contains(event.target as Node | null) === true) handBack.current = { kind: 'trigger' }
     },
   })
 
-  /* The hand-back itself, run after the fold has taken the menu's items off the page: focus on a node
-   * that no longer exists is focus on nothing, and the reader is left with no place in the row. One
-   * effect, because the close that asked for it and the removal it asked about are one commit apart. */
+  /* The hand-back itself, run after the commit that removed the focused control: focus on a node that
+   * no longer exists is focus on nothing, and the reader is left with no place in the row. The picked
+   * view's own tab is preferred when the row now has room for it — the trigger that used to stand for
+   * it has folded away — and the trigger remains the answer whenever it still stands, or the view
+   * still waits under it. */
   React.useEffect(() => {
-    if (open || !handBack.current) return
-    handBack.current = false
-    triggerRef.current?.focus()
-  }, [open])
+    const pending = handBack.current
+    if (pending === null) return
+    /* A view that just joined the row is measured one commit after it is drawn, so the fold this
+     * commit was rendered with may still be the unmeasured one that keeps every stop. Focusing on
+     * that provisional row would land on a tab the measuring commit is about to fold away: wait
+     * until the fold recomputed from the drawn widths is the fold on the page. A row with no
+     * measured width at all — a headless read, or a box not laid out yet — folds nothing, so it
+     * has no provisional fold to wait out and the answer is taken at once. */
+    const drawn = props.order.map((id) => wrapWidths.current.get(id))
+    if (budget > 0 && (drawn.some((width) => width === undefined) || (waiting.length > 0 && triggerWidth.current === null))) return
+    if (budget > 0 && fittingCount(drawn, budget, ROW_GAP, triggerWidth.current ?? MORE_WIDTH_FALLBACK, doorAlways) !== foldAt) return
+    const trigger = triggerRef.current
+    let target: HTMLElement | null = null
+    if (pending.kind === 'view') {
+      const tab = document.getElementById(`tab-${pending.id}`)
+      const pick = moreRef.current?.querySelector<HTMLElement>(`.superworker-more-item[data-view="${pending.id}"] .superworker-more-pick`) ?? null
+      target = tab ?? pick ?? trigger
+    } else {
+      target = trigger
+    }
+    /* No door to come back to and no tab for the view yet: the next commit has to place one, so the
+     * request waits for it rather than being dropped on the floor. */
+    if (target === null) target = document.querySelector<HTMLElement>('.superworker-tab[aria-selected="true"]')
+    if (target === null) return
+    handBack.current = null
+    target.focus()
+  })
+
+  React.useEffect(() => {
+    const release = (event: Event): void => {
+      if (moreRef.current?.contains(event.target as Node | null) === true) return
+      doorHeld.current = false
+    }
+    document.addEventListener('pointerdown', release, true)
+    document.addEventListener('focusin', release, true)
+    return () => {
+      document.removeEventListener('pointerdown', release, true)
+      document.removeEventListener('focusin', release, true)
+    }
+  }, [])
+
+  /* The trigger retires when the row has room for every view, or the last waiting view is pinned.
+   * A reader standing on it — or on a menu item the close just took away — would otherwise be
+   * dropped on the page body one commit later, when the row's measured budget catches up with the
+   * pick. Focus the view now shown instead: that is the surface their press asked for. */
+  React.useEffect(() => {
+    if (!doorHeld.current) return
+    const trigger = triggerRef.current
+    if (document.activeElement !== document.body) {
+      if (trigger !== null && document.activeElement === trigger) return
+      doorHeld.current = false
+      return
+    }
+    if (trigger !== null) {
+      trigger.focus()
+      return
+    }
+    const drawn = props.order.map((id) => wrapWidths.current.get(id))
+    if (budget > 0 && (drawn.some((width) => width === undefined) || fittingCount(drawn, budget, ROW_GAP, triggerWidth.current ?? MORE_WIDTH_FALLBACK, doorAlways) !== foldAt)) return
+    const tab = document.getElementById(`tab-${props.active}`)
+    if (tab === null) return
+    doorHeld.current = false
+    tab.focus()
+  })
 
   return (
     <div className="superworker-tabs" ref={rowRef}>
@@ -286,7 +362,12 @@ export function TabRow(props: TabRowProps): React.ReactElement {
                   className="superworker-tab-unpin"
                   aria-label={t('tabs.unpin.aria', { view: t(VIEW_WORDS[id]) })}
                   title={t('tabs.unpin')}
-                  onClick={() => props.onUnpin(id)}
+                  onClick={() => {
+                    /* The stop leaves the row with this press; hand focus to the door the view now
+                     * waits behind rather than dropping it on the removed button. */
+                    handBack.current = { kind: 'view', id }
+                    props.onUnpin(id)
+                  }}
                 >
                   {/* The fold mark: a hairline cross, the same stroke the row's other quiet icons use. */}
                   <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
@@ -320,6 +401,9 @@ export function TabRow(props: TabRowProps): React.ReactElement {
             aria-controls={open ? 'superworker-more-menu' : undefined}
             /* The row's active mark reaches the trigger when what the reader is on waits under it. */
             data-current={waitingHere === null ? undefined : ''}
+            onFocus={() => {
+              doorHeld.current = true
+            }}
             onClick={() => setOpen((held) => !held)}
           >
             <span className="superworker-more-word">
@@ -352,24 +436,34 @@ export function TabRow(props: TabRowProps): React.ReactElement {
                     aria-current={id === props.active ? 'page' : undefined}
                     onClick={() => {
                       /* The press removes the very control it was made on, so leaving focus where it
-                       * was would leave it on nothing: the reader's next stop is the door they came
-                       * in by, whichever hand they used. */
-                      handBack.current = true
+                       * was would leave it on nothing: the reader's next stop is where the view now
+                       * stands — its tab in the row, or the door it waits behind. */
+                      handBack.current = { kind: 'view', id }
                       setOpen(false)
                       props.onPick(id)
                     }}
                   >
                     {t(VIEW_WORDS[id])}
                   </button>
-                  <button
-                    type="button"
-                    className="superworker-more-pin"
-                    aria-label={t('tabs.pin.aria', { view: t(VIEW_WORDS[id]) })}
-                    title={t('tabs.pin')}
-                    onClick={() => props.onPin(id)}
-                  >
-                    <PinGlyph />
-                  </button>
+                  {/* A view the reader already pinned wears no pin action, whether it stands in the row
+                   * or the row folded it here for want of width. Only views pinned nowhere — never the
+                   * three anchors — carry the press that puts them back in the row. */}
+                  {props.order.includes(id) ? null : (
+                    <button
+                      type="button"
+                      className="superworker-more-pin"
+                      aria-label={t('tabs.pin.aria', { view: t(VIEW_WORDS[id]) })}
+                      title={t('tabs.pin')}
+                      onClick={() => {
+                        /* The row takes the view where it waits and this row leaves the menu: focus
+                         * follows the view to its new seat, or to the view's tab if no room is left. */
+                        handBack.current = { kind: 'view', id }
+                        props.onPin(id)
+                      }}
+                    >
+                      <PinGlyph />
+                    </button>
+                  )}
                 </div>
               ))}
             </div>

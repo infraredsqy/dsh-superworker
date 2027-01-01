@@ -172,15 +172,33 @@
 
 /* ---- The header's pipeline picker ------------------------------------------
  * The nameplate row's third object, while the board is the page in front: the line the board
- * reads, as the shared lens pill's face. The pill yields before the workspace does — its label is
- * the one that clips, because the open list still prints every line in full and the workspace's
- * name is the address the reader is under. */
+ * reads, as the shared lens pill's face. The workspace yields first, narrowing to its mark, because
+ * its full name stays reachable from its title and the open list; only then does the pill yield,
+ * and only its label clips — the open list still prints every line in full, so the reader never
+ * loses either name. */
 .superworker-page .superworker-pipeline {
   flex: 0 1 auto;
   min-width: 0;
 }
 
+/* The pill is a flex child two levels down: the wrapper and the pill both have to pass the row's
+ * remaining room through, or the wrapper shrinks while the pill keeps its full text width and runs
+ * over the doors beside the row. Only the label clips; the caret and the clear mark stay whole. */
+.superworker-page .superworker-pipeline .superworker-lens {
+  display: flex;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.superworker-page .superworker-pipeline .superworker-lens-pill {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .superworker-page .superworker-pipeline .superworker-lens-label {
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -234,11 +252,28 @@
   .superworker-page .superworker-head-tools {
     gap: 8px;
   }
+}
 
-  .superworker-page .superworker-pipeline .superworker-lens-pop {
-    left: 8px !important;
-    width: calc(100vw - 16px);
-    max-width: none;
+/* The narrow nameplate: the workspace gives up its word and its caret, keeping the folder mark as
+ * its press box — the full name still rides the title and the open list. A whole word of workspace
+ * name would otherwise eat the room the line's picker and the doors need on the narrowest rows. */
+@media (max-width: 580px) {
+  .superworker-page .superworker-space-trigger {
+    gap: 0;
+    padding: 0 6px;
+  }
+
+  .superworker-page .superworker-space-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .superworker-page .superworker-space-caret {
+    display: none;
   }
 }
 
@@ -250,12 +285,13 @@
  * filter, the prominent elevation), and its box is placed by the component's own measure against
  * the page, so the page's height is the room it has — the window's is nobody's business here. */
 .superworker-page .superworker-space {
-  /* The row's one elastic part: it takes whatever the nameplate and the doors leave, and a name
-   * too long for that room is cut inside the closed field — the open list still prints every
-   * workspace in full, so the reader never loses a name, only the tail of the field they are not
-   * reading. */
-  flex: 0 1 auto;
-  min-width: 0;
+  /* The row's first elastic part: it gives way well before the pipeline pill does, so a long line
+   * name keeps its reading while the workspace narrows to its mark. The list still prints every
+   * workspace in full, and the trigger's title keeps the whole path, so the reader loses no name. */
+  flex: 0 10 auto;
+  /* The folder mark and its padding: the smallest press box the trigger keeps before the line's pill
+   * takes the rest of the row, so the workspace never collapses out from under the pointer. */
+  min-width: 29px;
   display: flex;
 }
 
