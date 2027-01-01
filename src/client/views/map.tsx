@@ -10,7 +10,7 @@
  * session.
  */
 import * as React from 'react'
-import type { NodeReading, ProjectReading, RelayFaultReading } from '../../model/index.ts'
+import type { DispatchTargetReading, NodeReading, ProjectReading, RelayFaultReading } from '../../model/index.ts'
 import { bucketOf, deliveryOf, isAdrift, ownersOf } from '../../model/index.ts'
 import { useT } from '../seams/locale.ts'
 import type { Translate } from '../seams/locale.ts'
@@ -42,14 +42,16 @@ import {
   type View,
 } from './map-layout.ts'
 import { behindOf, lensNodesOf, lensRowsOf, type LensBase } from '../../model/index.ts'
-import { FaultChip, GateChip, OwnerTag, SourceChip, StateMark } from '../shared/marks.tsx'
+import { FaultChip, GateChip, SourceChip, StateMark } from '../shared/marks.tsx'
 import { lineHover, lineName, nodeHover, nodeName } from '../shared/nodes.ts'
+import { HostGlyph } from '../shared/hosts.tsx'
 import type { JumpTarget } from './spark-jump.ts'
-import { cardStatusWord, momentTitle, stampOf } from '../shared/words.ts'
+import { cardStatusWord, stampOf } from '../shared/words.ts'
 import { LensControl, Seg } from '../shared/widgets.tsx'
 import type { MapStyle } from '../seams/prefs.ts'
 import type { InspectorBundle } from './node-inspector.tsx'
 import { NodeInspector } from './node-inspector.tsx'
+import { platformOf, type PlatformMark } from './map-platform.ts'
 
 /** The ruler used when the viewport cannot be measured: a hidden pane measures 0, and a reading never comes out as 0. */
 const FALLBACK: Size = { w: 1280, h: 720 }
@@ -76,7 +78,7 @@ const HOLD_SLOP = 8
  * press or a finger landing on one of them belongs to that layer, not to the page under it — the
  * list scrolls its rows and the camera stays where it was.
  */
-const OWN_LAYER = '.superworker-tools, .superworker-mapzoom, .superworker-lens, .superworker-readout, .superworker-inspector'
+const OWN_LAYER = '.superworker-tools, .superworker-mapzoom, .superworker-mcycles, .superworker-lens, .superworker-inspector'
 
 /**
  * The inspector panel's one DOM id: the drawing stands one map at a time, so the 「节点配置」
@@ -115,6 +117,14 @@ export function MapBody(props: {
   /** The stranded dispatches, by node id: the line each cell's claim belongs to. */
   readonly stranded: Readonly<Record<string, string>>
   readonly relayFaults?: Readonly<Record<string, RelayFaultReading>> | undefined
+  /** The platform each cell's latest round ran on, by node id; absent when the record did not name one. */
+  readonly runHosts: Readonly<Record<string, string>>
+  /** The planned dispatch target per cell, by node id; `null` is "this side cannot judge it". */
+  readonly dispatchTargets: Readonly<Record<string, DispatchTargetReading | null>>
+  /** The node-layer host overrides the shell has read, by node id. */
+  readonly nodeHosts?: Readonly<Record<string, string>> | undefined
+  /** The host this panel is viewed from: its own platform marks are hidden on cards. */
+  readonly viewer: string
   /** Read the record again: the page's own reading is fixed until this lands. */
   readonly onRefresh: () => void
   /** The base lens: how much of the record the page stands on with no line picked. */
@@ -135,7 +145,8 @@ export function MapBody(props: {
    * ask lands through the scope alone.
    */
   readonly focusJump: JumpTarget | null
-  readonly nodeConfigs?: ReadonlySet<string> | undefined
+  /** The cells stating a non-host local policy: the map entry's configured state. */
+  readonly nodeCustoms?: ReadonlySet<string> | undefined
   /**
    * The inspector slot, declared once by the shell and carried here whole ({@link InspectorBundle}):
    * what the focused card's inspector needs to read and write this node's overrides. Absent, the
@@ -217,6 +228,9 @@ export function MapBody(props: {
   const edges = props.project?.graph.edges ?? []
   const head = React.useMemo(() => rankedOf(drawn)[0]?.id ?? null, [drawn])
   const lensRows = React.useMemo(() => (props.project === null ? [] : lensRowsOf(props.project)), [props.project])
+  /* A record with more than one line names its lines with a light number and a legend; a record
+   * with one line has nothing to tell apart and says no ownership at all. */
+  const showCycles = lensRows.length > 1
   const focusLine = scope === null || props.project === null
     ? null
     : (props.project.cycles.find((cycle) => cycle.id === scope) ?? null)
@@ -814,16 +828,12 @@ export function MapBody(props: {
   }
 
   const lod = lodOf(camera.s)
-  /* The focused card's whole title, read as page content while the camera stands close enough to
-   * read at all: the dot tier is the drawing with every word gone, and a plate of text would bring
-   * one back. No focused card, no plate. */
   const focusNode = focusId === null || props.project === null ? null : (props.project.nodeById[focusId] ?? null)
   const inspector = props.inspector
   /* The same target as the map's frame: an explicit workspace or the current session. */
   const inspectable = inspector !== undefined && (inspector.workspaceRoot.length > 0 || inspector.sessionId.length > 0)
   const canInspect = focusNode !== null && inspectable
   const inspectorShown = canInspect && inspectorOpen
-  const readoutShown = focusNode !== null && lod !== 'dot' && !inspectorShown
   /* The drawn wires, each saying what its far end is doing: a running target in the running ink,
    * an unstarted one in the promised dash, and — by the classifier's own order — never both. */
   const wires = edges
@@ -964,6 +974,16 @@ export function MapBody(props: {
                  * own clock is never a stand-in for it. */
                 const project = props.project
                 if (at === undefined || project === null) return null
+                const owners = ownersOf(node)
+                const cycleRefs = showCycles
+                  ? lensRows.flatMap((row, number) => (owners.includes(row.cycle.id) ? [number + 1] : []))
+                  : []
+                const platform = platformOf(node, {
+                  runHosts: props.runHosts,
+                  dispatchTargets: props.dispatchTargets,
+                  nodeHosts: props.nodeHosts,
+                  viewer: props.viewer,
+                })
                 return (
                   <Card
                     key={node.id}
@@ -978,26 +998,24 @@ export function MapBody(props: {
                     focused={node.id === focusId}
                     held={node.id === holdId}
                     launched={node.id === launchId}
-                    hasOverride={props.nodeConfigs?.has(node.id) ?? false}
-                    go={props.go}
+                    configured={props.nodeCustoms?.has(node.id) ?? false}
                     at={project.at}
                     t={t}
-                    /* The line each card belongs to is printed only when the drawing holds every line:
-                     * under one scope it is the same word on every card — which the scope control has
-                     * already said. */
-                    tag={scope !== null}
+                    cycleRefs={cycleRefs}
+                    unowned={showCycles && isAdrift(node)}
+                    platform={platform}
                     onSpotCycle={props.onSpotlight}
-                    onPickCycle={props.onFocusCycle}
                     pointerDown={pointerDown}
                     dead={props.stranded[node.id] ?? null}
                     fault={props.relayFaults?.[node.id]}
                     onPress={() => press(node)}
                     onPressByKey={() => pressByKey(node)}
                     canInspect={inspectable}
-                    onInspect={() => {
+                    onInspect={(opener) => {
                       setSetDown(false)
                       setFocusId(node.id)
                       setMode('focus')
+                      inspectorOpener.current = opener
                       setInspectorOpen(true)
                     }}
                   />
@@ -1048,27 +1066,6 @@ export function MapBody(props: {
         />
 
         <div className="superworker-tools">
-          {/* The focused cell's 「节点配置」 entry: the way back into the panel, standing while the
-            * panel is away and handing its seat over while it is open. The pill is the shared lens
-            * pill's face (`tokens.css`), the rail's own 28px height beside the refresh. */}
-          {canInspect && !inspectorShown ? (
-            <button
-              type="button"
-              ref={inspectorOpener}
-              className="superworker-lens-pill superworker-inspector-open"
-              aria-controls={INSPECTOR_PANEL_ID}
-              aria-label={t('config.node.inspector.open')}
-              title={t('config.node.inspector.open')}
-              onClick={() => setInspectorOpen(true)}
-            >
-              <svg viewBox="0 0 15 15" aria-hidden="true">
-                <path d="M2 4.7h11M2 10.3h11" />
-                <circle cx="5.9" cy="4.7" r="1.9" />
-                <circle cx="9.6" cy="10.3" r="1.9" />
-              </svg>
-              {t('config.node.inspector.title')}
-            </button>
-          ) : null}
           <button
             type="button"
             className="superworker-tool"
@@ -1084,7 +1081,37 @@ export function MapBody(props: {
           </button>
         </div>
 
-        {/* The zoom control, at the field's own foot-left corner: the camera's scale, said and
+        {/* Several lines on one page are told apart by a light number: each line takes a row in
+          * this legend, its number the same one its cards print, and the legend is the pointer's
+          * and the keyboard's hand to hold a line in ink or pick it whole. One line has nothing
+          * to tell apart and draws no legend. */}
+        {showCycles ? (
+          <nav className="superworker-mcycles" aria-label={t('map.cycles.aria')}>
+            {lensRows.map(({ cycle }, number) => (
+              <button
+                key={cycle.id}
+                type="button"
+                className={`superworker-mcycle${scope === cycle.id ? ' is-on' : ''}`}
+                aria-pressed={scope === cycle.id}
+                title={lineHover(cycle.title, cycle.id)}
+                onPointerEnter={(event) => {
+                  if (event.pointerType !== 'touch') props.onSpotlight(cycle.id)
+                }}
+                onPointerLeave={() => props.onSpotlight(null)}
+                onFocus={(event) => {
+                  if (keyboardFocused(event.currentTarget)) props.onSpotlight(cycle.id)
+                }}
+                onBlur={() => props.onSpotlight(null)}
+                onClick={() => props.onFocusCycle(scope === cycle.id ? null : cycle.id)}
+              >
+                <span className="superworker-mcyc" aria-hidden="true"><b>{String(number + 1)}</b></span>
+                <span className="superworker-mcycle-name">{lineName(cycle.title, cycle.id)}</span>
+              </button>
+            ))}
+          </nav>
+        ) : null}
+
+        {/* The zoom control, at the field's own foot-right corner: the camera's scale, said and
           * held in one strip — the two hands step it, the reading itself restores it, and the fit
           * hand at the end is the one way back to the overview or to the focus, named for whichever
           * of the two it leads to. The hands and the reading take their turn before the fit hand,
@@ -1166,16 +1193,6 @@ export function MapBody(props: {
           />
         ) : null}
 
-        <div className="superworker-readout" hidden={!readoutShown} aria-live="polite">
-          {readoutShown && focusNode !== null ? (
-            <>
-              <span className="superworker-readout-label">{t('map.readout.label')}</span>
-              {/* The card's own text, once more at reading size — the same string the card prints,
-                  not a second copy of it anywhere. */}
-              <p className="superworker-readout-title">{nodeName(focusNode)}</p>
-            </>
-          ) : null}
-        </div>
       </div>
     </div>
   )
@@ -1195,15 +1212,14 @@ function keyboardFocused(element: Element): boolean {
 }
 
 /**
- * One card: the state mark in its own column, then the title, then the row that says which lines
- * it belongs to, what it is waiting on and when — the mark's column spans title and foot, so
- * every state has its place on the left and the foot says it in words, once, in the order the
- * record's readings rank them.
+ * One card, as the three tiers read it: the near card carries the state column, a title of up to
+ * two lines and the metadata row; the mid card keeps one title line and the platform mark at the
+ * right; the far card is its state-tinted outline and (when the platform is not the viewer's own)
+ * the platform mark centred in it.
  *
- * A card carries two readings at once and they must not borrow each other's paint: the frame says
- * what state the cell is in, the ground and the title's ink say whether this is the card the reader
- * is looking at. Under one scope the frame leaves every card outside that line — the scope being a
- * filter — so the rank between "in focus" and the rest is carried by ground and ink alone.
+ * The state column is the only place a card draws a config entry: the small adjust control sits
+ * below it, answers a selected card, a resting desk pointer, the keyboard's focus, and any card
+ * that carries a real local override. The right-hand inspector remains the one place it opens.
  */
 function Card(props: {
   readonly node: NodeReading
@@ -1225,17 +1241,19 @@ function Card(props: {
   /** The hold just closed on this card: a brief completion pulse rides out as the session opens. */
   readonly launched: boolean
   /** True only when `.superworker/nodes/<id>/config.json` holds a real non-empty override. */
-  readonly hasOverride: boolean
-  readonly go: NodeGo | null
+  /** A non-host local policy is stated on this cell; the quick entry carries the configured state. */
+  readonly configured: boolean
   /** The moment the reading was taken: every stamp on this page is read against it. */
   readonly at: Date
   readonly t: Translate
-  /** Whether this drawing holds every line: only then does a card say which lines it belongs to. */
-  readonly tag: boolean
-  /** Point the spotlight at a line — the line tag's hand; `null` takes it off. */
+  /** The 1-based line numbers this card prints, in the legend's order; empty unless several lines share the page. */
+  readonly cycleRefs: readonly number[]
+  /** A not-started card no line owns while several lines share the page. */
+  readonly unowned: boolean
+  /** The platform this card speaks for, or `null` when it names none or names the viewer's own. */
+  readonly platform: PlatformMark | null
+  /** Point the spotlight at a line — the keyboard's hand on the focused card; `null` takes it off. */
   readonly onSpotCycle: (cycleId: string | null) => void
-  /** Pick a line to read whole — the line tag's second hand, the lens list's own answer. */
-  readonly onPickCycle: (cycleId: string | null) => void
   /** Whether the field's last gesture was a pointer press: the fallback mark where the engine
    * cannot say `:focus-visible`, and the press's own claim when it takes the pointing back. */
   readonly pointerDown: React.MutableRefObject<boolean>
@@ -1250,16 +1268,12 @@ function Card(props: {
   /** Whether this seat can open a node's configuration at all: no inspector slot, no quick entry. */
   readonly canInspect: boolean
   /** The quick entry's press: select this card and open its configuration. */
-  readonly onInspect: () => void
+  readonly onInspect: (opener: HTMLButtonElement) => void
 }): React.ReactElement {
   const { node, t } = props
-  const target = props.go === null ? null : props.go.targetOf(node)
-  /* The card's hover: the cell's name whole (the card may print a shortened one), then the exact time
-   * the cell speaks of — the precise clock the face's relative age leaves out. The accessible name
-   * stays the name alone: the clock is a reading the hover carries, not part of what this card is. */
+  /* The accessible name carries the cell whole even where the card's two lines shorten it; no
+   * hover plate repeats the title over the drawing. */
   const name = nodeHover(node)
-  const hover = [name, momentTitle(t, node, props.at)].filter((one) => one.length > 0).join(' · ')
-  const canGo = target !== null
   const moment = node.stampAt
   const dead = props.dead !== null && props.dead.length > 0
   /* The lines this cell belongs to, in the model's own order: every line whose subgraph colors it in
@@ -1267,7 +1281,7 @@ function Card(props: {
    * (`isAdrift`) — the same reading the board's own gate counts, said here by the frame's line. */
   const owners = ownersOf(node)
   const unassigned = isAdrift(node)
-  const hand = !props.tag && owners.length > 0
+  const hand = owners.length > 0
   /* The record's past, said one step down — but never for a stranded claim: a round that is out with
    * nothing moving it is the one thing on this page that wants a person more than the day does. */
   const behind = props.behind && !dead
@@ -1276,10 +1290,11 @@ function Card(props: {
    * reached yet, and only then what an unstarted cell is to the lines around it. The mark's column
    * carries the shapes beside it, so the word the foot says never has to say everything. */
   const status = cardStatusWord(t, node, props.fault, props.dead)
-  /* The quick entry's showing: a pointer of the desk's own kind resting on the card, or the
-   * keyboard standing on it. A touch lands to press, not to hover, and never shows it — the touch
-   * reader's way in stays the fixed entry at the field's corner. */
+  /* The quick entry's showing: a desk pointer resting on the card, the card selected, the keyboard
+   * standing on it, or a real local override asking to be seen. A touch reaches it by selecting the
+   * card first; the entry itself never appears for a finger that is only passing over. */
   const [tuneShown, setTuneShown] = React.useState(false)
+  const tuneVisible = tuneShown || props.focused || props.configured
   /* The entry itself, so the card's blur can tell "into the entry" from "away from the card":
    * pressing the entry hands focus over mid-press, and that hand-over must not put the entry
    * down between the press's own halves. */
@@ -1288,7 +1303,7 @@ function Card(props: {
     <>
       <button
         type="button"
-        className={`superworker-mnode ${edgeOf(node)}${dead ? ' is-dead' : ''}${props.lit ? ' is-lit' : ''}${!props.lit && props.ahead ? ' is-ahead' : ''}${behind ? ' is-behind' : ''}${unassigned ? ' is-unassigned' : ''}${props.latest ? ' is-latest' : ''}${props.join ? ' is-join' : ''}${props.focused ? ' is-focused' : ''}${props.held ? ' is-held' : ''}${props.launched ? ' is-launched' : ''}`}
+        className={`superworker-mnode ${edgeOf(node)}${dead ? ' is-dead' : ''}${props.lit ? ' is-lit' : ''}${!props.lit && props.ahead ? ' is-ahead' : ''}${behind ? ' is-behind' : ''}${unassigned ? ' is-unassigned' : ''}${props.latest ? ' is-latest' : ''}${props.join ? ' is-join' : ''}${props.focused ? ' is-focused' : ''}${props.held ? ' is-held' : ''}${props.launched ? ' is-launched' : ''}${props.platform?.away === true ? ' is-away' : ''}`}
         data-id={node.id}
         style={{
           left: `${String(props.point.x)}px`,
@@ -1296,7 +1311,6 @@ function Card(props: {
           ['--map-phase' as string]: props.phase,
           ['--map-hold' as string]: `${String(HOLD_MS)}ms`,
         }}
-        title={canGo ? `${hover} · ${t('map.card.go')}` : hover}
         aria-label={t('map.card.aria', { node: name })}
         onPointerEnter={(event) => {
           if (event.pointerType !== 'touch') setTuneShown(true)
@@ -1344,43 +1358,36 @@ function Card(props: {
             delivered check — the same shared mark every view wears. */}
         <span className="superworker-mmark">
           <StateMark node={node} at={props.at} dead={props.dead} />
+          {props.platform === null ? null : (
+            <span className="superworker-mglyph"><HostGlyph host={props.platform.host} size={16} /></span>
+          )}
         </span>
         <span className="superworker-mtitle">{nodeName(node)}</span>
-        {props.hasOverride ? (
-          <span
-            className="superworker-mnode-override"
-            title={t('config.node.override.badge')}
-            aria-label={t('config.node.override.badge')}
-          />
-        ) : null}
         <span className="superworker-mmeta">
-          {/* The owners tag carries the pointer's hand here: resting on it holds the spotlight on the
-            * line it names, a press on it picks that line — the same answer the lens list's row gives.
-            * The keyboard's hand is the card itself (a button may hold no focusable descendant), but
-            * only its travel holds the spotlight: a pointer's press lands a focus on the card just the
-            * same, and reading that as the keyboard's would lock the drawing into a line's spotlight
-            * on every click. The travel is told by `:focus-visible` where the engine can say it, else
-            * by the field's own mark; a press still hands the pointing back. Under one scope the tag
-            * would be the same word on every card, and is left off. */}
-          {hand ? (
-            <OwnerTag
-              owners={owners}
-              onSpot={(cycle) => props.onSpotCycle(cycle)}
-              onPick={(cycle) => props.onPickCycle(cycle)}
-            />
+          {/* The lines this card belongs to take their legend numbers first; a card no line owns
+            * says so in the same slot. The platform comes next, then the one status word, the
+            * source and the moment against the right edge — the shared chips (`marks.tsx`) are the
+            * same quiet words the list's rows wear. */}
+          {props.cycleRefs.length > 0 ? (
+            <span className="superworker-mcyc" aria-hidden="true">
+              {props.cycleRefs.map((number) => <b key={number}>{String(number)}</b>)}
+            </span>
+          ) : props.unowned ? (
+            <span className="superworker-munowned">{t('map.cycle.unassigned')}</span>
           ) : null}
-          {/* The cell's source, then the one status word, then the moment against the right edge:
-            the shared chips (`marks.tsx`) — the same quiet word the list's row wears — and the
-            status slot's own kinds beside them. The time reading is how long ago the moment this
-            card speaks of happened, and which transition it was: the model's own pair, said by
-            `stampOf` — the same answer the list's rows print, verbatim. */}
-          <SourceChip node={node} />
+          {props.platform === null ? null : (
+            <span className="superworker-mplatform">
+              <span className="superworker-mglyph"><HostGlyph host={props.platform.host} size={16} /></span>
+              <span className="superworker-mplatform-name">{props.platform.label}</span>
+            </span>
+          )}
           {status === null ? null
             : status.kind === 'gate' ? <GateChip word={status.word} />
               : status.kind === 'checkpoint' ? <GateChip word={status.word} quiet />
                 : status.kind === 'stranded' ? <span className="superworker-mtag is-fault">{status.word}</span>
                   : status.kind === 'readiness' ? <span className="superworker-mstateword">{status.word}</span>
                     : props.fault !== undefined ? <FaultChip fault={props.fault} at={props.at} /> : null}
+          <SourceChip node={node} />
           <span className="superworker-mtime superworker-num">{moment === null ? '' : stampOf(t, node, props.at)}</span>
         </span>
         {props.held ? (
@@ -1436,14 +1443,14 @@ function Card(props: {
       </button>
       {props.canInspect ? (
         /* The quick config entry: a light adjust control below the state column, standing while the
-         * desk's pointer rests on the card or the keyboard does, and answering with the selection and
-         * the panel in one press. It is the card's sibling, never a control nested inside the card's
-         * own press, and its press is its own — the field never reads it as a pan, a hold or a
-         * ground press. */
+         * desk's pointer rests on the card, the card is selected, the keyboard stands on it, or a
+         * local override asks to be seen; it answers with the selection and the panel in one press.
+         * It is the card's sibling, never a control nested inside the card's own press, and its
+         * press is its own — the field never reads it as a pan, a hold or a ground press. */
         <button
           type="button"
           ref={quickRef}
-          className={`superworker-mquick${tuneShown ? ' is-shown' : ''}`}
+          className={`superworker-mquick${tuneVisible ? ' is-shown' : ''}${props.configured ? ' is-configured' : ''}`}
           style={{
             left: `${String(props.point.x)}px`,
             top: `${String(props.point.y)}px`,
@@ -1458,7 +1465,7 @@ function Card(props: {
           onBlur={() => setTuneShown(false)}
           onClick={(event) => {
             event.stopPropagation()
-            props.onInspect()
+            props.onInspect(event.currentTarget)
           }}
         >
           <svg viewBox="0 0 15 15" aria-hidden="true">

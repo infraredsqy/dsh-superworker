@@ -275,10 +275,11 @@ export const en: Readonly<Record<WordKey, string>> = {
   'map.zoom.refocus.aria': 'Back to the focus',
   'map.refresh.aria': 'Read the record again',
   'map.card.aria': 'Session for {node}',
-  'map.card.go': 'hold to go to this session',
-  /* The focused card's full-title readout: a label on the plate of text that shows the whole
-   * title the card's own two lines may have shortened. */
-  'map.readout.label': 'Full title',
+  /* The numbered legend at the field's foot-left while several lines share the page: each line
+   * stands on one row with its number, matching the numbers a card carries; work no line owns
+   * says "unassigned". */
+  'map.cycles.aria': 'Focus a line',
+  'map.cycle.unassigned': 'unassigned',
   /* The lens control at the field's top-left corner: the pill names the lens the page stands on
    * (recent / all / a line's own name), and opens into the two base lenses over the list of lines —
    * the live ones first, the delivered ones after, each with its cell count on the right. With a

@@ -136,16 +136,16 @@ test('the map drawing holds no style control of its own', { skip: bundleSkip }, 
     const container = mounted.container
     assert.equal(container.querySelectorAll('#pane-nodes select').length, 0, 'the map holds no pick')
     assert.equal(container.querySelectorAll('#pane-nodes input').length, 0, 'the map holds no checkbox')
-    /* The pane opens on a card in hand, so the rail also carries the delivered 「节点配置」 entry;
-     * it is the only thing there besides the refresh, and it names the panel it opens. */
+    /* The rail carries the refresh alone: the 「节点配置」 way in is the selected card's own quick
+     * entry, never a fixed control at the field's corner. */
     const tools = () => [...container.querySelectorAll('#pane-nodes .superworker-tools button')]
-    assert.equal(tools().length, 2, 'the rail carries the refresh and the fixed inspector entry')
-    assert.notEqual(tools().find((one) => one.getAttribute('aria-controls') === 'superworker-node-inspector'), undefined,
-      'the second button is the fixed entry, and it opens the node panel')
-    /* Nothing on the rail is a style switch: putting the page down takes the entry back off, and
-     * the one tool that remains is the refresh. */
+    assert.equal(tools().length, 1, 'the rail carries the refresh alone')
+    assert.equal(tools().every((one) => one.id === 'map-refresh'), true, 'the only tool is the refresh: no style control hides there')
+    assert.equal(tools().find((one) => one.getAttribute('aria-controls') === 'superworker-node-inspector'), undefined,
+      'the node panel entry lives on the card, not on the rail')
+    /* Nothing on the rail is a style switch, and letting the card go leaves the rail unchanged. */
     await press(mounted, container.querySelector('#pane-nodes .superworker-field'))
-    assert.equal(tools().length, 1, 'no card in hand, no entry: the refresh is all that stands')
+    assert.equal(tools().length, 1, 'the rail still carries the refresh alone with no card in hand')
     assert.equal(container.querySelectorAll('#pane-nodes input').length, 0, 'the map holds no checkbox')
   })
 })

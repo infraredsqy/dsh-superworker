@@ -1,9 +1,10 @@
 /* The map's press grammar, on the built panel: one press selects a card, a press on the card already
  * selected answers nothing, a press on the ground lets the card go, and the way into a session is a
  * held press (or the keyboard's activation on the card in hand) — a second press is never a way in.
- * The card's quick config entry shows for a resting desk pointer or the keyboard's travel, opens the
- * panel straight onto its card, and never shows for a touch; the panel closes by × or Escape while
- * the selection stays, and a press on the ground lets both go.
+ * The card's quick config entry is the only way into the inspector: it shows for the selected
+ * card, a resting desk pointer, the keyboard's travel and a card with a real local override, opens
+ * the panel straight onto its card, and never shows for a touch; the panel closes by × or Escape
+ * while the selection stays, and a press on the ground lets both go.
  * The press on the entry itself hands the focus over between its own halves, and that hand-over
  * never puts the entry down; with no card in hand the entry still stands for a hovered card.
  *
@@ -51,7 +52,6 @@ const cards = (container) => [...container.querySelectorAll('#pane-nodes .superw
 const cardOf = (container, id) => container.querySelector(`#pane-nodes .superworker-mnode[data-id="${id}"]`)
 /** The card the page is reading: the one whose frame carries the press's outline. */
 const selectedId = (container) => cards(container).find((card) => card.classList.contains('is-focused'))?.getAttribute('data-id') ?? null
-const readoutTitle = (container) => container.querySelector('#pane-nodes .superworker-readout .superworker-readout-title')?.textContent ?? null
 const fieldOf = (container) => container.querySelector('#pane-nodes .superworker-field')
 const canvasOf = (container) => container.querySelector('#pane-nodes .superworker-canvas')
 /** The quick config entry of one card: the card's sibling, never a control inside its press. A
@@ -62,7 +62,11 @@ const quickOf = (container, id) => {
   return beside !== null && beside.classList.contains('superworker-mquick') ? beside : null
 }
 const panelOf = (container) => container.querySelector('#pane-nodes aside.superworker-inspector')
-const fixedEntryOf = (container) => container.querySelector('#pane-nodes .superworker-inspector-open')
+/** The retired full-title plate and fixed corner entry stay gone: neither has a place on the map. */
+const assertRetiredOverlaysGone = (container) => {
+  assert.equal(container.querySelector('#pane-nodes .superworker-readout'), null, 'the map carries no full-title plate')
+  assert.equal(container.querySelector('#pane-nodes .superworker-inspector-open'), null, 'the map carries no fixed corner config entry')
+}
 
 /** A desk pointer resting on a card, the way the engine sends it: `pointerType` is what the entry reads. */
 const hover = async (mounted, element, pointerType) => {
@@ -101,7 +105,7 @@ const touchEvent = (mounted, type, touches, changed) => {
   return event
 }
 
-test('one press selects a card and names it in the readout; a press on the selected card answers nothing', { skip: bundleSkip }, async () => {
+test('one press selects a card and its focused frame says so; a press on the selected card answers nothing', { skip: bundleSkip }, async () => {
   const opened = []
   await openBoardPane({
     record: record(),
@@ -112,8 +116,9 @@ test('one press selects a card and names it in the readout; a press on the selec
     const first = selectedId(mounted.container)
     assert.notEqual(first, null, 'the pane opens on a card: the triage puts one in the reader\'s hand')
     const card = cardOf(mounted.container, first)
-    assert.equal(readoutTitle(mounted.container), card.querySelector('.superworker-mtitle')?.textContent,
-      'the readout carries the selected card\'s own title')
+    assert.equal(card.classList.contains('is-focused'), true, 'the selected card wears the focused frame')
+    assert.equal(card.querySelector('.superworker-mtitle')?.textContent, 'the first cell')
+    assertRetiredOverlaysGone(mounted.container)
     const camera = canvasOf(mounted.container).getAttribute('style')
 
     /* The card already in hand: it is already the answer, so neither the selection nor the camera
@@ -124,14 +129,15 @@ test('one press selects a card and names it in the readout; a press on the selec
     assert.equal(canvasOf(mounted.container).getAttribute('style'), camera, 'a press on the selected card moves no camera')
     assert.deepEqual(opened, [], 'no press on the selected card opens a session, however quick the two land')
 
-    /* A different card: the press takes the selection, the readout follows it, and no session is
-     * asked for. */
+    /* A different card: the press takes the selection, the focused frame follows it, and no
+     * session is asked for. */
     const second = first === 'n1' ? 'n2' : 'n1'
     await press(mounted, cardOf(mounted.container, second), { x: 420, y: 90 })
     assert.equal(selectedId(mounted.container), second, 'the press takes the selection')
     assert.equal(cardOf(mounted.container, first).classList.contains('is-focused'), false, 'the card before it lets go')
-    assert.equal(readoutTitle(mounted.container), cardOf(mounted.container, second).querySelector('.superworker-mtitle')?.textContent,
-      'the readout names the card now selected')
+    assert.equal(cardOf(mounted.container, second).classList.contains('is-focused'), true,
+      'the pressed card wears the focused frame')
+    assert.equal(selectedId(mounted.container), second, 'exactly the pressed card is selected')
     assert.deepEqual(opened, [], 'selecting a card is not opening its session')
   })
 })
@@ -202,13 +208,15 @@ test('a press on the ground lets the card go: nothing stays selected, and the ca
     const before = selectedId(mounted.container)
     assert.notEqual(before, null, 'a card is in hand to let go of')
     const camera = canvasOf(mounted.container).getAttribute('style')
-    assert.equal(mounted.container.querySelector('#pane-nodes .superworker-readout').hasAttribute('hidden'), false,
-      'the readout stands while a card is in hand')
+    assert.equal(cardOf(mounted.container, before).classList.contains('is-focused'), true,
+      'the card in hand wears the focused frame')
+    assertRetiredOverlaysGone(mounted.container)
 
     await press(mounted, fieldOf(mounted.container))
     assert.equal(selectedId(mounted.container), null, 'the ground holds no card, so nothing is selected')
-    assert.equal(mounted.container.querySelector('#pane-nodes .superworker-readout').hasAttribute('hidden'), true,
-      'no card in hand, no readout')
+    assert.equal(mounted.container.querySelectorAll('#pane-nodes .superworker-mnode.is-focused').length, 0,
+      'no card in hand, no focused frame')
+    assertRetiredOverlaysGone(mounted.container)
     assert.equal(canvasOf(mounted.container).getAttribute('style'), camera, 'letting go of a card is not asking for the overview: the camera stood still')
     assert.deepEqual(opened, [], 'a press on the ground opens no session')
   })
@@ -253,8 +261,8 @@ test('a drag that ends on the ground and a wheel that zooms both leave the card 
     await mounted.settle()
     assert.notEqual(canvasOf(mounted.container).getAttribute('style'), cameraZoomed, 'the wheel really zoomed: the camera moved')
     assert.equal(selectedId(mounted.container), inHand, 'a zoom leaves the card in hand')
-    assert.equal(readoutTitle(mounted.container), cardOf(mounted.container, inHand).querySelector('.superworker-mtitle')?.textContent,
-      'the readout still names the card both gestures spared')
+    assert.equal(cardOf(mounted.container, inHand).classList.contains('is-focused'), true,
+      'the card in hand keeps its focused frame through both gestures')
     assert.deepEqual(opened, [], 'neither gesture asks for a session')
   })
 })
@@ -472,11 +480,11 @@ test('with no card in hand the entry still stands for a hovered card and opens i
     const a = first === 'n1' ? 'n2' : 'n1'
     const b = a === 'n1' ? 'n3' : 'n1'
 
-    /* The ground takes the card the page opened with: nothing selected, and the fixed entry
-     * stands down with it. */
+    /* The ground takes the card the page opened with: nothing selected, and neither retired
+     * corner overlay is there. */
     await press(mounted, fieldOf(mounted.container))
     assert.equal(selectedId(mounted.container), null, 'the ground let the card go')
-    assert.equal(fixedEntryOf(mounted.container), null, 'and the fixed entry stands down too')
+    assertRetiredOverlaysGone(mounted.container)
 
     /* Hovering any card still stands its own entry up, and one press opens that card's panel —
      * taking the card in hand and aiming the panel at it in the same press. */
@@ -551,24 +559,22 @@ test('the panel closes by × and by Escape and keeps the selection; a press on t
     const other = first === 'n1' ? 'n3' : 'n1'
     const card = cardOf(mounted.container, other)
 
-    /* Opened from the fixed entry, the panel closes by ×: the selection, the full title and the
-     * camera all stay exactly where they were, and the fixed entry is back. */
+    /* Opened from the selected card's quick entry, the panel closes by ×: the selection, the
+     * focused frame and the camera all stay exactly where they were. */
     await press(mounted, card)
     assert.equal(selectedId(mounted.container), other, 'the card in hand first')
-    await press(mounted, fixedEntryOf(mounted.container))
-    assert.equal(panelOf(mounted.container)?.getAttribute('data-node-id'), other, 'the fixed entry opens the card in hand')
-    assert.equal(fixedEntryOf(mounted.container), null, 'panel open, no fixed entry beside it')
+    await press(mounted, quickOf(mounted.container, other))
+    assert.equal(panelOf(mounted.container)?.getAttribute('data-node-id'), other, 'the quick entry opens the card in hand')
+    assertRetiredOverlaysGone(mounted.container)
     const camera = canvasOf(mounted.container).getAttribute('style')
     await press(mounted, panelOf(mounted.container).querySelector('.superworker-inspector-close'))
     assert.equal(panelOf(mounted.container), null, '× closes the panel')
     assert.equal(selectedId(mounted.container), other, 'the selection stays with the panel away')
-    assert.equal(readoutTitle(mounted.container), card.querySelector('.superworker-mtitle')?.textContent,
-      'the readout carries the whole title again')
+    assert.equal(selectedId(mounted.container), other, 'the focused frame stays with the card in hand')
     assert.equal(canvasOf(mounted.container).getAttribute('style'), camera, 'closing the panel moves no camera')
-    assert.notEqual(fixedEntryOf(mounted.container), null, 'and the fixed entry is back with the panel away')
 
     /* Escape inside the panel closes it the same way. */
-    await press(mounted, fixedEntryOf(mounted.container))
+    await press(mounted, quickOf(mounted.container, other))
     await mounted.act(async () => {
       panelOf(mounted.container).dispatchEvent(new mounted.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     })
@@ -577,7 +583,7 @@ test('the panel closes by × and by Escape and keeps the selection; a press on t
     assert.equal(selectedId(mounted.container), other, 'and the selection stays')
 
     /* Escape while an IME holds the composition goes to the IME: the panel stays. */
-    await press(mounted, fixedEntryOf(mounted.container))
+    await press(mounted, quickOf(mounted.container, other))
     await mounted.act(async () => {
       panelOf(mounted.container).dispatchEvent(new mounted.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, isComposing: true }))
     })
@@ -587,10 +593,9 @@ test('the panel closes by × and by Escape and keeps the selection; a press on t
     /* A press on the ground lets the panel, the entries and the selection all go at once. */
     await press(mounted, fieldOf(mounted.container))
     assert.equal(panelOf(mounted.container), null, 'the ground takes the panel with the card')
-    assert.equal(fixedEntryOf(mounted.container), null, 'and the fixed entry goes too')
+    assert.equal(mounted.container.querySelector('#pane-nodes .superworker-inspector-open'), null, 'and no fixed corner entry appears')
     assert.equal(selectedId(mounted.container), null, 'nothing stays selected')
-    assert.equal(mounted.container.querySelector('#pane-nodes .superworker-readout').hasAttribute('hidden'), true,
-      'no card in hand, no readout')
+    assertRetiredOverlaysGone(mounted.container)
   })
 })
 
@@ -606,7 +611,7 @@ test('the panel is the switch it says: re-pressing the card in hand answers noth
     const a = first === 'n1' ? 'n2' : 'n1'
     const b = a === 'n1' ? 'n3' : 'n1'
     await press(mounted, cardOf(mounted.container, a))
-    await press(mounted, fixedEntryOf(mounted.container))
+    await press(mounted, quickOf(mounted.container, a))
     assert.equal(panelOf(mounted.container)?.getAttribute('data-node-id'), a, 'the panel is open on the first card')
 
     /* The card the panel is already on answers nothing: no toggle, no close, no reopen. */
@@ -628,7 +633,8 @@ test('the lens list and the panel layer their Escapes: the transient folds first
     openSession: (target) => { opened.push(target) },
     mode: 'map',
   }, async (mounted) => {
-    await press(mounted, fixedEntryOf(mounted.container))
+    const opener = selectedId(mounted.container)
+    await press(mounted, quickOf(mounted.container, opener))
     assert.notEqual(panelOf(mounted.container), null, 'the panel is open')
 
     /* The lens list stands beside the open panel — both are the field's own layers. */

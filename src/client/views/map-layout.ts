@@ -84,7 +84,7 @@ export const CAP = 1000
  * frame, and the words leave — the same drawing, read from further away.
  */
 export const TITLE_AT = 0.32
-export const FULL_AT = 0.69
+export const FULL_AT = 0.7
 
 export const SCALE_MIN = 0.1
 export const SCALE_MAX = 2.4
@@ -956,11 +956,14 @@ export function zoomAnchorOf(view: View, size: Size, placement: Placement, focus
   return { x: size.w / 2, y: size.h / 2 }
 }
 
-/** Which words a card shows at this camera scale. */
-export type Lod = 'dot' | 'mid' | 'full'
+/** Which reading a card shows at this camera scale: near (the whole card), mid (one title line and the platform), far (outline and platform only). */
+export type Lod = 'far' | 'mid' | 'near'
 
 export function lodOf(s: number): Lod {
-  if (s < TITLE_AT) return 'dot'
-  if (s < FULL_AT) return 'mid'
-  return 'full'
+  /* The tier is judged on the percent the control prints, so the reading and the drawing never
+   * disagree at a rounded boundary: 70% is near, 69% is mid. */
+  const shown = zoomPercentOf(s) / 100
+  if (shown < TITLE_AT) return 'far'
+  if (shown < FULL_AT) return 'mid'
+  return 'near'
 }

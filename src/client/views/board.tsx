@@ -22,7 +22,7 @@
  * cells from another side, not a fresh arrival.
  */
 import * as React from 'react'
-import type { LensBase, ProjectReading, RelayFaultReading } from '../../model/index.ts'
+import type { DispatchTargetReading, LensBase, ProjectReading, RelayFaultReading } from '../../model/index.ts'
 import { lensNodesOf } from '../../model/index.ts'
 import { useT } from '../seams/locale.ts'
 import type { MapStyle, NodeMode } from '../seams/prefs.ts'
@@ -57,6 +57,16 @@ export function BoardPane(props: {
   /** The stranded dispatches, by node id: the line each cell's claim belongs to. */
   readonly stranded: Readonly<Record<string, string>>
   readonly relayFaults?: Readonly<Record<string, RelayFaultReading>> | undefined
+  /** The platform each cell's latest round ran on, by node id. */
+  readonly runHosts: Readonly<Record<string, string>>
+  /** The planned dispatch target per cell, by node id; `null` is not judgeable. */
+  readonly dispatchTargets: Readonly<Record<string, DispatchTargetReading | null>>
+  /** The node-layer host overrides the shell has read, by node id. */
+  readonly nodeHosts?: Readonly<Record<string, string>> | undefined
+  /** The cells stating a non-host local policy, by node id: the map entry's configured state. */
+  readonly nodeCustoms?: ReadonlySet<string> | undefined
+  /** The host this panel is viewed from. */
+  readonly viewer: string
   readonly onRefresh: () => void
   /** The cell whose open-session write is in flight; its own action stands disabled meanwhile. */
   readonly openingNode: string | null
@@ -161,6 +171,11 @@ export function BoardPane(props: {
         go={props.go}
         stranded={props.stranded}
         relayFaults={props.relayFaults}
+        runHosts={props.runHosts}
+        dispatchTargets={props.dispatchTargets}
+        nodeHosts={props.nodeHosts}
+        nodeCustoms={props.nodeCustoms}
+        viewer={props.viewer}
         onRefresh={props.onRefresh}
         lens={props.lens}
         scope={live}
@@ -169,7 +184,6 @@ export function BoardPane(props: {
         spotlight={spotlight}
         onSpotlight={setSpotlight}
         focusJump={props.jump}
-        nodeConfigs={props.nodeConfigs}
         inspector={props.inspector}
       />
       <DetailBody

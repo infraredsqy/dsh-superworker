@@ -84,7 +84,11 @@ test('a workspace switch re-reads the picked chain, and the panel writes only in
       }
 
       /* The panel opens on the record's head and draws the first workspace's own node layer. */
-      await press(mounted, mounted.container.querySelector('#pane-nodes .superworker-inspector-open'))
+      const focused = mounted.container.querySelector('#pane-nodes .superworker-mnode.is-focused')
+      assert.notEqual(focused, null, 'the pane opens on a selected card')
+      const quick = focused.nextElementSibling
+      assert.equal(quick?.classList.contains('superworker-mquick'), true, 'the selected card carries its quick config entry')
+      await press(mounted, quick)
       assert.notEqual(panel(), null, 'the panel is open')
       /* The node read runs the real engine and lands untracked, so the wait is on the drawing itself. */
       await across(() => box()?.value === 'alpha-host', 'the first workspace\u2019s override is drawn')

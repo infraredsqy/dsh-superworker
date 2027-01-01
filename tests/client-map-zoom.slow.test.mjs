@@ -127,8 +127,8 @@ test('the strip stands at the foot with its four hands, and the fixed entries ke
 
     const rail = [...mounted.container.querySelectorAll('#pane-nodes .superworker-tools button')]
     assert.equal(rail.some((one) => one.id === 'map-refresh'), true, 'the refresh keeps its seat on the rail')
-    assert.equal(rail.every((one) => one.id === 'map-refresh' || one.classList.contains('superworker-inspector-open')), true,
-      'the rail holds the refresh and the fixed entry alone: no second magnifier anywhere')
+    assert.deepEqual(rail.map((one) => one.id), ['map-refresh'],
+      'the rail holds the refresh alone: the fixed corner entry is gone and no second magnifier appears')
     assert.equal(mounted.container.querySelector('#pane-nodes #map-fit'), null, 'the old magnifier is gone')
   })
 })

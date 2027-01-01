@@ -1237,6 +1237,10 @@
    * day's last card closes with. */
   --superworker-map-merge: #4876ac;
   --superworker-map-finish: #148375;
+  /* The external-platform accent: work an outside harness will run or is running. A hue of its
+   * own, never a state colour — the frame still says what the work is, this only says whose
+   * quota it will spend. */
+  --superworker-map-away: #7431b4;
   /* The card's corner. */
   --superworker-map-card-radius: 14px;
   /* The hold beam's specular tip: bright light in both palettes so the glint reads as light
@@ -1260,6 +1264,7 @@ body[data-ds-dark-theme] .superworker-page {
   --superworker-map-state-fail: #ff8989;
   --superworker-map-merge: #86b7eb;
   --superworker-map-finish: #61d6b8;
+  --superworker-map-away: #caa3ff;
   --superworker-map-hold-tip: #f2f7ff;
 }
 

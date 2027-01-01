@@ -719,15 +719,18 @@ test('focus view: a viewport a hair wider than the drawing still stands the draw
   }
 })
 
-test('level of detail: a card at the title scale reads its words, so the tier maps by the named constant', () => {
+test('level of detail: far below the title scale, mid at it, near at the full-card scale', () => {
+  assert.equal(lodOf(TITLE_AT - 0.01), 'far')
   assert.equal(lodOf(TITLE_AT), 'mid')
+  assert.equal(lodOf(FULL_AT - 0.01), 'mid')
+  assert.equal(lodOf(FULL_AT), 'near')
 })
 
 test('the card\'s box and the semantic zoom\'s thresholds are the redesign\'s own parameters', () => {
   assert.equal(CARD_W, 360, 'the card is 360 wide')
   assert.equal(CARD_H, 104, 'and 104 high')
   assert.equal(TITLE_AT, 0.32, 'titles appear past a third of the way in')
-  assert.equal(FULL_AT, 0.69, 'and the whole card past about seven tenths')
+  assert.equal(FULL_AT, 0.7, 'and the whole card at seven tenths')
   assert.equal(FOCUS_SCALE, 1, 'the focus stands at the card\'s own size')
 })
 

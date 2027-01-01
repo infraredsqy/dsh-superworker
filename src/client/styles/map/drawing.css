@@ -34,6 +34,8 @@
   --map-field-ground: var(--dsw-alias-bg-base);
   /* A drag holds the page, it does not select the words under the pointer. */
   user-select: none;
+  /* The pointer over the ground is the camera's hand; cards and controls keep their own pointer. */
+  cursor: grab;
 }
 
 .superworker-page .superworker-field.is-panning {
@@ -176,15 +178,21 @@
    * colour and the plain skin has one word to keep transparent. */
   --map-wash: transparent;
   --map-mark: 20px;
+  /* A screen-sized mark at the far end: the card's own drawing scales with the camera, so its
+   * border and the centred platform mark multiply back by this to stay about a pixel wide. */
+  --map-mark-scale: min(5, calc(1 / var(--s, 1)));
   --map-gap-x: 11px;
   --map-gap-y: 6px;
-  --map-pad-y: 14px;
   --map-pad-x: 16px;
-  --map-title-size: 16px;
-  --map-title-line: 23px;
-  --map-foot-size: 13px;
-  --map-foot-line: 18px;
-  --map-time-size: 12px;
+  /* The near card's type follows the camera: a title stays about 12–16 screen pixels across the
+   * near tier, and the foot never falls under 10.5 screen pixels. The padding gives back what the
+   * title grew so the card's foot keeps its place inside the fixed box. */
+  --map-title-size: clamp(16px, calc(7px + 9px / var(--s, 1)), 32px);
+  --map-title-line: calc(var(--map-title-size) + 7px);
+  --map-pad-y: max(10px, calc(14px + 16px - var(--map-title-size)));
+  --map-foot-size: max(13px, calc(10.5px / var(--s, 1)));
+  --map-foot-line: calc(var(--map-foot-size) * 1.35);
+  --map-time-size: calc(var(--map-foot-size) * 0.96);
 
   position: absolute;
   display: grid;
@@ -219,7 +227,7 @@
 
 /* Delivered: a green frame. */
 .superworker-page .superworker-mnode.is-done {
-  --state-edge: var(--superworker-state-done);
+  --state-edge: color-mix(in srgb, var(--superworker-state-done) 48%, var(--dsw-alias-border-l2));
 }
 
 /* In hand: the link colour, the one colour on this page that means "moving". */
@@ -231,6 +239,7 @@
    reader meets first on the page. */
 .superworker-page .superworker-mnode.is-gate {
   --state-edge: var(--superworker-state-gate);
+  background: var(--superworker-gate-ground);
 }
 
 /* A claim that outlived its session: the one failure a cell can wear, in the same red the stage's
@@ -265,20 +274,8 @@
   background-color: var(--dsw-alias-bg-base);
 }
 
-/* The card the reader is reading: the raised ground, and the material that stands it off the page.
- * The ground alone says it on the dark palette and nowhere else — the light palette paints every
- * layer white, so a lit card there would be the same white as the page around it. The theme's soft
- * material is what keeps the focused card legible in both, exactly as it does for the reading card.
- *
- * The grounds here are opaque on purpose: wires run beneath the cards, and a half-transparent card
- * leaks a wire across its face. */
-.superworker-page .superworker-mnode.is-lit {
-  background-color: var(--dsw-alias-bg-layer-2);
-  box-shadow: var(--dsw-elevation-panel);
-}
-
-/* A lit card stands a step above its neighbours, and the card the reader pressed above those —
- * the press's outline rides the frame's own corner, never the card's box. */
+/* A lit card stands above its neighbours so a wire never crosses its face; the reading the page
+ * is on is said by the frame, the state tint and the selection outline, not by a raised ground. */
 .superworker-page .superworker-mnode.is-lit {
   z-index: 1;
 }
@@ -294,10 +291,6 @@
 .superworker-page .superworker-mnode.is-held {
   transform: translate(-50%, -50%) scale(0.985);
   box-shadow: 0 0 22px color-mix(in srgb, var(--superworker-state-business) 22%, transparent);
-}
-
-.superworker-page .superworker-mnode.is-lit.is-held {
-  box-shadow: var(--dsw-elevation-panel), 0 0 22px color-mix(in srgb, var(--superworker-state-business) 22%, transparent);
 }
 
 /* ---- The hold that opens a session ---------------------------------------
@@ -483,8 +476,8 @@
   align-items: center;
   justify-content: center;
   width: var(--map-mark);
-  height: var(--map-mark);
-  margin-top: 1px;
+  /* The column stands as tall as the first title line, so the mark and the title read on one line. */
+  height: var(--map-title-line);
 }
 
 /* The shared state drawing (tokens.css) rides the column's box, so the card's states are the same
@@ -493,6 +486,23 @@
 .superworker-page .superworker-mmark .superworker-state {
   width: var(--map-mark);
   height: var(--map-mark);
+}
+
+/* The platform mark has two forms: the near card prints its glyph and name in the metadata row,
+ * the mid and far cards print only the glyph in the state's column or the centre. The near tier
+ * hides the column's glyph, so one platform never draws twice on one card. */
+.superworker-page .superworker-mglyph {
+  display: none;
+  flex: none;
+  width: 1.26em;
+  height: 1.26em;
+  color: inherit;
+}
+
+.superworker-page .superworker-mglyph svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .superworker-page .superworker-mtitle {
@@ -530,7 +540,7 @@
   align-self: end;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   min-width: 0;
   overflow: hidden;
   font-size: var(--map-foot-size);
@@ -539,22 +549,107 @@
   white-space: nowrap;
 }
 
-/* The foot's shared chips (tokens.css) take the foot's own tier, and the ids the lines own are the
- * one item allowed to shrink: a card many lines color in yields its ids before it yields the status
- * or the moment, which keep their places against the right edge. */
+/* The foot's shared chips (tokens.css) take the foot's own tier. The platform name and the source
+ * are the two readings allowed to shrink; the status word and the moment keep their places against
+ * the right edge. */
 .superworker-page .superworker-mmeta .superworker-mtag {
   font-size: var(--map-foot-size);
   line-height: var(--map-foot-line);
 }
 
-.superworker-page .superworker-mmeta .superworker-mowner {
+.superworker-page .superworker-mmeta .superworker-msource {
   flex: 0 1 auto;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .superworker-page .superworker-mmeta .superworker-gate,
 .superworker-page .superworker-mmeta .superworker-mtag.is-fault {
   flex: none;
+}
+
+/* A line's number: the light box the legend's own number shares, so a card and the legend read
+ * as one key. A shared cell prints one box per line it belongs to, slightly overlapped. */
+.superworker-page .superworker-mcyc {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+.superworker-page .superworker-mcyc b {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 3px;
+  font-family: var(--ds-font-family-code);
+  font-size: 11px;
+  line-height: 1;
+  font-weight: 500;
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-bg-layer-2);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-xs);
+}
+
+.superworker-page .superworker-mcyc b + b {
+  margin-left: -4px;
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+/* A not-started cell no line owns, said in the footnote's own quiet ink with the dashed rule the
+ * unassigned frame wears. */
+.superworker-page .superworker-munowned {
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+  border-bottom: 1px dashed var(--dsw-alias-label-tertiary);
+}
+
+/* A platform named in the foot: glyph and name at the foot's own size, the name yielding before
+ * the status or the moment. An external platform that is about to run or is running takes the
+ * outside accent; history keeps the quiet secondary ink. */
+.superworker-page .superworker-mplatform {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42em;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 50%;
+  line-height: 1.25;
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-mplatform .superworker-mglyph {
+  display: inline-block;
+}
+
+.superworker-page .superworker-mplatform-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.superworker-page .superworker-mnode.is-away .superworker-mplatform,
+.superworker-page .superworker-mnode.is-away .superworker-mglyph {
+  color: var(--superworker-map-away);
+}
+
+.superworker-page .superworker-mnode.is-away .superworker-mplatform-name {
+  font-weight: 550;
+}
+
+/* The hairline between the platform and the reading after it: a separator that belongs to the
+ * next item, so it appears only when there is one. */
+.superworker-page .superworker-mmeta > .superworker-mplatform + *::before {
+  content: '';
+  display: inline-block;
+  width: 0.5px;
+  height: 10px;
+  margin-right: 9px;
+  vertical-align: middle;
+  background: var(--dsw-alias-border-l2);
 }
 
 /* The one status word the foot says for an unstarted cell: ready, or what it still owes. */
@@ -576,43 +671,123 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-/* ---- Semantic zoom: one drawing, three readings --------------------------
+/* ---- Semantic zoom: near, mid, far ----------------------------------------
  *
- * The overview is the same map scaled until the whole of it fits: the cards are those cards, the
- * frames are still there, only the words leave. Scaled below the size at which a title reads, what
- * remains is the frame and the ground — and the ground is the state itself.
- *
- * The middle tier keeps the whole card's shape — the state column, the title, the foot — and gives
- * up only the moment: from here the card reads as the card it is, just further away. */
+ * One drawing, three readings. The near card is whole: state column, a title of up to two lines and
+ * the metadata row with the moment. The mid card keeps one title line at the left and the platform
+ * mark at the right; the far card is its state-tinted outline with the platform mark centred in it.
+ * The state's own drawing belongs to the near tier only — at a distance it would repeat the tint
+ * the box already wears. */
 
-.superworker-page .superworker-field.is-lod-dot .superworker-mmark,
-.superworker-page .superworker-field.is-lod-dot .superworker-mtitle,
-.superworker-page .superworker-field.is-lod-dot .superworker-mmeta {
+.superworker-page .superworker-field:not(.is-lod-near) .superworker-mmark .superworker-state {
   display: none;
 }
 
-.superworker-page .superworker-field.is-lod-dot .superworker-mnode::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: var(--state-edge);
-  opacity: 0.16;
-  pointer-events: none;
+.superworker-page .superworker-field:not(.is-lod-near) .superworker-mmark .superworker-mglyph {
+  display: inline-block;
 }
 
-.superworker-page .superworker-field.is-lod-mid .superworker-mtime {
+.superworker-page .superworker-field:not(.is-lod-near) .superworker-mmeta {
   display: none;
 }
 
-/* The foot's words take a step up on this tier, so they hold their own against the title at the
- * scales between a reading and a dot; the moment is gone, and the chips ride with the foot. */
-.superworker-page .superworker-field.is-lod-mid .superworker-mmeta {
-  font-size: 15px;
+/* Mid: one line of title, its left edge shared by every card, the platform on the right. The
+ * whole card is a tinted box whose border is a screen pixel whatever the camera's scale. */
+.superworker-page .superworker-field.is-lod-mid .superworker-mnode {
+  --map-logo: calc(7px + 10px / var(--s, 1));
+  grid-template-columns: minmax(0, 1fr) var(--map-logo);
+  grid-template-rows: minmax(0, 1fr);
+  align-items: center;
+  column-gap: 11px;
+  row-gap: 0;
+  padding: 6px 18px;
 }
 
-.superworker-page .superworker-field.is-lod-mid .superworker-mmeta .superworker-mtag {
-  font-size: 14px;
+.superworker-page .superworker-field.is-lod-mid .superworker-mtitle {
+  grid-column: 1;
+  grid-row: 1;
+  display: block;
+  line-height: 1.26;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.superworker-page .superworker-field.is-lod-mid .superworker-mmark {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+  width: var(--map-logo);
+  height: 100%;
+}
+
+.superworker-page .superworker-field.is-lod-mid .superworker-mglyph {
+  width: var(--map-logo);
+  height: var(--map-logo);
+}
+
+/* Not near: the box itself carries the state as a quiet tint and a stronger frame. A todo box
+ * stays on the plain card ground; a gate, a running cell or a broken claim takes the fuller tint. */
+.superworker-page .superworker-field:not(.is-lod-near) .superworker-mnode {
+  border-width: calc(1px * var(--map-mark-scale));
+  border-color: color-mix(in srgb, var(--state-edge) 70%, var(--dsw-alias-border-l2));
+  background: color-mix(in srgb, var(--state-edge) 12%, var(--dsw-alias-bg-layer-1));
+  background-image: none;
+  box-shadow: none;
+}
+
+.superworker-page .superworker-field:not(.is-lod-near) .superworker-mnode.is-todo {
+  background: var(--dsw-alias-bg-layer-1);
+  border-color: var(--dsw-alias-border-l2);
+}
+
+.superworker-page .superworker-field:not(.is-lod-near) .superworker-mnode.is-gate,
+.superworker-page .superworker-field:not(.is-lod-near) .superworker-mnode.is-run,
+.superworker-page .superworker-field:not(.is-lod-near) .superworker-mnode.is-dead {
+  background: color-mix(in srgb, var(--state-edge) 28%, var(--dsw-alias-bg-layer-1));
+  border-color: var(--state-edge);
+}
+
+.superworker-page .superworker-field:not(.is-lod-near) .superworker-mnode.is-behind:not(.is-lit) {
+  background: var(--dsw-alias-bg-base);
+  border-color: var(--dsw-alias-border-l2);
+}
+
+/* Far: the outline and its state tint, with the platform mark centred. The mark scales back up
+ * with the camera so it stays legible, and the card's own word-layer and sweep leave the page. */
+.superworker-page .superworker-field.is-lod-far .superworker-mnode {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.superworker-page .superworker-field.is-lod-far .superworker-mtitle {
+  display: none;
+}
+
+.superworker-page .superworker-field.is-lod-far .superworker-mmark {
+  width: auto;
+  height: 16px;
+  margin: 0;
+  transform: scale(var(--map-mark-scale));
+}
+
+.superworker-page .superworker-field.is-lod-far .superworker-mglyph {
+  width: 15px;
+  height: 15px;
+}
+
+.superworker-page .superworker-field.is-lod-far .superworker-mnode.is-focused {
+  outline: 5px solid var(--superworker-ink-1);
+  outline-offset: 5px;
+}
+
+/* A pending wire at the far tier drops its dash: at that scale the teeth would turn the relation
+ * into a dotted texture. */
+.superworker-page .superworker-field.is-lod-far .superworker-mwire.is-pending {
+  stroke-dasharray: none;
+  opacity: 0.72;
 }
 
 /* ---- The delivered end state ----------------------------------------------

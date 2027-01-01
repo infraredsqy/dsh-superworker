@@ -57,7 +57,7 @@
   stroke-linejoin: round;
 }
 
-/* ---- The zoom control, at the field's own foot-left corner -----------------
+/* ---- The zoom control, at the field's own foot-right corner ----------------
  *
  * The camera's scale, said and held in one strip: two hands step it, the reading itself restores
  * it, and the fit hand at the end goes to the overview or back to the focus — named, and drawn,
@@ -69,7 +69,8 @@
 .superworker-page .superworker-field .superworker-mapzoom {
   position: absolute;
   bottom: var(--superworker-corner);
-  left: var(--superworker-corner);
+  right: var(--superworker-corner);
+  left: auto;
   z-index: 3;
   display: flex;
   align-items: center;
@@ -121,8 +122,9 @@
 /* The reading: the percent hand prints the scale it restores, so the strip's own digits ride the
  * numeric face — the same tabular figures every reading on the page wears. */
 .superworker-page .superworker-field .superworker-mapzoom .superworker-mapzoom-scale {
-  min-width: 44px;
+  min-width: 48px;
   padding: 0 5px;
+  text-align: center;
   font-family: var(--ds-font-family-code);
   font-size: 12px;
   line-height: 18px;
@@ -150,89 +152,74 @@
   }
 }
 
-/* ---- The focused card's whole title ---------------------------------------
+/* ---- The numbered line legend, at the field's own foot-left corner --------
  *
- * A card's two lines shorten a long title, and a reader who wants all of it should not have to
- * guess the rest: the focused card's whole title is read again, at reading size, on a plate at the
- * field's own foot-right corner — page content, selectable and copyable, not a hover and not a
- * dialog. It asks for no focus of its own, and it is the drawing's own layer: a wheel, a press or
- * a finger landing on it belongs to the plate, so dragging or rolling on it never moves the map
- * (the map body's own gesture gate reads the same class it wears).
- *
- * The plate is the theme's soft material standing over the drawing — the elevation carries its
- * hairline — and it caps itself at the viewport's own measures, so a long title scrolls inside the
- * plate and a narrow field still keeps the plate clear of the lens at the top-left and the tools at
- * the top-right. The dot tier is the drawing with every word gone; no plate there, and none without
- * a focused card either. */
-.superworker-page .superworker-readout {
+ * Several lines on one page are told apart by a light number and this legend; one line has nothing
+ * to tell apart and draws neither. Each button is the pointer's and the keyboard's hand to hold
+ * its line in ink, and a press picks that line whole (a second press puts the page back on its
+ * base lens). The legend is the field's own layer, so a press or a wheel on it never moves the
+ * camera or clears the card in hand. It stops short of the zoom strip at the opposite corner. */
+.superworker-page .superworker-field .superworker-mcycles {
   position: absolute;
-  right: var(--superworker-corner);
   bottom: var(--superworker-corner);
-  z-index: 4;
-  max-width: min(560px, 62%);
-  max-height: 40%;
+  left: var(--superworker-corner);
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100% - var(--superworker-corner) * 2 - 188px);
+  padding: 3px;
   overflow: auto;
-  overscroll-behavior: contain;
-  padding: 9px 11px;
-  border-radius: var(--dsw-radius-sm);
   background: var(--dsw-alias-bg-layer-2);
   box-shadow: var(--dsw-elevation-panel);
+  border-radius: var(--dsw-radius-sm);
+}
+
+.superworker-page .superworker-field .superworker-mcycle {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  height: 28px;
+  padding: 0 11px 0 7px;
+  color: var(--dsw-alias-label-secondary);
+  background: none;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.superworker-page .superworker-field .superworker-mcycle:hover,
+.superworker-page .superworker-field .superworker-mcycle.is-on {
   color: var(--dsw-alias-label-primary);
-  cursor: text;
-  user-select: text;
+  background: var(--dsw-alias-interactive-bg-hover);
 }
 
-/* The label is the plate's caption: the one word that says what the text under it is. */
-.superworker-page .superworker-readout-label {
-  display: block;
-  margin-bottom: 2px;
-  font-size: 10px;
-  line-height: 14px;
-  letter-spacing: 0.08em;
-  color: var(--dsw-alias-label-tertiary);
+.superworker-page .superworker-field .superworker-mcycle.is-on {
+  color: var(--superworker-state-business);
 }
 
-/* The title itself, at the foot's reading tier, wrapping anywhere a long unbroken string needs. */
-.superworker-page .superworker-readout-title {
-  margin: 0;
-  font-size: 13px;
-  line-height: 20px;
-  font-weight: 500;
-  overflow-wrap: anywhere;
+.superworker-page .superworker-field .superworker-mcycle .superworker-mcyc b {
+  color: inherit;
+  background: var(--dsw-alias-bg-layer-1);
 }
 
-/* A narrow field stands the readout above the strip instead of beside it: the two corners share
- * the field's foot, and the plate's own width cap is not the thing that yields. The rule stands
- * after the plate's own, so the media query is the cascade's winner where it matches. */
-@media (max-width: 570px) {
-  .superworker-page .superworker-readout {
-    bottom: calc(var(--superworker-corner) + 40px);
-  }
-}
-
-/* ---- Light override badge on cards with real config.json overrides ------- */
-.superworker-page .superworker-mnode-override {
-  position: absolute;
-  top: 7px;
-  right: 7px;
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  corner-shape: round;
-  background: var(--superworker-state-run);
-  pointer-events: none;
+.superworker-page .superworker-mcycle-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ---- The card's quick config entry ----------------------------------------
  *
- * The 「节点配置」 way in that meets the pointer where it already is: a light adjust control below
- * the state column, standing while a desk pointer (mouse or pen) rests on the card or the keyboard
- * does, and answering with the selection and the panel in one press. It is the card's sibling —
- * never a control nested inside the card's own press — and its own press is taken whole, so the
- * field never reads it as a pan, a hold or a ground press. A touch never shows it: a finger lands
- * to press, not to hover, and the touch reader's way in stays the fixed entry at the field's
- * corner. Out of the reading scale it is gone with the words; a press being counted for its hold
- * and a drag in flight put it down while they run. */
+ * The only visible way into a node's configuration, sitting below the state column of a near card:
+ * a light adjust control that shows for the selected card, a resting desk pointer, the keyboard's
+ * focus and any card carrying a real local override. It is the card's sibling — never a control
+ * nested inside the card's own press — and its own press is taken whole, so the field never reads
+ * it as a pan, a hold or a ground press. A touch reaches it by selecting the card first. It stays
+ * in the near tier only; a press being counted for its hold and a drag in flight put it down while
+ * they run. */
 .superworker-page .superworker-mquick {
   position: absolute;
   z-index: 4;
@@ -240,9 +227,11 @@
   place-items: center;
   width: 32px;
   height: 30px;
-  /* The card's own bottom-left corner, from the centre both card and entry are anchored by:
-   * eleven pixels in from the frame's left edge and eight up from its foot. */
-  transform: translate(calc(-50% - 153px), calc(-50% + 29px));
+  /* The entry's own top-left corner, from the centre both card and entry are anchored by: eleven
+   * pixels in from the frame's left edge and sixty-five down from its top edge — below the state
+   * column and inside the card. The card's -50% puts its own edge at the anchor; the entry is
+   * positioned by its corner, so it carries no -50% of its own size. */
+  transform: translate(calc(-1 * var(--card-w) / 2 + 11px), calc(-1 * var(--card-h) / 2 + 65px));
   padding: 0;
   border: 0;
   border-radius: var(--dsw-radius-xs);
@@ -250,23 +239,20 @@
   color: var(--dsw-alias-label-secondary);
   cursor: pointer;
   opacity: 0;
-  visibility: hidden;
   pointer-events: none;
   transition:
     opacity 0.1s var(--ds-ease-in-out),
-    visibility 0.1s step-end,
     background-color 0.12s var(--ds-ease-in-out),
     color 0.12s var(--ds-ease-in-out);
 }
 
 .superworker-page .superworker-mquick.is-shown,
+.superworker-page .superworker-mquick.is-configured,
 .superworker-page .superworker-mquick:focus-visible {
   opacity: 1;
-  visibility: visible;
   pointer-events: auto;
   transition:
     opacity 0.1s var(--ds-ease-in-out),
-    visibility 0.1s step-start,
     background-color 0.12s var(--ds-ease-in-out),
     color 0.12s var(--ds-ease-in-out);
 }
@@ -290,12 +276,11 @@
 .superworker-page .superworker-field.is-panning .superworker-mquick,
 .superworker-page .superworker-mnode.is-held + .superworker-mquick {
   opacity: 0;
-  visibility: hidden;
   pointer-events: none;
 }
 
-/* The dot tier is the drawing with every word gone: no entry there either, and none in the tab
- * order a hidden one would hold. */
-.superworker-page .superworker-field:not(.is-lod-full) .superworker-mquick {
+/* Mid and far cards carry no entry: the state column is not drawn there, and the entry leaves the
+ * tab order with it. */
+.superworker-page .superworker-field:not(.is-lod-near) .superworker-mquick {
   display: none;
 }

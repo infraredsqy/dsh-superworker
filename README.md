@@ -14,10 +14,10 @@ English | [中文](README.zh.md)
 ## Features
 
 - **Now**: Live view of active pipelines and steps, with **Full** and **Brief** display modes.
-- **Pipeline (Map / Detail)**: Interactive dependency graph with pan, zoom, and lens filtering, drawn in a **Glow** (default) or **Plain** style; and a complete detail list. The header's pipeline picker scopes both drawings to one line whenever the record holds pipelines.
+- **Pipeline (Map / Detail)**: Interactive dependency graph with pan, zoom, and lens filtering, drawn in a **Glow** (default) or **Plain** style; and a complete detail list. As you zoom, the map reads in three tiers — far outlines, mid titles, near full cards — marks the platform each step is planned for or ran on (your own platform is never named), and numbers the lines with a legend when several share the page. The header's pipeline picker scopes both drawings to one line whenever the record holds pipelines.
 - **Wins**: A chronological archive of delivered pipelines.
 - **Instructions, Issues & Sparks**: Manage project-wide and per-pipeline instructions, track open issues, and park or promote ideas in the spark pool.
-- **Settings**: Configure project defaults, per-pipeline policies, and optional inspection plugins (`review`, `file-split`, `test-audit`) directly in the panel.
+- **Settings**: Configure project defaults, per-pipeline policies, and optional inspection plugins (`review`, `file-split`, `test-audit`) directly in the panel; a step's own configuration opens from its card in the near map.
 - **Built-in Skills**: Bundles `/sw-route` and `/sw-conduct` to initialize `.superworker/`, break goals into executable steps, and drive progress.
 
 ## Compatibility & Status

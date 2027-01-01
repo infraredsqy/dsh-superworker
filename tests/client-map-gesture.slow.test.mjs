@@ -219,8 +219,10 @@ test('a wheel or a press on the open panel belongs to the panel: the camera stan
    * moving camera. */
   await openBoardPane({ record: record() }, async (mounted) => {
     const { field, canvas } = surfaces(mounted)
-    const entry = mounted.container.querySelector('#pane-nodes .superworker-inspector-open')
-    assert.notEqual(entry, null, 'the fixed config entry is missing')
+    const focused = mounted.container.querySelector('#pane-nodes .superworker-mnode.is-focused')
+    assert.notEqual(focused, null, 'the pane opens on a selected card')
+    const entry = focused.nextElementSibling
+    assert.equal(entry?.classList.contains('superworker-mquick'), true, 'the selected card carries its quick config entry')
     await mounted.act(async () => { entry.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
     await mounted.settle()
     const panel = mounted.container.querySelector('#pane-nodes aside.superworker-inspector')

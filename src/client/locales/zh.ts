@@ -304,7 +304,7 @@ export const zh = {
 
   /* ── The map ──────────────────────────────────────────────────────────────────────────────── */
   'map.region.aria': '整张图',
-  /* 左下角缩放控件：两只手步进比例，百分比读数点击即回 100%，末端的门在「全览」与
+  /* 右下角缩放控件：两只手步进比例，百分比读数点击即回 100%，末端的门在「全览」与
    * 「回到焦点」两种说法间切换——叫哪句，取决于按下后相机去哪。 */
   'map.zoom.group.aria': '地图缩放',
   'map.zoom.out.aria': '缩小',
@@ -314,10 +314,10 @@ export const zh = {
   'map.zoom.refocus.aria': '回到焦点',
   'map.refresh.aria': '重新读一遍',
   'map.card.aria': '{node} 的会话',
-  'map.card.go': '长按进入这条会话',
-  /* The focused card's full-title readout: a label on the plate of text that shows the whole
-   * title the card's own two lines may have shortened. */
-  'map.readout.label': '完整标题',
+  /* 多条管线共用一页时左下角的编号图例：一条线一行，按下的那条框住自己；一张卡上
+   * 的编号与这里的号码一一对应，没有归属的待办写「未归属」。 */
+  'map.cycles.aria': '聚焦管线',
+  'map.cycle.unassigned': '未归属',
   /* The lens overlay at the canvas's top-left corner: the pill says which lens the drawing stands
    * on (recent / all / a pipeline's name — the first two are the `map.lens.recent` and
    * `map.lens.all` strings below); opened, its upper half is the two base lenses and its lower

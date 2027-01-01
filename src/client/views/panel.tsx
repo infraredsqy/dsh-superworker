@@ -29,6 +29,7 @@ import { VIEW_MEMORY_DEFAULTS, readViewMemory, rememberView } from '../seams/vie
 import { moveView, pinView, pinnedOrder, unpinView } from '../shared/tabs.ts'
 import { TabRow, type DropSide } from './tab-row.tsx'
 import { useT } from '../seams/locale.ts'
+import { hasLocalNodePolicy, statedNodeHost } from '../shared/hosts.ts'
 import { failureWord, finishWords, lastDoneName, legacyNoticeWords, overviewEmptySaid, readyPlanSaid } from '../shared/words.ts'
 import type { Outcome } from '../shared/failure.ts'
 import type { Note } from '../shared/outcome.ts'
@@ -134,6 +135,10 @@ const NO_PLUGIN_UPDATE: PluginUpdateSource = {
 }
 
 const NO_SESSIONS: ReadonlySet<string> = new Set<string>()
+/** No node-layer host override has been read yet, or none this frame can see. */
+const NO_NODE_HOSTS: Readonly<Record<string, string>> = Object.freeze({})
+/** No node-layer local policy has been read yet, or none this frame can see. */
+const NO_NODE_CUSTOMS: ReadonlySet<string> = new Set<string>()
 /** The status reading when this host has no session-status road at all: one stable object. */
 const NO_STATUS: SessionStatusSnapshot = { readingReady: false, rows: new Map() }
 const subscribeNone = (): (() => void) => () => undefined
@@ -237,8 +242,45 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   })
   const {
     load, reading, pageSpace, project, overview, stage, stranded, relayFaults, nodeConfigs,
-    ready, lastDone, finishedNodes, inFlight, retry, notes, birthplaces, setPickedLeg, now, refresh,
+    runHosts, dispatchTargets, ready, lastDone, finishedNodes, inFlight, retry, notes, birthplaces,
+    setPickedLeg, now, refresh,
   } = frame
+
+  /* The node-layer host overrides, read only for nodes whose own configuration file exists. The
+   * routing chain in the frame already carries the line and driving legs; this is the narrowest
+   * leg, and a failed read simply leaves the cell's plan at the chain's answer rather than guessing
+   * a host. The effect follows each fresh frame, so a write to a node's own host re-reads it. */
+  const [nodeHosts, setNodeHosts] = React.useState<Readonly<Record<string, string>>>(NO_NODE_HOSTS)
+  const [nodeCustoms, setNodeCustoms] = React.useState<ReadonlySet<string>>(NO_NODE_CUSTOMS)
+  React.useEffect(() => {
+    const ids = [...nodeConfigs]
+    if (ids.length === 0 || pickedNone || (sessionId === undefined && workspaceRoot.length === 0)) {
+      setNodeHosts(NO_NODE_HOSTS)
+      setNodeCustoms(NO_NODE_CUSTOMS)
+      return undefined
+    }
+    let live = true
+    void Promise.all(ids.map(async (id) => {
+      try {
+        const read = await port.readNodeConfig(sessionId ?? '', workspaceRoot, id)
+        return { id, host: statedNodeHost(read.entries['host']), local: hasLocalNodePolicy(read.entries) }
+      } catch {
+        return null
+      }
+    })).then((rows) => {
+      if (!live) return
+      const hosts: Record<string, string> = {}
+      const customs = new Set<string>()
+      for (const row of rows) {
+        if (row === null) continue
+        if (row.host !== undefined) hosts[row.id] = row.host
+        if (row.local) customs.add(row.id)
+      }
+      setNodeHosts(hosts)
+      setNodeCustoms(customs)
+    })
+    return () => { live = false }
+  }, [nodeConfigs, pickedNone, sessionId, workspaceRoot, port])
 
   const [note, setNote] = React.useState<Note | null>(null)
   const [deleting, setDeleting] = React.useState<InstructionReading | null>(null)
@@ -957,6 +999,11 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             go={cellGo}
             stranded={stranded}
             relayFaults={relayFaults}
+            runHosts={runHosts}
+            dispatchTargets={dispatchTargets}
+            nodeHosts={nodeHosts}
+            nodeCustoms={nodeCustoms}
+            viewer={host}
             onRefresh={refresh}
             openingNode={openingNode}
             nodeConfigs={readonlySeat ? undefined : nodeConfigs}

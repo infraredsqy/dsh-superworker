@@ -43,6 +43,47 @@ export function hostMarkKind(host: string | undefined): HostMarkKind {
   return knownHostOf(host) ?? 'other'
 }
 
+/** The name a platform is written by on the page: the three known platforms keep their own casing, an unknown word stays verbatim. */
+export function hostLabel(host: string | undefined): string {
+  if (host === undefined) return ''
+  const known = knownHostOf(host)
+  if (known === 'dsh') return 'DSH'
+  if (known === 'antigravity') return 'Antigravity'
+  if (known === 'codex') return 'Codex'
+  return host.trim()
+}
+
+/**
+ * The host a node's own configuration states on its node layer, when one was read.
+ *
+ * The settings reading states the value in force and the layer it came from; only the node layer is
+ * this cell's own override — an inherited value names the line or the machine, never this cell. An
+ * empty or non-string value is no host, and no entry is no answer.
+ */
+export function statedNodeHost(entry: { readonly value: unknown; readonly layer: string | null } | undefined): string | undefined {
+  if (entry === undefined || entry.layer !== 'node') return undefined
+  return typeof entry.value === 'string' && entry.value.trim().length > 0 ? entry.value.trim() : undefined
+}
+
+/**
+ * Whether a node's own configuration states a local policy other than its host.
+ *
+ * A node-layer host is already shown by the platform mark on the card, so it does not make the
+ * card "configured" on the map's own entry; any other setting stated on the node layer is a real
+ * local policy and is merged into that entry as its configured state. Inherited values never count:
+ * the settings reading's layer is the fact, and a host-keyed cell's per-host sources carry the same
+ * fact where its scalar layer cannot.
+ */
+export function hasLocalNodePolicy(entries: Readonly<Record<string, {
+  readonly layer?: string | null
+  readonly sources?: Readonly<Record<string, string>>
+}>>): boolean {
+  return Object.entries(entries).some(([key, entry]) => key !== 'host' && (
+    entry.layer === 'node'
+    || Object.values(entry.sources ?? {}).some((layer) => layer === 'node')
+  ))
+}
+
 /**
  * Whether a host word names the viewer's own machine, asked and answered here.
  * An absent host is not provably one's own, so it answers `false` — the display

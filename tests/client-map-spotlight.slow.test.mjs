@@ -1,9 +1,9 @@
-/* The map's line tags and the band's quick items, on the built panel: the unclaimed cell wears the
- * dashed frame's class, and pointing at a line — resting on a card's line tag, reaching a tagged
- * card itself by keyboard, or a running line's quick item — holds the spotlight on exactly that
- * line's cells and wires, leaving when the pointer or the focus does. The spotlight is the same ink
- * the scope reads (`emphasisOf`), so what is pinned here is which cards wear it and when it leaves,
- * never the paint itself. The copy is read off the locale table where a word is needed at all.
+/* The map's line legend and the band's quick items, on the built panel: the unclaimed cell wears the
+ * dashed frame's class, and pointing at a line in the numbered legend — or reaching a tagged card
+ * itself by keyboard — holds the spotlight on exactly that line's cells and wires, leaving when the
+ * pointer or the focus does. The spotlight is the same ink the scope reads (`emphasisOf`), so what
+ * is pinned here is which cards wear it and when it leaves, never the paint itself. The copy is read
+ * off the locale table where a word is needed at all.
  *
  * Needs `lib/client.js`; `npm test` builds it first.
  *
@@ -17,6 +17,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bundleSkip, openBoardPane } from './helpers/client-shell.mjs'
 import { json } from './helpers/record-fixtures.mjs'
+import { zh } from '../src/client/locales/zh.ts'
 
 /**
  * One line (`c1`) coloring two cells in, one line (`c2`) holding three — no cell colored in by the
@@ -61,18 +62,30 @@ const litIds = (container) => [...container.querySelectorAll('#pane-nodes .super
 const litWires = (container) => [...container.querySelectorAll('#pane-nodes .superworker-mwire.is-lit')]
   .map((wire) => `${wire.getAttribute('data-from')}→${wire.getAttribute('data-to')}`).sort()
 
-/** A card's line tag — the one the drawing prints for the cell's owners. */
-const ownersTag = (container, id) => container.querySelector(`#pane-nodes .superworker-mnode[data-id="${id}"] .superworker-mtag`)
+/** One row of the numbered multi-line legend, by its place in the drawing. */
+const legendOf = (container, index) => container.querySelectorAll('#pane-nodes .superworker-mcycles .superworker-mcycle')[index] ?? null
+
+/** The line numbers a card prints as its owners. */
+const cycleRefsOf = (container, id) => [...container.querySelectorAll(`#pane-nodes .superworker-mnode[data-id="${id}"] .superworker-mcyc b`)]
+  .map((number) => number.textContent)
 
 /** Point at an element the way a reader's pointer arrives, and let the redraw land. */
 const hover = async (mounted, element) => {
-  await mounted.act(async () => { element.dispatchEvent(new mounted.window.MouseEvent('mouseover', { bubbles: true })) })
+  await mounted.act(async () => {
+    const event = new mounted.window.MouseEvent('pointerover', { bubbles: true })
+    Object.defineProperty(event, 'pointerType', { value: 'mouse' })
+    element.dispatchEvent(event)
+  })
   await mounted.settle()
 }
 
 /** Take the pointer off again. */
 const unhover = async (mounted, element) => {
-  await mounted.act(async () => { element.dispatchEvent(new mounted.window.MouseEvent('mouseout', { bubbles: true })) })
+  await mounted.act(async () => {
+    const event = new mounted.window.MouseEvent('pointerout', { bubbles: true })
+    Object.defineProperty(event, 'pointerType', { value: 'mouse' })
+    element.dispatchEvent(event)
+  })
   await mounted.settle()
 }
 
@@ -102,31 +115,33 @@ test('an unclaimed, undelivered cell wears the adrift class — and nothing else
   })
 })
 
-test('pointing at a card\'s line tag holds the spotlight on that line; leaving, blurring, and the source tag leave the page alone', { skip: bundleSkip }, async () => {
+test('pointing at a line in the legend holds the spotlight on that line; leaving, blurring, and the source tag leave the page alone', { skip: bundleSkip }, async () => {
   await openBoardPane({ record: record(), mode: 'map' }, async (mounted) => {
     assert.deepEqual(litIds(mounted.container), ['heldNext', 'heldTodo'],
       'at rest the ink is the head and its first follower')
 
-    await hover(mounted, ownersTag(mounted.container, 'ownedTodo'))
+    const legend = legendOf(mounted.container, 0)
+    assert.notEqual(legend, null, 'two lines on the page draw the numbered legend')
+    await hover(mounted, legend)
     assert.deepEqual(litIds(mounted.container), ['ownedTodo', 'partner'],
-      'the line the tag names takes the ink; the holding line\'s cells step back')
+      'the line the legend names takes the ink; the holding line\'s cells step back')
     assert.deepEqual(litWires(mounted.container), ['ownedTodo→partner'],
       'only the wire whose both ends belong to the line stays in ink')
 
-    await unhover(mounted, ownersTag(mounted.container, 'ownedTodo'))
+    await unhover(mounted, legend)
     assert.deepEqual(litIds(mounted.container), ['heldNext', 'heldTodo'], 'the pointer leaves, the resting reading returns')
 
     const taggedCard = mounted.container.querySelector('#pane-nodes .superworker-mnode[data-id="ownedTodo"]')
-    assert.equal(ownersTag(mounted.container, 'ownedTodo').hasAttribute('tabindex'), false,
-      'the tag is where the pointer rests, not a tab stop of its own — the card is the tab stop')
+    assert.equal(legend.getAttribute('type'), 'button',
+      'the legend row is a real button: a tab stop of its own, unlike the retired owner tag')
     await keyboard(mounted, taggedCard, 'focusin')
     assert.deepEqual(litIds(mounted.container), ['ownedTodo', 'partner'], 'the keyboard reaches the card, and its line takes the ink')
     await keyboard(mounted, taggedCard, 'focusout')
     assert.deepEqual(litIds(mounted.container), ['heldNext', 'heldTodo'], 'the focus leaves, the spotlight goes with it')
 
     const sourceTag = mounted.container.querySelector('#pane-nodes .superworker-mnode[data-id="partner"]')
-      .querySelectorAll('.superworker-mtag')[1]
-    assert.notEqual(sourceTag, undefined, 'the laid cell wears a source tag beside its line tag')
+      .querySelector('.superworker-msource')
+    assert.notEqual(sourceTag, null, 'the laid cell wears a source tag beside its line numbers')
     await hover(mounted, sourceTag)
     assert.deepEqual(litIds(mounted.container), ['heldNext', 'heldTodo'], 'a source tag is a reading, not a pointing hand')
     await unhover(mounted, sourceTag)
@@ -158,8 +173,8 @@ test('a pointer\'s press is not the keyboard\'s travel: a click focus holds no s
     /* A press answers with the pressed card's own reading even while a pointing hand is out: the
      * pointer rests on the tag, the line holds the ink — then the press takes the pointing back,
      * and the card and the future it leads read, not the line alone. */
-    await hover(mounted, ownersTag(mounted.container, 'ownedTodo'))
-    assert.deepEqual(litIds(mounted.container), ['ownedTodo', 'partner'], 'the pointer rests on the tag, and the line holds the ink')
+    await hover(mounted, legendOf(mounted.container, 0))
+    assert.deepEqual(litIds(mounted.container), ['ownedTodo', 'partner'], 'the pointer rests on the legend, and the line holds the ink')
     /* The press is the whole gesture: the button takes the pointer down, then the click lands. */
     await mounted.act(async () => {
       taggedCard.dispatchEvent(new mounted.window.MouseEvent('mousedown', { bubbles: true }))
@@ -168,5 +183,20 @@ test('a pointer\'s press is not the keyboard\'s travel: a click focus holds no s
     await mounted.settle()
     assert.deepEqual(litIds(mounted.container), ['freeTodo', 'ownedTodo', 'partner'],
       'the press takes the pointing back: the pressed card and its followers stand in ink')
+  })
+})
+
+test('a shared card prints one number per line, an unclaimed card says unassigned, and the legend lists the lines in order', { skip: bundleSkip }, async () => {
+  await openBoardPane({ record: record(), mode: 'map' }, async (mounted) => {
+    const legend = [...mounted.container.querySelectorAll('#pane-nodes .superworker-mcycles .superworker-mcycle')]
+    assert.deepEqual(legend.map((row) => row.querySelector('.superworker-mcyc b')?.textContent), ['1', '2'],
+      'the legend numbers the lines in the drawing\'s own order')
+    assert.deepEqual(legend.map((row) => row.querySelector('.superworker-mcycle-name')?.textContent), ['line one', 'line two'])
+    assert.deepEqual(legend.map((row) => row.getAttribute('aria-pressed')), ['false', 'false'])
+    assert.deepEqual(cycleRefsOf(mounted.container, 'ownedTodo'), ['1'])
+    assert.deepEqual(cycleRefsOf(mounted.container, 'heldTodo'), ['2'])
+    assert.deepEqual(cycleRefsOf(mounted.container, 'freeTodo'), [], 'a cell no line owns prints no line number')
+    assert.equal(mounted.container.querySelector('#pane-nodes .superworker-mnode[data-id="freeTodo"] .superworker-munowned')?.textContent, zh['map.cycle.unassigned'],
+      'the unclaimed cell says so in the same slot the numbers take')
   })
 })

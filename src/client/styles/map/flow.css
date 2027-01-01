@@ -96,6 +96,12 @@
   pointer-events: none;
 }
 
+/* At the far tier the box is a mark, not a reading: its sweep would paint a rim the size of a
+ * hairline. The running state still reads through its blue border and tint. */
+.superworker-page .superworker-field.is-lod-far .superworker-mnode.is-run::after {
+  content: none;
+}
+
 /* Reduced motion stops the layer, not its clock: a sweep frozen mid-turn would leave a bright arc
  * stuck on the frame and a glint stuck on the wire, so both drawings leave the page entirely — the
  * state's own ring already has its still form (`tokens.css`), and the static ground stays readable. */
