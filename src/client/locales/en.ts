@@ -812,6 +812,11 @@ export const en: Readonly<Record<WordKey, string>> = {
   'overview.draw.aria': 'How this step is drawn',
   'overview.draw.full': 'Full',
   'overview.draw.brief': 'Brief',
+  /* The child pager: how many child conversations the column draws at once, the two steps, and the
+   * range the reader is looking at. */
+  'overview.child.prev': 'Previous',
+  'overview.child.next': 'Next',
+  'overview.child.range': 'Subagents {from}–{to} / {total}',
   /* A step said in one line. Every word below is DSH's own — `message.stepProcess.*` in `ui-chat`'s
    * locale table — quoted as it stands, so a collapsed step in the harness's conversation and a step
    * on this stage say the same thing. `done` is what a finished step did; `run` is what the step being

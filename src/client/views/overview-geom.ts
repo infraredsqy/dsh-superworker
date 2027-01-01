@@ -9,37 +9,29 @@
  *
  * The ground rules this arithmetic holds by, whatever the stage does:
  *
- * - The node rail keeps a lane on the left while it stands, and nothing drawn probes into it. One
- *   conversation alone — one leg to show — draws no rail and keeps only the stage's own blank: there
- *   is nothing to switch to. The rail is the line's switch over its steps, not an index of the
- *   children column, so it stands whatever that column does; the lane is kept from two legs, which is
- *   the same threshold. The main
- *   window's nameplate is the one thing that crosses its own window's left edge; the probe's ground
- *   is reserved out of the band before a window is measured, so the probe is room the layout keeps
- *   on every stage rather than slack a narrow one spends — and one pixel of the rail is never
- *   covered.
- * - The group is the windows and the probe hanging off the main window's left edge — the plate is the
- *   group's left end — and that group is centred on the stage itself, not the window band alone and
- *   not the room the rail leaves over. The lane is kept on both sides while it stands, so the picture
- *   stays on the stage's middle and its two gutters stay equal instead of leaning half a probe left.
- * - The field is the stage's own frame: its box is the windows' extent, in stage coordinates, and it
- *   never stands taller than the stage. The shelf that draws the panes lays the field over the whole
- *   stage and writes a pane's coordinate once — never once for the field and again for the pane.
- * - The children stand in one column to the right of the main window, each narrower than it. Equal
- *   share first, content need second: a child never grows past the rows it actually has. With no
- *   live child the column is not drawn and the field is exactly the main window's width.
- * - The main window hugs its content. Only the stage itself cuts it, and the cut is the feed's
- *   fade, not a scrollbar. Its width is the stage's less the two lanes and the probe's own ground;
- *   it narrows under the pair's own judge — the two floors summed — down to the width at which it
- *   can still be read.
- * - Past the width where two windows can no longer both keep their smallest sizes, the children
- *   column does not squeeze — it leaves, and the main window stands alone.
+ * - One stage, three widths. A wide stage (the panel's own width above the stacked break) is the
+ *   three-column scene: the main window on the left, the ground between, the children in a column on
+ *   the right. A narrower stage stacks the children under the main window, indented; the narrowest
+ *   lifts the node rail from the left edge to a row above the windows. The breakpoints are the
+ *   sheet's own container readings, stated here once so the geometry and the drawing agree.
+ * - The node rail is the line's switch over its steps, never an index of the children column: it
+ *   stands with the first leg on the table, wherever that column does, and a child's arrival,
+ *   departure or paging never changes one bar's place. Bars keep a fixed length (the chosen one a
+ *   step longer). A single leg still shows its bar: the rail is where the stage's own step says
+ *   its tone, and V15 draws it for a lone gate.
+ * - The main window hugs its content. With no child it stands alone at the scene's own solo width;
+ *   with children it takes the rest of the scene after the ground and the children's share.
+ * - The children stand in one column beside the main window, at most a page of them at once; a
+ *   child never grows past the rows it actually has. On a wide stage the tallest windows are the
+ *   ones capped so the page fits the field's height, the shorter ones keeping their natural height.
  * - A child's window is tied to the dispatch row that opened it by one line: out of the main
  *   window's right edge on that row's middle, across the ground between the two windows, into the
  *   child's left edge on its own middle. The tie is an identity — the row's own call id — never a
  *   neighbouring row: when every drawn child finds its visible dispatch row each line leaves from
  *   that row, and when any drawn child cannot (missing anchor or scrolled off the top) the whole
  *   group falls back to evenly spaced anchors centred on the main window's right edge.
+ * - The children the page does not draw are reached by its pager, not by widening the column: the
+ *   pager sits under the column on a wide stage and above the children on a stacked one.
  * - The windows the five-window cap folded away are counted, not drawn: three dots and the number
  *   stand on the children column's own top edge. A count, never an eighth window.
  */
@@ -49,45 +41,65 @@
  *  rhythm; the capacity below keeps its meaning, and the tallest window still stands ten rows. */
 export const ROW_H = 26
 
-/** The lane the node rail keeps on the left; windows and nameplates stay right of it. */
-export const RAIL_LANE = 56
+/** Where the rail's own marks start on the wide stage, inside its floating lane. */
+export const RAIL_LEFT = 8
 
-/** Where the rail's own marks start, inside the lane. */
-export const RAIL_LEFT = 16
+/** The stage width at or under which the children stack under the main window. V15 reads 875 on
+ *  the panel; this stage is that panel less the page's own horizontal inset (24 a side on a stage
+ *  this wide), so the same viewport breaks here. */
+export const STACK_AT = 827
 
-/** The windows' widest: the main window keeps the v10 reading width and a child is always the
- *  narrower one beside it, close enough in width that its title line and feed rows stay readable. */
-export const MAIN_MAX_W = 448
-export const CHILD_MAX_W = 420
+/** The stage width at or under which the rail lifts to a row above the windows. V15 reads 530 on
+ *  the panel; the page's inset at this width is 14 a side, so 502 is the same viewport break. */
+export const NARROW_AT = 502
 
-/**
- * The narrowest the main window stands while the stage has the room for it.
- *
- * 240 is where the window's own cell still reads: the feed's insets (24 + 20) leave 196 of row text,
- * and the nameplate — the window less its 76px right inset, plus the 32px probe — is the same 196
- * wide, enough for a node's title and its readings line without wrapping. Under it both the title
- * and the readings start to truncate, which is the one thing a probe's ground must never cost.
- */
-export const MAIN_FLOOR_W = 240
+/** The scene's own ceiling on a wide stage, and the inset it keeps inside the stage's padding. */
+export const SCENE_MAX_W = 866
+export const SCENE_INSET = 30
+export const WIDE_PAD_X = 42
 
-/**
- * The narrowest a child window stands while the stage has the room for it.
- *
- * A child's own cell reads narrower than the main window's: its title line carries one label, the
- * readings and the number — no nameplate prose — and its feed's insets (24 + 20) leave 176 of row
- * text at 220. Kept under {@link MAIN_FLOOR_W} on purpose: the main window is the bigger of the two
- * wherever the pair stands, and two equal windows would read as peers. A stage too narrow for the
- * pair at these floors drops the column; one that fits the pair only where the ground between them
- * gives way keeps its column, and the ground gives way instead.
- */
-export const CHILD_FLOOR_W = 220
+/** The stacked scene's ceiling, its own inset and the stage's padding at that width. */
+export const STACK_MAX_W = 480
+export const STACK_SCENE_INSET = 21
+export const STACK_PAD_X = 47
 
-/** The ground between the two windows: it breathes with the stage inside these ends. */
-export const GAP_X_MIN = 96
-export const GAP_X_MAX = 150
+/** The narrowest stage's scene inset and padding. */
+export const NARROW_SCENE_INSET = 7
+export const NARROW_PAD_X = 20
 
-/** The ground between two children of the column. */
-export const GAP_Y = 12
+/** The vertical breathing a stage keeps around its content, per width. */
+export const WIDE_PAD_Y = 42
+export const STACK_PAD_Y = 35
+export const NARROW_PAD_TOP = 10
+export const NARROW_PAD_BOTTOM = 30
+
+/** The horizontal row the rail stands in on the narrowest stage: top margin plus its buttons. */
+export const RAIL_TOP_GAP = 6
+export const RAIL_TOP_H = 30
+export const RAIL_TOP_BAND = RAIL_TOP_GAP + RAIL_TOP_H
+
+/** The three-column scene's own proportions: the ground breathes 11% of the scene (68–98), the
+ *  children's column takes 32% of it (never under 226), and the main window keeps at least 340. */
+export const GAP_X_MIN = 68
+export const GAP_X_MAX = 98
+export const GAP_X_SHARE = 0.11
+export const CHILD_SHARE = 0.32
+export const CHILD_MIN_W = 226
+export const MAIN_MIN_W = 340
+
+/** A solo main window's own ceiling (no children column). */
+export const SOLO_MAX_W = 476
+
+/** The ground between two children of the children column, wide and stacked. */
+export const GAP_Y = 24
+export const STACK_CHILD_GAP = 13
+export const STACK_CHILD_TOP = 34
+export const STACK_CHILD_INDENT = 14
+
+/** How many children one page draws, and the pager's own box. */
+export const CHILD_PAGE = 2
+export const PAGER_H = 20
+export const PAGER_GAP = 11
 
 /** Main window: top to the first feed row (the probing nameplate and a breath), and under the last one. */
 export const MAIN_HEAD = 96
@@ -97,9 +109,8 @@ export const MAIN_FOOT = 20
 export const CHILD_HEAD = 32
 export const CHILD_FOOT = 12
 
-/** The field's height ends, and the blank kept at the stage's edges — the field is never taller than the stage. */
+/** The tallest a window column's content stands on the wide stage: the reading capacity's bound. */
 export const FIELD_MAX_H = 380
-export const FIELD_PAD = 8
 
 /** The ground between a broken window's own bottom edge and the floating retry button hanging
  *  under it. The button is absolutely placed from its window's box, so the gap is geometry like
@@ -113,19 +124,17 @@ export const BOX_BORDER = 2
  * placed feed hangs off — ends this far above the pane's own bottom edge. */
 const FRAME_SIDE = 0.5
 
-/** How far the nameplate probes out of the main window's left edge at most. */
+/** How far the nameplate probes out of the main window's left edge at most, wide and narrow. */
 export const PLATE_OUT = 32
+export const NARROW_PLATE_OUT = 12
 
-/** The rail exists from this many legs up: a stage with one conversation has nothing to switch to. */
-export const RAIL_FROM = 2
+/** The rail stands from its first leg: one step on the table already has a bar, as V15 draws it. */
+export const RAIL_FROM = 1
 
-/**
- * The rail bar's width for one child: a ruler over the rows it holds, the lit child's a step
- * longer. The lane is the bar's whole home, so the arithmetic stops at the lane's own room — no
- * bar, at any row count the reading can hold, ever reaches past the lane into the field.
- */
-export function railBarWidth(rows: number, lit: boolean): number {
-  return Math.min(10 + Math.max(0, rows) * 2 + (lit ? 8 : 0), RAIL_LANE - RAIL_LEFT)
+/** The rail bar's width: one fixed short rule, the lit one a step longer; a child's rows never
+ *  lengthen it, so a subagent coming or going moves no bar. */
+export function railBarWidth(_rows: number, lit: boolean): number {
+  return lit ? 24 : 14
 }
 
 /** One window's box, in stage pixels, with the rows its feed has room for. */
@@ -145,19 +154,32 @@ export interface StageSize {
 
 /** Where everything stands for one stage and one reading's row counts. */
 export interface OverviewPlacement {
-  /** The field's own box — the group's extent, in stage coordinates; the shelf lays this frame over
-   * the whole stage and stands the windows at their own coordinates inside it. */
+  /** The stage's own frame height: at least the stage, taller when a stacked layout scrolls. */
   readonly fieldLeft: number
   readonly fieldTop: number
   readonly fieldWidth: number
   readonly fieldHeight: number
   readonly main: OverviewBox
-  /** The children column, top first; empty when the stage is too narrow to draw it. */
+  /** This page's children, top first; empty when none is drawn. */
   readonly children: readonly OverviewBox[]
-  /** How far the nameplate probes left of the main window's edge; the rail keeps every pixel left of that. */
+  /** How far the nameplate probes left of the main window's edge, clamped to the stage. */
   readonly plateOut: number
-  /** Whether the node rail stands: it takes two legs of the line, which is one other step to switch to. */
+  /** Whether the node rail stands: it takes two legs of the line, one other step to switch to. */
   readonly railVisible: boolean
+  /** Whether the rail stands as a horizontal row above the windows (the narrowest stage). */
+  readonly railTop: boolean
+  /** Whether the children stand under the main window rather than beside it. */
+  readonly stack: boolean
+  /** Where the pager stands when the page has more children than one group holds; absent otherwise. */
+  readonly pager: PagerBox | undefined
+}
+
+/** One box in stage pixels: the pager's own seat. */
+export interface PagerBox {
+  readonly left: number
+  readonly top: number
+  readonly width: number
+  readonly height: number
 }
 
 /** The room one window's feed has: the pane's height less its head, its foot and its frame, in rows. A
@@ -178,131 +200,177 @@ export const READING_CAPACITY = roomOf(FIELD_MAX_H, MAIN_HEAD, MAIN_FOOT)
  * the reading's order, and where the field stands. Every number is arithmetic over the inputs —
  * the same stage and the same row counts give the same boxes.
  */
+function mainHeightOf(rows: number): number {
+  return MAIN_HEAD + Math.max(0, rows) * ROW_H + MAIN_FOOT + BOX_BORDER
+}
+
+function childHeightOf(rows: number): number {
+  return CHILD_HEAD + Math.max(0, rows) * ROW_H + CHILD_FOOT + BOX_BORDER
+}
+
+/**
+ * The tallest heights a column of children can stand at inside `room`, the short ones keeping their
+ * natural height and the tallest sharing what is left equally — a child never grows past its rows,
+ * and none is left unread while another crowds it out. Under the one-row floor a child can still
+ * keep its title line: the feed's fade is the cut, not the window's absence.
+ */
+function fitChildHeights(naturals: readonly number[], room: number): number[] {
+  const n = naturals.length
+  if (n === 0) return []
+  const least = CHILD_HEAD + CHILD_FOOT + BOX_BORDER + ROW_H
+  const out = new Array<number>(n).fill(0)
+  const order = naturals.map((h, i) => ({ h, i })).sort((a, b) => a.h - b.h || a.i - b.i)
+  let remaining = room
+  for (let k = 0; k < n; k += 1) {
+    const here = order[k]!
+    const share = Math.floor(remaining / (n - k))
+    const h = Math.max(Math.min(least, room), Math.min(here.h, share))
+    out[here.i] = h
+    remaining -= h
+  }
+  return out
+}
+
 export function layoutOverview(input: {
   readonly stage: StageSize
   /** The main window's row count at this moment. */
   readonly mainRows: number
-  /** Each child's row count, in the reading's order. */
+  /** This page's each child's row count, in the reading's order. */
   readonly childRows: readonly number[]
-  /** How many legs the rail offers; the rail stands from two, which is one other step to switch to. */
+  /** How many legs the rail offers; the rail stands from its first leg (see RAIL_FROM). */
   readonly legCount: number
+  /** How many children the reading holds in all — the pager counts these, not only this page's. */
+  readonly childTotal?: number
 }): OverviewPlacement {
   const { stage, mainRows, childRows } = input
-  /* The lane is kept from two legs — the rail's own threshold — whether or not the stage ends up seating
-     a children column: the rail is a switch over the line's steps, not an index of that column, so a
-     stage too narrow for the column still keeps it. While it is kept it stays clear on both sides, and
-     that symmetry is what puts the group on the stage's middle; with no lane the stage's own blank is
-     all there is. */
+  const width = Math.max(0, stage.width)
+  const height = Math.max(0, stage.height)
+  const n = childRows.length
+  const childTotal = Math.max(n, input.childTotal ?? n)
+  const showPager = childTotal > CHILD_PAGE && n > 0
   const wantRail = input.legCount >= RAIL_FROM
-  const side = Math.max(wantRail ? RAIL_LANE : 0, FIELD_PAD)
-  /* What the stage really has left under the lane it keeps — nothing fabricated: on a stage too
-     narrow for even that, the windows take whatever is there and shrink with it. The nameplate's
-     probe is taken out first, because it is ground the picture needs rather than slack it may
-     spend: measuring a window against the full band is what emptied the probe on a phone's stage. */
-  const availW = Math.max(0, stage.width - side * 2 - PLATE_OUT)
-  /* The field is the stage's own frame, so it takes the stage's height less its edge blank and never
-     more: a short stage gets a short field, not a field that hangs off the bottom. */
-  const fieldHeight = Math.min(FIELD_MAX_H, Math.max(0, stage.height - FIELD_PAD * 2))
-
-  /* The ground between the two windows gives way before the column does, the way the ground between
-     two children gives way on a short stage: a pair standing at its floors needs only what it needs,
-     and the column leaves only when the stage cannot give the pair its *minimums*. */
-  const preferredGapX = Math.max(GAP_X_MIN, Math.min(GAP_X_MAX, Math.round(availW * 0.1)))
-  const gapX = Math.max(0, Math.min(preferredGapX, availW - MAIN_FLOOR_W - CHILD_FLOOR_W))
-  const rest = availW - gapX
-  let mainW: number
-  let childW: number
-  let shownGapX: number
-  if (rest >= MAIN_MAX_W + CHILD_MAX_W) {
-    mainW = MAIN_MAX_W
-    childW = CHILD_MAX_W
-    shownGapX = gapX
-  } else {
-    const k = rest / (MAIN_MAX_W + CHILD_MAX_W)
-    mainW = Math.round(MAIN_MAX_W * k)
-    childW = Math.round(CHILD_MAX_W * k)
-    shownGapX = gapX
-  }
-  /* The column stands for live children only, and only where two windows can both keep their floors:
-     their documented minimums where the stage has the room, and their readable floors where it does
-     not. */
-  const childrenShown = childRows.length > 0 && availW >= MAIN_FLOOR_W + CHILD_FLOOR_W
-  if (childrenShown && (mainW < MAIN_FLOOR_W || childW < CHILD_FLOOR_W)) {
-    /* Neither window goes under the width its own cell still reads at: on a stage whose share already
-       clears both floors nothing moves, and where it does not, the pair is pulled apart to them. */
-    mainW = Math.max(MAIN_FLOOR_W, Math.min(mainW, rest - CHILD_FLOOR_W))
-    childW = Math.max(CHILD_FLOOR_W, rest - mainW)
-  }
-  /* The rail is the line's own switch: it stands wherever there is a second step to move to, and it
-     stands whatever the children column does — switching a step was never that column's business.
-     The lane it keeps goes back to being the stage's own blank only when it does not stand. */
+  const stack = width <= STACK_AT
+  const narrow = width <= NARROW_AT
+  const railTop = wantRail && narrow
   const railVisible = wantRail
-  if (!childrenShown) {
-    /* The column leaves whole; the main window takes what the stage next to the rail can give, and
-       narrows with the stage rather than running off it. Its floor is the readable one and not the
-       pair's judge: a phone's stage may put it under the pair's judge, never under the width its
-       nameplate can still be read at, and never past the room the stage actually has. */
-    mainW = Math.max(Math.min(MAIN_FLOOR_W, availW), Math.min(MAIN_MAX_W, availW))
-    childW = 0
-    shownGapX = 0
-  }
 
-  const fieldWidth = mainW + shownGapX + childW
-  /* Centring is the group's, and the group's left end is the plate's: the windows stand one probe
-     right of the centre the picture takes. Counting the probe here (and its ground in the band
-     above) is what makes the two gutters equal — centring the window band alone left the picture
-     half a probe left of the stage's middle and, on a narrow stage, no probe at all. The lane's own
-     ground is a floor and the stage's right edge the other end, so a stage too narrow to centre the
-     group still keeps the windows off both. */
-  const centred = Math.floor((stage.width - fieldWidth - PLATE_OUT) / 2) + PLATE_OUT
-  const fieldLeft = Math.max(side, Math.min(centred, stage.width - fieldWidth))
-  const fieldTop = Math.max(0, Math.floor((stage.height - fieldHeight) / 2))
-  /* The probe reaches the ground the group keeps on its left. That is the reserved 32 on every
-     stage with room for its lanes; less only where the stage is narrower than the lanes, the probe
-     and the windows together — and then the plate stops at the lane rather than inside it. */
-  const plateOut = Math.max(0, Math.min(PLATE_OUT, fieldLeft - side))
+  const mainH = mainHeightOf(mainRows)
+  const naturals = childRows.map(childHeightOf)
+  let children: OverviewBox[] = []
+  let pager: PagerBox | undefined
+  let main: OverviewBox
+  let fieldHeight: number
+  let plateOut: number
 
-  const mainH = Math.min(fieldHeight, MAIN_HEAD + Math.max(0, mainRows) * ROW_H + MAIN_FOOT + BOX_BORDER)
-  const main: OverviewBox = {
-    left: fieldLeft,
-    top: fieldTop + Math.round((fieldHeight - mainH) / 2),
-    width: mainW,
-    height: mainH,
-    rowsRoom: roomOf(mainH, MAIN_HEAD, MAIN_FOOT),
-  }
-
-  const children: OverviewBox[] = []
-  const n = childrenShown ? childRows.length : 0
-  if (n > 0) {
-    /* A child's box is at least its title line, its foot and one row: under that it holds no feed at
-       all. The ground between two children gives way before a child's own rows do, so the even share
-       takes that floor whenever the field can hold n of them with no ground between them. */
-    const least = CHILD_HEAD + CHILD_FOOT + BOX_BORDER + ROW_H
-    const even = Math.max(0, Math.floor((fieldHeight - GAP_Y * (n - 1)) / n))
-    const share = fieldHeight >= least * n ? Math.max(least, even) : even
-    const heights = childRows.map((rows) => Math.min(share, CHILD_HEAD + Math.max(0, rows) * ROW_H + CHILD_FOOT + BOX_BORDER))
-    const stack = heights.reduce((a, b) => a + b, 0)
-    /* The ground between two children gives way on a stage too short to hold it, so the column ends
-       inside the field's own end rather than past it. */
-    const gapY = n > 1 ? Math.max(0, Math.min(GAP_Y, Math.floor((fieldHeight - stack) / (n - 1)))) : 0
-    const total = stack + gapY * (n - 1)
-    let y = fieldTop + Math.round((fieldHeight - total) / 2)
-    const childLeft = fieldLeft + mainW + shownGapX
-    for (const h of heights) {
-      children.push({ left: childLeft, top: y, width: childW, height: h, rowsRoom: roomOf(h, CHILD_HEAD, CHILD_FOOT) })
-      y += h + gapY
+  if (!stack) {
+    /* ---- Wide: the three-column scene ------------------------------------------------ */
+    const innerW = Math.max(0, width - WIDE_PAD_X * 2)
+    const sceneW = Math.min(Math.max(0, innerW - SCENE_INSET * 2), SCENE_MAX_W)
+    let gapX = 0
+    let childW = 0
+    let mainW: number
+    if (n > 0) {
+      gapX = Math.max(GAP_X_MIN, Math.min(GAP_X_MAX, Math.round(sceneW * GAP_X_SHARE)))
+      childW = Math.max(CHILD_MIN_W, Math.round(sceneW * CHILD_SHARE))
+      if (sceneW - gapX - childW < MAIN_MIN_W) {
+        /* The pair's floors come first; the ground gives way to the children's floor, then the
+           children's floor itself yields so the main window never goes under its own. */
+        childW = Math.max(CHILD_MIN_W, sceneW - gapX - MAIN_MIN_W)
+        if (sceneW - gapX - childW < MAIN_MIN_W) {
+          gapX = Math.max(0, sceneW - childW - MAIN_MIN_W)
+          if (sceneW - gapX - childW < MAIN_MIN_W) childW = Math.max(0, sceneW - gapX - MAIN_MIN_W)
+        }
+      }
+      mainW = Math.max(0, sceneW - gapX - childW)
+    } else {
+      mainW = Math.min(sceneW, SOLO_MAX_W)
     }
+    const left = Math.max(0, Math.round((width - (mainW + gapX + childW)) / 2))
+    /* The tallest children are capped so the whole column, pager included, fits the field's height;
+       the shorter ones keep the height their own rows ask for. */
+    const pagerTail = showPager ? PAGER_GAP + PAGER_H : 0
+    const heights = fitChildHeights(naturals, FIELD_MAX_H - GAP_Y * Math.max(0, n - 1) - pagerTail)
+    const colH = n === 0
+      ? 0
+      : heights.reduce((a, b) => a + b, 0) + GAP_Y * (n - 1) + pagerTail
+    const contentH = Math.max(mainH, colH)
+    const padY = WIDE_PAD_Y
+    const top = contentH + padY * 2 <= height
+      ? Math.round((height - contentH) / 2)
+      : padY
+    main = {
+      left,
+      top: top + Math.round((contentH - mainH) / 2),
+      width: mainW,
+      height: mainH,
+      rowsRoom: roomOf(mainH, MAIN_HEAD, MAIN_FOOT),
+    }
+    let y = top + Math.round((contentH - colH) / 2)
+    const childLeft = left + mainW + gapX
+    for (let i = 0; i < n; i += 1) {
+      const h = heights[i]!
+      children.push({ left: childLeft, top: y, width: childW, height: h, rowsRoom: roomOf(h, CHILD_HEAD, CHILD_FOOT) })
+      y += h + GAP_Y
+    }
+    if (showPager) {
+      pager = { left: childLeft, top: y - GAP_Y + PAGER_GAP, width: childW, height: PAGER_H }
+    }
+    fieldHeight = Math.max(height, top + contentH + padY)
+    plateOut = Math.max(0, Math.min(PLATE_OUT, left))
+  } else {
+    /* ---- Stacked: the children under the main window, scrolling when the stage is short --- */
+    const inset = narrow ? NARROW_SCENE_INSET : STACK_SCENE_INSET
+    const padX = narrow ? NARROW_PAD_X : STACK_PAD_X
+    const maxScene = narrow ? Number.POSITIVE_INFINITY : STACK_MAX_W
+    const mainW = Math.max(0, Math.min(width - padX * 2 - inset * 2, maxScene))
+    const left = Math.round((width - mainW) / 2)
+    const railBand = railTop ? RAIL_TOP_BAND : 0
+    const padTop = narrow ? NARROW_PAD_TOP : STACK_PAD_Y
+    const padBottom = narrow ? NARROW_PAD_BOTTOM : STACK_PAD_Y
+    const childW = Math.max(0, mainW - STACK_CHILD_INDENT)
+    const childLeft = left + STACK_CHILD_INDENT
+    const pagerH = showPager ? PAGER_H + (STACK_CHILD_GAP - 2) : 0
+    const kidsH = n === 0
+      ? 0
+      : STACK_CHILD_TOP + pagerH + naturals.reduce((a, b) => a + b, 0) + STACK_CHILD_GAP * (n - 1)
+    const bodyH = mainH + kidsH
+    const availH = height - railBand - padTop - padBottom
+    const startY = railBand + padTop + (availH > bodyH ? Math.round((availH - bodyH) / 2) : 0)
+    main = { left, top: startY, width: mainW, height: mainH, rowsRoom: roomOf(mainH, MAIN_HEAD, MAIN_FOOT) }
+    let y = startY + mainH
+    if (n > 0) {
+      const top0 = y + STACK_CHILD_TOP
+      if (showPager) {
+        pager = { left: childLeft, top: top0, width: childW, height: PAGER_H }
+      }
+      y = top0 + pagerH
+      for (let i = 0; i < n; i += 1) {
+        const h = naturals[i]!
+        children.push({ left: childLeft, top: y, width: childW, height: h, rowsRoom: roomOf(h, CHILD_HEAD, CHILD_FOOT) })
+        y += h + STACK_CHILD_GAP
+      }
+      y -= STACK_CHILD_GAP
+    } else {
+      y = startY + mainH
+    }
+    /* With the rail lifted into a row above the windows, the scroll frame starts below that band,
+       so the stage's usable height for flow is the stage less the band. */
+    fieldHeight = Math.max(height - railBand, y + padBottom)
+    plateOut = Math.max(0, Math.min(narrow ? NARROW_PLATE_OUT : PLATE_OUT, left))
   }
 
   return {
-    fieldLeft,
-    fieldTop,
-    fieldWidth,
+    fieldLeft: 0,
+    fieldTop: 0,
+    fieldWidth: width,
     fieldHeight,
     main,
     children,
     plateOut,
     railVisible,
+    railTop,
+    stack,
+    pager,
   }
 }
 

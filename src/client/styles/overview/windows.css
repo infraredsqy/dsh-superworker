@@ -29,6 +29,9 @@
    * it is a control, and a leaving one says the opposite on its own rule. */
   pointer-events: auto;
 }
+.superworker-page .superworker-opane.is-child {
+  border-radius: var(--dsw-radius-md);
+}
 .superworker-page .superworker-opane.is-run {
   --superworker-opane-tone: var(--superworker-state-run);
 }
@@ -343,6 +346,10 @@
   background: var(--dsw-alias-bg-layer-2);
   border: 0.5px solid var(--dsw-alias-border-l3);
   border-radius: var(--dsw-radius-sm);
+  /* The plate always owns an opaque ground, in both looks: the window's own frame runs behind it
+   * (the nameplate probes out of the window's left edge), and a transparent plate let that back
+   * edge cut straight through the title. */
+  z-index: 1;
 }
 /* The flow skin's plate takes the state's hue into its own ground, the way the design's plate does —
  * a tint leaning out of the layer's corner. */
@@ -359,8 +366,9 @@
 .superworker-page .superworker-oplate-t {
   margin: 0;
   font: var(--dsw-font-s-14);
-  font-weight: 500;
-  line-height: 22px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 21px;
   color: var(--dsw-alias-label-primary);
 }
 .superworker-page .superworker-oplate-n {
@@ -389,6 +397,43 @@
   font: var(--dsw-font-xxs-12);
   line-height: 18px;
   color: var(--dsw-alias-label-caption);
+}
+/* The host and the state come first on the caption line; the weight and mode follow as the
+ * product's own readings. A middle dot separates neighbours without a literal in the markup. */
+.superworker-page .superworker-oplate-m > span + span::before {
+  content: '·';
+  margin-right: 6px;
+  color: var(--superworker-ink-4);
+}
+.superworker-page .superworker-oplate-host {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+}
+.superworker-page .superworker-oplate-host svg {
+  display: block;
+  flex: none;
+}
+.superworker-page .superworker-ostate {
+  color: var(--dsw-alias-label-caption);
+  white-space: nowrap;
+}
+.superworker-page .superworker-opane.is-wait .superworker-ostate,
+.superworker-page .superworker-opane.is-wait .superworker-ocorner {
+  color: var(--superworker-state-gate);
+}
+.superworker-page .superworker-opane.is-done .superworker-ostate,
+.superworker-page .superworker-opane.is-done .superworker-ocorner {
+  color: var(--superworker-state-done-ink);
+}
+.superworker-page .superworker-opane.is-broken .superworker-ostate,
+.superworker-page .superworker-opane.is-broken .superworker-ocorner {
+  color: var(--superworker-state-fail);
+}
+.superworker-page .superworker-opane.is-run .superworker-ostate {
+  color: var(--superworker-state-run);
 }
 
 /* ---- The nameplate's status badge ------------------------------------------ */
@@ -468,10 +513,15 @@
   top: 8px;
   height: 18px;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 7px;
-  font: var(--dsw-font-xxs-12);
+  font: var(--dsw-font-xs-13);
+  font-weight: 500;
   line-height: 18px;
+}
+.superworker-page .superworker-ohead > svg {
+  flex: none;
+  color: var(--superworker-ink-3);
 }
 .superworker-page .superworker-ohead-t {
   flex: 1 1 auto;
@@ -479,7 +529,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--dsw-alias-label-primary);
 }
 .superworker-page .superworker-ohead-r {
   flex: none;
@@ -862,7 +912,9 @@
   align-items: start;
   right: 17px;
   padding: 0;
-  background: none;
+  /* Opaque even here: the plate covers the window's own frame behind it, so no back edge may show
+   * through the title. The plain look draws the same ground as its window and keeps no border. */
+  background: var(--dsw-alias-bg-layer-1);
   border: 0;
 }
 .superworker-page .superworker-overview.is-plain .superworker-oplate-id {

@@ -89,12 +89,14 @@
 import * as React from 'react'
 import type { OverviewReading } from '../../model/index.ts'
 import {
+  CHILD_PAGE,
   CHILD_FOOT,
   CHILD_HEAD,
   FEED_LEFT,
   FEED_RIGHT,
   MAIN_FOOT,
   MAIN_HEAD,
+  RAIL_TOP_BAND,
   RETRY_GAP,
   ROW_H,
 } from './overview-geom.ts'
@@ -104,7 +106,7 @@ import { useOverviewHandover } from './overview-handover.ts'
 import { useOverviewFlights } from './overview-flights.ts'
 import { useOverviewOpenings } from './overview-openings.ts'
 import { useOverviewFresh } from './overview-fresh.ts'
-import { OverviewLinks, OverviewRail, SpillMark, verdictOf, WindowPane } from './overview-panes.tsx'
+import { OverviewLinks, OverviewPager, OverviewRail, SpillMark, verdictOf, WindowPane } from './overview-panes.tsx'
 import { OverviewModeControl } from './overview-mode.tsx'
 import type { MapStyle, OverviewMode } from '../seams/prefs.ts'
 import type { WindowGo } from './overview-motion.ts'
@@ -156,18 +158,41 @@ export function OverviewPane(props: {
   readonly retryLabel?: string | undefined
   /** Whether the retry press is currently in flight: disables the button until it settles. */
   readonly retryBusy?: boolean | undefined
+  /**
+   * The host word the record names for each conversation, by session id, when the shell hands one
+   * in. The nameplate draws the mark beside it; a conversation the record names no host for draws
+   * none — nothing here guesses a host from the browser it runs in.
+   */
+  readonly hosts?: Readonly<Record<string, string>> | undefined
 }): React.ReactElement {
   const { reading } = props
   /* The pane assembles the motion stations and their drawing: each fact owns its own hook and its
    * own mark, and this function only hands the previous beat's values from one to the next. */
   const stage = useOverviewStage()
+  /* Which page of the children the column draws: two at a time, the page clamped to what the
+   * reading holds. A different main conversation is a different page's subject, so its page starts
+   * at the first again. */
+  const childTotal = reading.children.length
+  const lastPage = Math.max(0, Math.ceil(childTotal / CHILD_PAGE) - 1)
+  const mainId = reading.main?.id
+  const [childPage, setChildPage] = React.useState<{ readonly main: string | undefined; readonly page: number }>({ main: undefined, page: 0 })
+  const page = childPage.main === mainId ? Math.min(childPage.page, lastPage) : 0
+  const goPage = React.useCallback((next: number): void => {
+    setChildPage({ main: mainId, page: Math.max(0, Math.min(next, lastPage)) })
+  }, [mainId, lastPage])
+  const visibleChildren = React.useMemo(
+    () => reading.children.slice(page * CHILD_PAGE, page * CHILD_PAGE + CHILD_PAGE),
+    [reading.children, page],
+  )
   const currentIds = React.useMemo(
-    () => new Set([reading.main?.id, ...reading.children.map((one) => one.id)].filter((one): one is string => one !== undefined)),
-    [reading],
+    () => new Set([reading.main?.id, ...visibleChildren.map((one) => one.id)].filter((one): one is string => one !== undefined)),
+    [reading.main?.id, visibleChildren],
   )
   const openings = useOverviewOpenings({ reading, currentIds })
   const cast = useOverviewCast({
     reading,
+    children: visibleChildren,
+    childTotal,
     mode: props.mode,
     stage: stage.stage,
     marks: stage.marks,
@@ -187,6 +212,7 @@ export function OverviewPane(props: {
   })
   const flights = useOverviewFlights({
     reading,
+    children: visibleChildren,
     mode: props.mode,
     brief: cast.brief,
     placement: cast.placement,
@@ -200,6 +226,7 @@ export function OverviewPane(props: {
   const fresh = useOverviewFresh({ reading })
   useOverviewCastCommit({
     reading,
+    children: visibleChildren,
     placement: cast.placement,
     boxesRef: cast.boxesRef,
     windowsRef: cast.windowsRef,
@@ -232,10 +259,16 @@ export function OverviewPane(props: {
       className={`superworker-overview${props.mode === 'brief' ? ' is-brief' : ''}${plain ? ' is-plain' : ' is-glow'}`}
       ref={stage.bodyRef}
     >
-      <OverviewRail visible={cast.placement.railVisible} legs={reading.legs} litId={litId} pick={props.pick ?? null} />
-      <div
-        className={`superworker-ofield${cast.settling ? ' is-settle' : ''}${flights.joining ? ' is-join' : ''}${handover.appearing ? ' is-first' : ''}`}
-        style={{
+      <OverviewRail visible={cast.placement.railVisible} top={cast.placement.railTop} legs={reading.legs} litId={litId} pick={props.pick ?? null} />
+      {/* On the narrowest stage the rail is a row above the scroll frame, not a layer over it: the
+       * scrolling viewport starts below the rail's band and the field is shifted up by the same
+       * distance, so scrolled content is clipped by the frame instead of passing under the bars. */}
+      <div className="superworker-oscroll" style={cast.placement.railTop ? { top: RAIL_TOP_BAND } : undefined}>
+        <div
+          className={`superworker-ofield${cast.settling ? ' is-settle' : ''}${flights.joining ? ' is-join' : ''}${handover.appearing ? ' is-first' : ''}`}
+          style={{
+            height: cast.placement.fieldHeight,
+          ...(cast.placement.railTop ? { marginTop: -RAIL_TOP_BAND } : {}),
           /* The field is the stage's own frame — the sheet lays it over the whole stage — and the
            * boxes inside it are already in stage coordinates. Writing the field's own left/top here
            * as well would add that offset a second time. */
@@ -247,8 +280,8 @@ export function OverviewPane(props: {
           '--superworker-child-foot': `${CHILD_FOOT}px`,
           '--superworker-feed-left': `${FEED_LEFT}px`,
           '--superworker-feed-right': `${FEED_RIGHT}px`,
-        } as React.CSSProperties}
-      >
+          } as React.CSSProperties}
+        >
         <OverviewLinks links={flights.links} flow={!plain} />
         {stage.measured && reading.main !== null ? (
           <WindowPane
@@ -265,6 +298,7 @@ export function OverviewPane(props: {
             brief={cast.linesOf(reading.main)}
             now={props.now}
             go={props.go}
+            host={props.hosts?.[reading.main.id]}
           />
         ) : null}
         {stage.measured && reading.main !== null && mainBroken && props.onRetry !== undefined ? (
@@ -284,7 +318,7 @@ export function OverviewPane(props: {
             {props.retryLabel ?? '↻'}
           </button>
         ) : null}
-        {reading.children.map((one) => {
+        {visibleChildren.map((one) => {
           /* The box comes from the cast by id, never from the child's index: a window still folding
            * holds the slot it stood in, so the survivors keep the boxes they drew with. */
           const box = cast.boxOf(one.id)
@@ -308,6 +342,7 @@ export function OverviewPane(props: {
               brief={cast.linesOf(one)}
               now={props.now}
               go={props.go}
+              host={props.hosts?.[one.id]}
             />
           )
         })}
@@ -332,6 +367,7 @@ export function OverviewPane(props: {
               brief={cast.linesOf(window)}
               now={props.now}
               go={props.go}
+              host={props.hosts?.[id]}
             />
           )
         })}
@@ -355,6 +391,10 @@ export function OverviewPane(props: {
             go={null}
           />
         ))}
+        {cast.placement.pager === undefined || childTotal <= CHILD_PAGE ? null : (
+          <OverviewPager box={cast.placement.pager} page={page} perPage={CHILD_PAGE} total={childTotal} onPage={goPage} />
+        )}
+        </div>
       </div>
       {/* The drawing's own switch, on the pane's corner: it stands over the field and never in it —
           the field is the windows' painting layer and takes no pointer, so a control inside it would

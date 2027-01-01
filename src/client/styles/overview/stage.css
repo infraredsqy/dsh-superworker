@@ -36,18 +36,28 @@
   container-type: inline-size;
 }
 
-/* The stage's frame: it covers the stage whole, so a window's box — already stated in stage
- * coordinates by `overview-geom.ts` — lands where the reading says without the offset being added a
- * second time. Its own box is never inline; the panes inside it are.
- *
- * The field is the painting layer and may not be touched: the rail drawn behind it is the line's
- * switch, and the windows inside it are the press targets. The field stands later in the drawing,
- * so it covers the rail's whole lane — a frame that answered the pointer would swallow every press
- * on a bar and the rail would be a picture of a switch. Each piece that really answers a press says
- * so on its own rule. */
-.superworker-page .superworker-ofield {
+/* The stage's scrolling frame: the windows stand in stage coordinates inside the field, and a
+ * stacked scene taller than the stage scrolls here — the page body never does. Its own box is the
+ * stage's, so nothing changes for the wide stage that always fits. */
+.superworker-page .superworker-oscroll {
   position: absolute;
   inset: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable both-edges;
+}
+
+/* The painting layer inside the scroll frame: the field's height is the geometry's (at least the
+ * stage, or the stacked scene's full content when it scrolls). The rail and the drawing's switch
+ * stand outside it and stay put while the windows scroll.
+ *
+ * The field is the painting layer and may not be touched: the rail drawn behind it is the line's
+ * switch, and the windows inside it are the press targets. Each piece that really answers a press
+ * says so on its own rule. */
+.superworker-page .superworker-ofield {
+  position: relative;
+  width: 100%;
   pointer-events: none;
 }
 
@@ -235,31 +245,69 @@
 }
 
 /* ---- The node rail -------------------------------------------------------- */
-/* One bar per step of the line still on the table, in the reading's order; the one the stage is
- * drawing is the lit one. The rail is a switch, never an index: a press on a bar moves the stage to
- * that step, so each bar is its own button. A bar carries no word — the nameplate on the stage names
- * the step being read — and the button is the bar's own hit area, which the 2px rule could never be
- * on its own: the padding is what a finger lands on, and the ground between two bars stays the 9px
- * the design keeps (2px rule + 8px padding + 1px gap). The warn ink is the person gate's, the break's
- * ink is work owed with nobody on it, and the ink of the lit bar is simply ink: one fact per ink. The
- * lane the bars keep is the geometry's (`RAIL_LANE`); the bars only fill it. */
+/* One fixed short rule per step of the line still on the table; the one the stage is drawing is the
+ * lit one and a step longer. The rail is a switch, never an index: a press on a bar moves the stage
+ * to that step. The bars keep a fixed length whatever the children column holds — a subagent
+ * arriving, leaving or paging never moves one. The run ink is the step being worked, the warn ink a
+ * person's gate, the break ink work owed with nobody on it; a step this machine cannot read keeps
+ * the dashed rule. On the narrowest stage the rail lifts to a horizontal row above the windows
+ * (`is-top`), centred on the stage, and the geometry reserves that row's height. */
 .superworker-page .superworker-orail {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 3px;
   align-items: flex-start;
-  padding: 10px 0;
+  left: 8px;
+  z-index: 2;
+  /* Many legs never push the rail out of the stage: a long vertical rail scrolls inside its own
+   * column (the wheel is the rail's; the scrollbar stays hidden, as V15's does), and a long
+   * horizontal rail shrinks its buttons to a floor and then scrolls. */
+  max-height: calc(100% - 20px);
+  max-width: calc(100% - 16px);
+  overflow: auto;
+  scrollbar-width: none;
 }
+.superworker-page .superworker-orail::-webkit-scrollbar { display: none; }
 .superworker-page .superworker-orail button {
-  display: block;
+  display: flex;
+  align-items: center;
+  width: 40px;
+  height: 25px;
+  padding: 0 0 0 8px;
+  box-sizing: border-box;
   border: 0;
   margin: 0;
-  padding: 4px 0;
   background: none;
   cursor: pointer;
+  flex: none;
+}
+.superworker-page .superworker-orail.is-top {
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  /* The narrow stage's rail is a grid of tracks that are 40px with room and shrink toward the 24px
+   * floor when the line is long; past that floor the row scrolls rather than leaving the stage. */
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(24px, 40px);
+  gap: 1px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  max-width: calc(100% - 14px);
+}
+.superworker-page .superworker-orail.is-top button {
+  width: auto;
+  min-width: 0;
+  height: 30px;
+  padding: 0;
+  justify-content: center;
+}
+.superworker-page .superworker-orail.is-top b {
+  max-width: 20px;
 }
 .superworker-page .superworker-orail button:disabled {
   cursor: default;
@@ -272,8 +320,8 @@
 }
 .superworker-page .superworker-orail b {
   display: block;
-  height: 2px;
-  border-radius: 1px;
+  height: 3px;
+  border-radius: 3px;
   background: var(--superworker-ink-rail);
 }
 /* A step this machine's list does not hold: the bar stands — the record says the step is on the
@@ -296,4 +344,43 @@
 }
 .superworker-page .superworker-orail button.is-broken b {
   background: var(--superworker-state-fail);
+}
+
+/* ---- The child pager ------------------------------------------------------ */
+/* Under the column on a wide stage, above the children when stacked. The box is the geometry's; the
+ * two steps are quiet buttons and the range is a reading in tabular figures. */
+.superworker-page .superworker-ochildnav {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--dsw-alias-label-tertiary);
+  font: var(--dsw-font-xxs-12);
+  font-variant-numeric: tabular-nums;
+  pointer-events: auto;
+}
+.superworker-page .superworker-ochildnav-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: none;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+.superworker-page .superworker-ochildnav-step:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent);
+  color: var(--dsw-alias-label-primary);
+}
+.superworker-page .superworker-ochildnav-step:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.superworker-page .superworker-ochildnav-label {
+  white-space: nowrap;
 }

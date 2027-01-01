@@ -26,15 +26,18 @@ import {
   layoutRing,
   railBarWidth,
   type OverviewBox,
+  type PagerBox,
   type OverviewSpill,
 } from './overview-geom.ts'
 import { useT } from '../seams/locale.ts'
 import { CheckGlyph, FaultGlyph, PauseGlyph } from '../shared/marks.tsx'
+import { HostGlyph } from '../shared/hosts.tsx'
 import { useRowPress } from '../shared/widgets.tsx'
 import { elapsedOf, faultWordOf, readingsOf } from '../shared/words.ts'
 import type { WordKey } from '../locales/index.ts'
 import { briefLineOf } from '../shared/brief.ts'
 import { rowKeyOf, type OverviewTie, type WindowGo } from './overview-motion.ts'
+import { nameplateMetaOf } from './overview-nameplate.ts'
 
 const ROW_WORDS: Readonly<Record<OverviewRowKind, WordKey>> = {
   input: 'overview.row.input',
@@ -356,6 +359,9 @@ export function WindowPane(props: {
   readonly verdict?: boolean
   /** Where a press on this window goes; null when nothing on this machine may be pressed. */
   readonly go: WindowGo | null
+  /** The host word the record names for this window's conversation, when the shell handed one in.
+   *  Absent when the record names none — no mark is drawn, never a guessed one. */
+  readonly host?: string | undefined
 }): React.ReactElement {
   const t = useT()
   const { box, window: pane } = props
@@ -435,6 +441,28 @@ export function WindowPane(props: {
    * one at a person's gate, where the gate's own breath is already the mark. */
   const moving = !atGate && pane.settled !== true
   const ring = !props.main && moving ? layoutRing({ width: box.width }) : undefined
+  /* The state's own word beside the host: the person's gate first, then the record's delivery, then
+   * the conversation still being worked. A break says its word in the fault line, and a window that
+   * merely went quiet has no word to claim. */
+  const stateWord = atGate
+    ? t('state.shelved')
+    : handed
+      ? t('state.done')
+      : broken
+        ? null
+        : moving
+          ? t('state.running')
+          : null
+  /* The nameplate's meta line, in the one order a reader learns it: the host the record names for
+   * this conversation, then the state word, the reading and the fault word — each only when it has
+   * something to say. The list is a value, assembled by a pure helper, so the order and the
+   * no-guessing rule can be held on their own. */
+  const meta = nameplateMetaOf({
+    host: props.host,
+    stateWord,
+    readings,
+    faultWord: broken ? t(faultWordOf(pane.ending)) : null,
+  })
   /* A window that just joined grows out of the point it came from: how far it must travel to stand
    * where the geometry puts it, and how small it starts on the way. A child grows from the dispatch
    * row that opened it; the main window and any unanchored child have no source and only fade. The
@@ -519,10 +547,23 @@ export function WindowPane(props: {
             <p className="superworker-oplate-t">
               <span className="superworker-oplate-n">{pane.title ?? ''}</span>
             </p>
-            {readings === null && !broken ? null : (
+            {meta.length === 0 ? null : (
               <p className="superworker-oplate-m">
-                {readings === null ? null : <span>{readings}</span>}
-                {broken ? <span className="superworker-ofault-word">{t(faultWordOf(pane.ending))}</span> : null}
+                {meta.map((item) => (
+                  item.kind === 'host' ? (
+                    <span key={item.kind} className="superworker-oplate-host">
+                      <HostGlyph host={props.host} size={14} />
+                      <span>{item.text}</span>
+                    </span>
+                  ) : (
+                    <span
+                      key={item.kind}
+                      className={item.kind === 'state' ? 'superworker-ostate' : item.kind === 'fault' ? 'superworker-ofault-word' : undefined}
+                    >
+                      {item.text}
+                    </span>
+                  )
+                ))}
               </p>
             )}
           </div>
@@ -532,6 +573,7 @@ export function WindowPane(props: {
         </div>
       ) : (
         <div className="superworker-ohead" style={{ right: HEAD_RIGHT }}>
+          <BranchGlyph />
           <span className="superworker-ohead-t">{pane.title ?? ''}</span>
           {readings === null ? null : <span className="superworker-ohead-r">{readings}</span>}
           <span className="superworker-num">{elapsedOf(t, spanOf(pane, props.now, props.verdict === false))}</span>
@@ -600,11 +642,19 @@ export function OverviewRail(props: {
   readonly legs: OverviewReading['legs']
   readonly litId: string | undefined
   readonly pick: ((session: string) => void) | null
+  /** Whether the rail stands as a horizontal row above the windows (the narrowest stage). */
+  readonly top?: boolean
 }): React.ReactElement | null {
   if (!props.visible) return null
+  /* The items waiting on a person sort first, the rest keeping the line's own order: a gate is the
+   * one step a reader has to act on, so it must not have to be found among the running ones. */
+  const ordered = props.legs
+    .map((one, index) => ({ one, index }))
+    .sort((a, b) => Number(b.one.waiting === true) - Number(a.one.waiting === true) || a.index - b.index)
+    .map(({ one }) => one)
   return (
-    <div className="superworker-orail" style={{ left: RAIL_LEFT }}>
-      {props.legs.map((one) => {
+    <div className={`superworker-orail${props.top === true ? ' is-top' : ''}`} style={props.top === true ? undefined : { left: RAIL_LEFT }}>
+      {ordered.map((one) => {
         const on = one.id === props.litId
         const pick = props.pick
         /* A bar the stage can be moved to is the line's switch; a bar whose conversation this
@@ -627,14 +677,13 @@ export function OverviewRail(props: {
               one.waiting === true ? 'is-need' : '',
               one.alert === true ? 'is-broken' : '',
             ].filter((word) => word.length > 0).join(' ')}
-            style={{ width: railBarWidth(one.rows, on) }}
             title={one.title ?? undefined}
             aria-label={one.title ?? undefined}
             aria-current={on ? 'true' : undefined}
             disabled={press === undefined}
             onClick={press}
           >
-            <b aria-hidden="true" />
+            <b aria-hidden="true" style={{ width: railBarWidth(one.rows, on) }} />
           </button>
         )
       })}
@@ -686,6 +735,81 @@ export function SpillMark(props: {
     >
       {Array.from({ length: SPILL_DOTS }, (_, dot) => <i key={dot} />)}
       <span className="superworker-num">{`+${props.hiddenChildren}`}</span>
+    </div>
+  )
+}
+
+/** The dispatch's own fork: the mark a child window's title line carries, the same drawing the
+ *  dispatch row wears in the feed's own mark set. */
+function BranchGlyph(): React.ReactElement {
+  return (
+    <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+      <path d="M3.2 2.4v7.2M3.2 6h3a2 2 0 0 0 2-2V2.8M3.2 6h3a2 2 0 0 1 2 2v1.2" fill="none" stroke="currentColor" strokeWidth="1" strokeLinecap="round" />
+      <circle cx="8.2" cy="2.6" r="1.2" fill="currentColor" />
+      <circle cx="8.2" cy="9.4" r="1.2" fill="currentColor" />
+    </svg>
+  )
+}
+
+/** One chevron for the pager's two steps. */
+function PageGlyph(props: { readonly back: boolean }): React.ReactElement {
+  return (
+    <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+      <path
+        d={props.back ? 'M7.4 2.6 3.8 6l3.6 3.4' : 'M4.6 2.6 8.2 6 4.6 9.4'}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
+/**
+ * The child pager: which slice of the children the column draws, and how many there are in all. The
+ * box is the geometry's; a page's long list is reached by these two steps, never by widening the
+ * column or leaving a child unreadable.
+ */
+export function OverviewPager(props: {
+  readonly box: PagerBox
+  readonly page: number
+  readonly perPage: number
+  readonly total: number
+  readonly onPage: (page: number) => void
+}): React.ReactElement {
+  const t = useT()
+  const from = props.page * props.perPage + 1
+  const to = Math.min(props.total, props.page * props.perPage + props.perPage)
+  const canBack = props.page > 0
+  const canNext = to < props.total
+  return (
+    <div
+      className="superworker-ochildnav"
+      style={{ left: props.box.left, top: props.box.top, width: props.box.width, height: props.box.height }}
+    >
+      <button
+        type="button"
+        className="superworker-ochildnav-step"
+        disabled={!canBack}
+        aria-label={t('overview.child.prev')}
+        onClick={() => { if (canBack) props.onPage(props.page - 1) }}
+      >
+        <PageGlyph back />
+      </button>
+      <span className="superworker-ochildnav-label" role="status">
+        {t('overview.child.range', { from, to, total: props.total })}
+      </span>
+      <button
+        type="button"
+        className="superworker-ochildnav-step"
+        disabled={!canNext}
+        aria-label={t('overview.child.next')}
+        onClick={() => { if (canNext) props.onPage(props.page + 1) }}
+      >
+        <PageGlyph back={false} />
+      </button>
     </div>
   )
 }

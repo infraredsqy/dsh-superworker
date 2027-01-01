@@ -68,13 +68,17 @@ export interface OverviewCast {
  */
 export function useOverviewCast(options: {
   readonly reading: OverviewReading
+  /** The children this page draws; a child on another page is not on this stage. */
+  readonly children: readonly OverviewWindow[]
+  /** How many children the reading holds in all — the pager counts these, not only this page's. */
+  readonly childTotal: number
   readonly mode: OverviewMode
   readonly stage: StageSize
   readonly marks: TimedMarks
   readonly currentIds: ReadonlySet<string>
   readonly provisional: ReadonlySet<string>
 }): OverviewCast {
-  const { reading, mode, stage, marks, currentIds, provisional } = options
+  const { reading, children: shown, childTotal, mode, stage, marks, currentIds, provisional } = options
   /* The concise drawing's lines, per window, off the very rows the full drawing draws: folded once
    * per beat, and the switch picks which list is counted. `running` is the window's own liveness — a
    * conversation that stopped has no open step, so its last line says what it did rather than what it
@@ -83,7 +87,7 @@ export function useOverviewCast(options: {
   const brief = React.useMemo((): ReadonlyMap<string, readonly BriefRow[]> => {
     if (mode !== 'brief') return NO_BRIEF
     const out = new Map<string, readonly BriefRow[]>()
-    for (const one of [reading.main, ...reading.children]) {
+    for (const one of [reading.main, ...shown]) {
       if (one === null) continue
       out.set(one.id, briefRowsOf({ rows: one.rows, running: one.settled !== true }))
     }
@@ -95,7 +99,7 @@ export function useOverviewCast(options: {
    * a step that fits in one line is a window one line tall. */
   const drawn = React.useMemo((): ReadonlyMap<string, number> => {
     const out = new Map<string, number>()
-    for (const one of [reading.main, ...reading.children]) {
+    for (const one of [reading.main, ...shown]) {
       if (one === null) continue
       if (provisional.has(one.id) && one.rows.length === 0) {
         out.set(one.id, READING_CAPACITY)
@@ -242,7 +246,7 @@ export function useOverviewCast(options: {
    * drops the window re-measured every survivor on the fold's own first frame: the pane shrank in a
    * room that had already moved around it, which is the tear a reader saw. */
   const cast = React.useMemo((): readonly CastEntry[] => {
-    const live = reading.children.map((one) => ({ id: one.id, rows: drawn.get(one.id) ?? one.rows.length }))
+    const live = shown.map((one) => ({ id: one.id, rows: drawn.get(one.id) ?? one.rows.length }))
     const held = leavingIds.filter((id) => !live.some((one) => one.id === id))
     if (held.length === 0) return live
     const out: CastEntry[] = []
@@ -270,7 +274,7 @@ export function useOverviewCast(options: {
       if (rows !== undefined) out.push({ id, rows })
     }
     return out
-  }, [reading, leavingIds, castBefore, heldRows, drawn])
+  }, [shown, leavingIds, castBefore, heldRows, drawn])
 
   /* The row counts of the windows that have just left, read off their frozen readings while the refs
    * still name the beat they left on: the cast's last loop draws a held slot the previous cast never
@@ -318,8 +322,8 @@ export function useOverviewCast(options: {
    * draws no child at all still keeps it while there is a second step to move to. */
   const legCount = reading.legs.length
   const placement = React.useMemo(
-    () => layoutOverview({ stage, mainRows, childRows, legCount }),
-    [stage, mainRows, childRows, legCount],
+    () => layoutOverview({ stage, mainRows, childRows, legCount, childTotal }),
+    [stage, mainRows, childRows, legCount, childTotal],
   )
   /* Where a window stands, by id: the cast is the column's own order, so a survivor keeps the box it
    * drew with and a folded window keeps the one it is folding in. */
@@ -364,6 +368,8 @@ export function useOverviewCast(options: {
  */
 export function useOverviewCastCommit(options: {
   readonly reading: OverviewReading
+  /** The children this page drew: the only children whose boxes this beat records. */
+  readonly children: readonly OverviewWindow[]
   readonly placement: OverviewPlacement
   readonly boxesRef: React.RefObject<Map<string, OverviewBox>>
   readonly windowsRef: React.RefObject<Map<string, OverviewWindow>>
@@ -384,7 +390,7 @@ export function useOverviewCastCommit(options: {
   readonly forgetFlights: (ids: Iterable<string>) => void
 }): void {
   const {
-    reading, placement, boxesRef, windowsRef, currentIds, mainId, heldIds, mainBefore,
+    reading, children, placement, boxesRef, windowsRef, currentIds, mainId, heldIds, mainBefore,
     arrivedNow, arrivedOnce, leaving, joined, openings, openingMarks, lastRowKeyRef,
     setHeldIds, setHeldMain, resetFlights, forgetFlights,
   } = options
@@ -399,13 +405,13 @@ export function useOverviewCastCommit(options: {
       boxesRef.current.set(reading.main.id, placement.main)
       windowsRef.current.set(reading.main.id, reading.main)
     }
-    reading.children.forEach((one, i) => {
+    children.forEach((one, i) => {
       const box = placement.children[i]
       if (box === undefined) return
       boxesRef.current.set(one.id, box)
       windowsRef.current.set(one.id, one)
     })
-  }, [reading, placement])
+  }, [reading, children, placement])
 
   React.useEffect(() => {
     setHeldIds((stood) => (sameList([...stood], [...currentIds]) ? stood : currentIds))

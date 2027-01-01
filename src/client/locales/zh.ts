@@ -885,6 +885,11 @@ export const zh = {
   'overview.draw.aria': '这一步怎么画',
   'overview.draw.full': '完整',
   'overview.draw.brief': '简洁',
+  /* The child pager: how many child conversations the column draws at once, the two steps, and the
+   * range the reader is looking at. The word is the one the prototype's stage uses. */
+  'overview.child.prev': '上一组',
+  'overview.child.next': '下一组',
+  'overview.child.range': '子代理 {from}–{to} / {total}',
   /* A step said in one line. Every word below is DSH's own — `message.stepProcess.*` in `ui-chat`'s
    * locale table — quoted as it stands, so a collapsed step in the harness's conversation and a step
    * on this stage say the same thing. `done` is what a finished step did; `run` is what the step being

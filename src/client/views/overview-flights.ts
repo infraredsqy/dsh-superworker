@@ -23,6 +23,8 @@ export interface OverviewFlights {
 
 export function useOverviewFlights(options: {
   readonly reading: OverviewReading
+  /** The children this page draws; a child on another page is not on this stage. */
+  readonly children: readonly OverviewWindow[]
   readonly mode: OverviewMode
   readonly brief: ReadonlyMap<string, readonly BriefRow[]>
   readonly placement: OverviewPlacement
@@ -33,7 +35,7 @@ export function useOverviewFlights(options: {
   readonly currentIds: ReadonlySet<string>
   readonly arrivedNow: readonly string[]
 }): OverviewFlights {
-  const { reading, mode, brief, placement, boxOf, windowsRef, boxesRef, leavingIds, currentIds, arrivedNow } = options
+  const { reading, children: shown, mode, brief, placement, boxOf, windowsRef, boxesRef, leavingIds, currentIds, arrivedNow } = options
   /* The flight each window is already flying, read once on the beat it joins and never re-read while
    * it travels.
    *
@@ -94,7 +96,7 @@ export function useOverviewFlights(options: {
       const line = rowIndex < 0 ? -1 : lineOf(rowIndex)
       items.push({ id, child: box, rowIndex: line < 0 ? undefined : line })
     }
-    reading.children.forEach((child) => {
+    shown.forEach((child) => {
       const box = boxOf(child.id)
       if (box !== undefined) add(child.id, child, box)
     })
@@ -107,7 +109,7 @@ export function useOverviewFlights(options: {
       items,
       rowCount: lines === null ? main.rows.length : lines.length,
     })
-  }, [reading, placement, boxOf, leavingIds, currentIds, brief, mode])
+  }, [reading, shown, placement, boxOf, leavingIds, currentIds, brief, mode])
 
   /* Which windows joined on this beat, and the point each grew from — the line's own leaving point,
    * so the tie and the growth agree by construction. The main window is never one of them: it is the
@@ -134,7 +136,7 @@ export function useOverviewFlights(options: {
    * already flying — and it lands before the paint, so the frame the joiner is first drawn in is
    * the frame that carries the flight. */
   React.useLayoutEffect(() => {
-    for (const one of reading.children) {
+    for (const one of shown) {
       if (flying.has(one.id)) continue
       if (!arrivedNow.includes(one.id) && !joined.held.has(one.id)) continue
       const box = boxOf(one.id)
@@ -152,7 +154,7 @@ export function useOverviewFlights(options: {
         return next
       })
     }
-  }, [reading, arrivedNow, flying, joined.held, births, boxOf])
+  }, [shown, arrivedNow, flying, joined.held, births, boxOf])
 
   const resetFlights = React.useCallback((): void => {
     setFlying((stood) => (stood.size === 0 ? stood : new Map<string, Flight>()))

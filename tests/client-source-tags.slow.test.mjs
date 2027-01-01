@@ -3,8 +3,9 @@
  *
  * What is locked: a cell the record gives a source wears one quiet tag with the locale's word for
  * that source — on the list's row and on the map's card alike — and a cell the plan itself named
- * wears none; and the window nameplate's `weight · mode` slot says the source word in the mode
- * word's place when the record gives the cell a source. The words are read off the locale table
+ * wears none; and the window nameplate's meta line keeps the running state word in its own slot
+ * while the `weight · mode` readings slot says the source word in the mode word's place when the
+ * record gives the cell a source. The words are read off the locale table
  * rather than spelled here, so the copy can move without this file moving; the zh table is the
  * environment's own (the boot attaches no locale service, so the bundled fallback speaks).
  *
@@ -106,25 +107,50 @@ const snapshot = () => ({
   byId: { m1: { id: 'm1', running: true, retainedBy: { mainView: 1 }, displayTitle: 'the main conversation' } },
 })
 
-/** Boot the stage, pin its box, and return the main window's readings line, or null when none is drawn. */
-async function nameplateReadings(record) {
-  let line = null
+/** Boot the stage, pin its box, and read the main window's meta line by slot: each child span's
+ * slot (host / state / readings / fault), its words, and whether it carries markup of its own.
+ * The line count and any badge inside it are facts too — the tests below judge both. */
+async function nameplateMeta(record) {
+  let meta = null
   await withMountedPanel({ record, useSessions: (select) => select(snapshot()) }, async (mounted) => {
     await stageAt(mounted, 1024, 720)
-    const found = mounted.container.querySelector('.superworker-oplate-m')
-    line = found === null ? null : found.textContent
+    const lines = [...mounted.container.querySelectorAll('.superworker-oplate-m')]
+    const line = lines.length === 1 ? lines[0] : null
+    meta = {
+      lines: lines.length,
+      badges: line === null ? 0 : line.querySelectorAll('.superworker-mtag').length,
+      slots: line === null ? [] : [...line.children].map((span) => ({
+        slot: span.classList.contains('superworker-ostate')
+          ? 'state'
+          : span.classList.contains('superworker-oplate-host')
+            ? 'host'
+            : span.classList.contains('superworker-ofault-word')
+              ? 'fault'
+              : 'readings',
+        text: span.textContent,
+        elements: span.children.length,
+      })),
+    }
   })
-  return line
+  return meta
 }
 
 test('the nameplate slot: a source word stands in the mode word\'s place when the record gives the cell a source', { skip: bundleSkip }, async () => {
-  const readings = await nameplateReadings(stageRecord('review'))
-  assert.equal(readings, `${word('overview.weight.standard')} · ${word('source.review')}`,
-    'the source replaces the mode word in the same slot — no second line, no badge')
+  const meta = await nameplateMeta(stageRecord('review'))
+  assert.equal(meta.lines, 1, 'the source word added a second meta line')
+  assert.equal(meta.badges, 0, 'the source word was drawn as a badge inside the nameplate')
+  assert.deepEqual(meta.slots, [
+    { slot: 'state', text: word('state.running'), elements: 0 },
+    { slot: 'readings', text: `${word('overview.weight.standard')} · ${word('source.review')}`, elements: 0 },
+  ], 'the running word keeps its own state slot and the source replaces the mode word in the same reading slot — no badge in the slot, no second line')
 })
 
 test('the nameplate slot: a cell the plan itself named keeps the mode word', { skip: bundleSkip }, async () => {
-  const readings = await nameplateReadings(stageRecord(undefined))
-  assert.equal(readings, `${word('overview.weight.standard')} · ${word('overview.mode.auto')}`,
-    'no source in the record means the mode word stays — nothing is drawn for what the record does not have')
+  const meta = await nameplateMeta(stageRecord(undefined))
+  assert.equal(meta.lines, 1, 'the nameplate drew a second meta line')
+  assert.equal(meta.badges, 0, 'a source badge appeared for a record that names no source')
+  assert.deepEqual(meta.slots, [
+    { slot: 'state', text: word('state.running'), elements: 0 },
+    { slot: 'readings', text: `${word('overview.weight.standard')} · ${word('overview.mode.auto')}`, elements: 0 },
+  ], 'no source in the record means the mode word stays in the reading slot, beside the running word and nothing else')
 })
