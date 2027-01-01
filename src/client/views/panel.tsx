@@ -177,6 +177,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * reader's hand. */
   const [viewMemory] = React.useState(() => readViewMemory())
   const [tab, setTab] = React.useState<ViewId>(viewMemory.lastTab)
+  const host: PanelHost = props.host ?? 'dsh'
   const disabledViews = React.useMemo(() => disabledViewsOf(stored.disabledPlugins), [stored.disabledPlugins])
   const effectiveTab: ViewId = disabledViews.has(tab) ? 'overview' : tab
   React.useEffect(() => {
@@ -212,6 +213,10 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     windows: props.windows,
     sessions: props.sessions,
     ownSession: props.ownSession,
+    /* The driving host behind the dispatch plan: on this machine's own harness the relay's switch
+     * is the settings document's answer — the same field the relay reads — while a foreign seat's
+     * driving host is the app the seat runs in, never a document field of another host. */
+    drivingHost: host === 'dsh' ? stored.dispatchHost : host,
     tab,
   })
   const {
@@ -244,7 +249,6 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     updateSource.getSnapshot,
     updateSource.getSnapshot,
   )
-  const host: PanelHost = props.host ?? 'dsh'
   /* The cell whose open-session write is in flight: that cell's own action stands disabled until
    * the write settles, success or refusal alike — settling a round takes the model minutes, and a
    * second click inside that window would open a second session on the same cell. The

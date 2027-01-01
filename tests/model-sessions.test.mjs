@@ -11,7 +11,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bornInSessionOf, readRelayFaultsMap, readSessions, runSessionOf, strandedCycleOf } from '../src/model/index.ts'
+import { bornInSessionOf, readRelayFaultsMap, readRunHosts, readSessions, runHostOf, runSessionOf, strandedCycleOf } from '../src/model/index.ts'
 import { momentTextOrder } from '../src/model/fields.ts'
 
 test('the working session is the run entry, whatever the discussion says and whenever it happened', () => {
@@ -93,6 +93,66 @@ test('an unparsable one: that cell is skipped, the rest read on', () => {
 
 test('a layer with no note at all: an empty one comes back', () => {
   assert.deepEqual(readSessions({}), {})
+})
+
+/* ---- the platform a round ran on: the winning run entry's own host --------- */
+
+test('the host travels with the winning entry: session and platform come from one row, never two', () => {
+  const note = {
+    discussion: [{ session: 'session-talk', host: 'antigravity', at: '2026-10-19T01:00:00Z' }],
+    run: [{ session: 'session-run', host: 'antigravity', at: '2026-10-18T17:59:44Z' }],
+  }
+  assert.equal(runSessionOf(note), 'session-run')
+  assert.equal(runHostOf(note), 'antigravity')
+})
+
+test('the discussion\'s host is not the work\'s platform, and a run without one stays unknown', () => {
+  /* The note was created in a conversation on another platform; the cell itself was never
+     dispatched. No platform may be borrowed from the birthplace. */
+  const neverStarted = {
+    v: 1,
+    discussion: [{ session: 'session-created-me', host: 'codex', at: '2026-11-19T21:13:15Z' }],
+    run: [],
+  }
+  assert.equal(runHostOf(neverStarted), undefined)
+
+  /* A word naming nothing (blank) is no word: unknown, not the driving host. */
+  assert.equal(runHostOf({ run: [{ session: 'session-run', host: '   ' }] }), undefined)
+  assert.equal(runHostOf({ run: [{ session: 'session-run' }] }), undefined)
+  assert.equal(runHostOf({ run: [{ session: 'session-run', host: 7 }] }), undefined)
+})
+
+test('a retry opens a later round: the latest entry answers for the work now, session and host together', () => {
+  /* First round ran here; the retry was dispatched to another platform and opened a later
+     session. The retry's row is the winning one, so its host is the one that answers — the
+     earlier row's word never rides along as history pretending to be current. */
+  const note = {
+    v: 1,
+    discussion: [],
+    run: [
+      { session: 'session-first', host: 'dsh', at: '2026-10-17T00:00:00Z' },
+      { session: 'session-retry', host: 'antigravity', at: '2026-10-18T00:00:00Z' },
+    ],
+  }
+  assert.equal(runSessionOf(note), 'session-retry')
+  assert.equal(runHostOf(note), 'antigravity')
+})
+
+test('readRunHosts reads the layer like readSessions does: one node per file, unparsable skipped, absent host absent', () => {
+  const out = readRunHosts({
+    'n-1.json': JSON.stringify({ run: [{ session: 's-1', host: 'dsh' }] }),
+    'n-2.json': JSON.stringify({ run: [{ session: 's-2' }] }),
+    'n-3.json': JSON.stringify({ discussion: [{ session: 's-3', host: 'codex' }] }),
+    'n-4.json': 'not json',
+  })
+  assert.deepEqual(out, { 'n-1': 'dsh' })
+})
+
+test('the host word is the record\'s own: no case folding, no trimming into a brand', () => {
+  /* Folding a spelling into a brand is the display's judgment, made on the viewer's side; the
+     reading carries the word so the two judgments can never drift apart unnoticed. */
+  assert.equal(runHostOf({ run: [{ session: 's-1', host: 'DSH' }] }), 'DSH')
+  assert.equal(runHostOf({ run: [{ session: 's-1', host: 'somewhere-else' }] }), 'somewhere-else')
 })
 
 /* ---- the stranded dispatch: claim on disk, session gone ------------------ */

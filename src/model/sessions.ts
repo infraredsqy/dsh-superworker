@@ -29,8 +29,14 @@ function refsOf(note: Record<string, unknown>, kind: NoteKind): readonly unknown
   return Array.isArray(list) ? list : []
 }
 
+/** The entry one kind's walk settles on: the session id, and the host word beside it when the record wrote one. */
+interface WinningEntry {
+  readonly session: string
+  readonly host?: string | undefined
+}
+
 /**
- * The most recently opened session of **one** kind.
+ * The most recently opened entry of **one** kind, whole.
  *
  * The moment is the record's own moment text, and one record writes the same
  * moment in two shapes of it, so the two sides are compared as moments
@@ -38,20 +44,25 @@ function refsOf(note: Record<string, unknown>, kind: NoteKind): readonly unknown
  * timestamps above unparseable text, and the texts' own order when neither does). The kinds are never ranked against
  * one another here: each answers its own question, and a caller asking for one
  * kind must not be handed the other simply because it came later.
+ *
+ * The host rides the entry so a session and the platform it ran on can never
+ * come from two different rows: the retry that opened a later round wrote its
+ * own entry, and its host is the one that answers for the work now.
  */
-function latestOfKind(note: unknown, kind: NoteKind): string | undefined {
+function latestEntryOf(note: unknown, kind: NoteKind): WinningEntry | undefined {
   const held = asRecord(note)
   if (held === undefined) return undefined
-  let best: { readonly session: string; readonly at: string } | undefined
+  let best: { readonly entry: WinningEntry; readonly at: string } | undefined
   for (const entry of refsOf(held, kind)) {
     const ref = asRecord(entry)
     if (ref === undefined) continue
     const session = ref.session
     if (typeof session !== 'string' || session.length === 0) continue
     const at = typeof ref.at === 'string' ? ref.at : ''
-    if (best === undefined || momentTextOrder(at, best.at) >= 0) best = { session, at }
+    const host = typeof ref.host === 'string' && ref.host.trim().length > 0 ? ref.host : undefined
+    if (best === undefined || momentTextOrder(at, best.at) >= 0) best = { entry: { session, host }, at }
   }
-  return best?.session
+  return best?.entry
 }
 
 /**
@@ -67,7 +78,25 @@ function latestOfKind(note: unknown, kind: NoteKind): string | undefined {
  * a cell that was never started must not wear another conversation's verdict.
  */
 export function runSessionOf(note: unknown): string | undefined {
-  return latestOfKind(note, 'run')
+  return latestEntryOf(note, 'run')?.session
+}
+
+/**
+ * The platform the winning `run` entry names as its host, verbatim; `undefined`
+ * when the record wrote no host word for it.
+ *
+ * This is the fact the reading keeps unknown on purpose: an entry the record
+ * wrote before hosts were recorded names no platform, and inventing the driving
+ * host here would dress an unknown as a known answer — the reader would take a
+ * guess for history. The routing side may default an absent host for its own
+ * bookkeeping; this reading reports what the record says and nothing more.
+ *
+ * The word travels as the record wrote it: which spellings name the same
+ * platform is a display judgment, made once in the client's identity layer and
+ * never here.
+ */
+export function runHostOf(note: unknown): string | undefined {
+  return latestEntryOf(note, 'run')?.host
 }
 
 /**
@@ -76,7 +105,7 @@ export function runSessionOf(note: unknown): string | undefined {
  * back to the conversation that created it — and nothing about the work.
  */
 export function bornInSessionOf(note: unknown): string | undefined {
-  return latestOfKind(note, 'discussion')
+  return latestEntryOf(note, 'discussion')?.session
 }
 
 /** One reading of a layer of notes: keys are node ids, values the one session the kind asked for. */
@@ -108,6 +137,16 @@ function readKind(
  */
 export function readSessions(notes: Readonly<Record<string, string>>): Readonly<Record<string, string>> {
   return readKind(notes, runSessionOf)
+}
+
+/**
+ * Read the same layer for the platform each node's latest round ran on: keys
+ * are node ids, values the host word the winning `run` entry carries. A node
+ * whose entry names no host is simply absent — the caller reads that absence as
+ * "this machine cannot say", never as "the driving host then".
+ */
+export function readRunHosts(notes: Readonly<Record<string, string>>): Readonly<Record<string, string>> {
+  return readKind(notes, runHostOf)
 }
 
 /**

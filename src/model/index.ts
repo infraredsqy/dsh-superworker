@@ -11,8 +11,10 @@ export type * from './contract.ts'
 export { readProject } from './project.ts'
 export { depthsOf, readDeps, readGraph } from './graph.ts'
 export { groupInstructions, readInstructions } from './instructions.ts'
-export { bornInSessionOf, readBirthplaces, readRelayFaultsMap, readSessions, runSessionOf, strandedCycleOf } from './sessions.ts'
+export { bornInSessionOf, readBirthplaces, readRelayFaultsMap, readRunHosts, readSessions, runHostOf, runSessionOf, strandedCycleOf } from './sessions.ts'
 export type { RelayFaultReading } from './sessions.ts'
+export { cycleHostOf, dispatchTargetOf, readCycleHosts, readDispatchTargets } from './dispatch.ts'
+export type { DispatchChainInputs, DispatchTargetReading, NodeHostOverride } from './dispatch.ts'
 export { owedSessions, readJudgement, readOverview } from './overview.ts'
 export type {
   JudgementInput,

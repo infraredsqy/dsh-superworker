@@ -84,7 +84,7 @@ export function rankOf(node: NodeReading): NodeRank {
  * walked (`cycleIds`) say where it has been, not who owns it now. A hold has not landed in `ownedBy`
  * yet when the claim is the newer fact, so a line in whose hand the cell is belongs to it as well.
  */
-export function ownersOf(node: NodeReading): readonly string[] {
+export function ownersOf(node: Pick<NodeReading, 'ownedBy' | 'heldBy'>): readonly string[] {
   const owners = [...node.ownedBy]
   for (const holder of node.heldBy) {
     if (!owners.includes(holder)) owners.push(holder)

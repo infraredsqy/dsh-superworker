@@ -99,6 +99,7 @@ test('a fully written settings document reads as those panel values', () => {
     configWidth: 1024,
     inboundDoor: false,
     requireExplicitModel: false,
+    dispatchHost: 'antigravity',
     checkUpdates: false,
     updateChannel: 'alpha',
     updateDismissedVersion: '0.2.0-alpha.3',
@@ -112,6 +113,7 @@ test('a fully written settings document reads as those panel values', () => {
     guideVersions: { core: 2, issue: 1 },
     inboundDoor: false,
     requireExplicitModel: false,
+    dispatchHost: 'antigravity',
     checkUpdates: false,
     updateChannel: 'alpha',
     updateDismissedVersion: '0.2.0-alpha.3',
@@ -165,6 +167,15 @@ test('sections that cannot be read fall back to the factory ones, the rest read 
   assert.equal(prefsFromSection({}).requireExplicitModel, true)
   assert.equal(prefsFromSection({ requireExplicitModel: false }).requireExplicitModel, false)
   assert.equal(prefsFromSection({ requireExplicitModel: 'off' }).requireExplicitModel, true)
+  /* The relay's own switch reads through under its own gate: both words it spells, the factory
+   * for a word it does not and for a missing one — the plan side reads the same field the relay
+   * itself reads, and never widens it. */
+  assert.equal(prefsFromSection({ dispatchHost: 'dsh' }).dispatchHost, 'dsh')
+  assert.equal(prefsFromSection({ dispatchHost: 'antigravity' }).dispatchHost, 'antigravity')
+  assert.equal(prefsFromSection({ dispatchHost: 'codex' }).dispatchHost, PANEL_PREF_DEFAULTS.dispatchHost)
+  assert.equal(prefsFromSection({ dispatchHost: 7 }).dispatchHost, PANEL_PREF_DEFAULTS.dispatchHost)
+  assert.equal(prefsFromSection({}).dispatchHost, PANEL_PREF_DEFAULTS.dispatchHost)
+  assert.equal(PANEL_PREF_DEFAULTS.dispatchHost, 'dsh')
   /* Legacy keys (`infoLevel`, `showMilestones`) are dead weight in an old document: they read as nothing rather than as a bad value. */
   assert.deepEqual(prefsFromSection({ infoLevel: 'lean' }), DEFAULT_PREFS)
   assert.deepEqual(prefsFromSection({ showMilestones: true }), DEFAULT_PREFS)

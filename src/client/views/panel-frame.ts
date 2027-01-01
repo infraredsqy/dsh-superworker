@@ -17,16 +17,20 @@ import {
   dispatchCycleOf,
   owedSessions,
   readBirthplaces,
+  readCycleHosts,
   readJudgement,
   readLastDone,
   readOverview,
   readProject,
   readReadyCycles,
   readRelayFaultsMap,
+  readDispatchTargets,
+  readRunHosts,
   readSessions,
   readStage,
   strandedCycleOf,
 } from '../../model/index.ts'
+import type { DispatchTargetReading } from '../../model/index.ts'
 import type { SuperworkerFrame, SuperworkerReading } from '../../host/contract.ts'
 import type { Load as LoadOf } from '../shared/outcome.ts'
 import type { PanelPort } from '../seams/data.ts'
@@ -72,6 +76,12 @@ const NO_TICKETS: Readonly<Record<string, string>> = Object.freeze({})
 /** The node ids carrying a non-empty `config.json` override when none have been read. */
 const NO_NODE_CONFIGS: ReadonlySet<string> = new Set<string>()
 
+/** The planned targets when no record has been read: no cell has a target at all. */
+const NO_TARGETS: Readonly<Record<string, DispatchTargetReading | null>> = Object.freeze({})
+
+/** The lines' host policies when no record has been read: no line states a host. */
+const NO_CYCLE_HOSTS: Readonly<Record<string, string>> = Object.freeze({})
+
 export interface FrameChannel {
   readonly load: FrameLoad
   readonly reading: SuperworkerReading | null
@@ -99,6 +109,14 @@ export interface FrameChannel {
   readonly stranded: Record<string, string>
   readonly relayFaults: ReturnType<typeof readRelayFaultsMap>
   readonly nodeConfigs: ReadonlySet<string>
+  /** The platform each cell's latest round really ran on, by node id, verbatim off the winning run entry; a cell whose entry names none is absent. */
+  readonly runHosts: Readonly<Record<string, string>>
+  /**
+   * Where each cell's next round will open, by node id — the routing chain's own judgment (`readDispatchTargets`),
+   * `null` where the chain cannot judge it (unassigned, disagreeing lines, an unread driving switch). The actual
+   * platform above and this plan are two answers to two questions; neither ever stands in for the other.
+   */
+  readonly dispatchTargets: Readonly<Record<string, DispatchTargetReading | null>>
   readonly notes: Readonly<Record<string, string>>
   readonly birthplaces: Readonly<Record<string, string>>
   readonly setPickedLeg: React.Dispatch<React.SetStateAction<string | null>>
@@ -152,6 +170,8 @@ export function useFrameChannel(options: {
   readonly windows: SessionWindows | undefined
   readonly sessions: unknown
   readonly ownSession: string | undefined
+  /** The driving host's dispatch switch, when this seat can read it; `undefined` keeps the chain's fallback leg honestly unread. */
+  readonly drivingHost?: string | undefined
   readonly tab: ViewId
 }): FrameChannel {
   const { port, sessionId, workspaceRoot, pickedNone, tab } = options
@@ -177,6 +197,7 @@ export function useFrameChannel(options: {
   const sessionsRead = sessions !== null
   const notes = React.useMemo(() => sessions === null ? NO_NOTES : readSessions(sessions.notes), [sessions])
   const birthplaces = React.useMemo(() => sessions === null ? NO_NOTES : readBirthplaces(sessions.notes), [sessions])
+  const runHosts = React.useMemo(() => sessions === null ? NO_NOTES : readRunHosts(sessions.notes), [sessions])
   const claims = sessions?.claims ?? NO_CLAIMS
   const tickets = sessions?.tickets ?? NO_TICKETS
   const relayFaultsRaw = React.useMemo(() => sessions === null ? undefined : sessions.relayFaults ?? {}, [sessions])
@@ -263,6 +284,17 @@ export function useFrameChannel(options: {
     }
     return out
   }, [project, claims, notes, alive, knownHere])
+
+  /* The planned dispatch target, judged once per reading from the routing chain's own facts: the
+   * lines' `host` policies travel whole in the records, the driving switch is handed in by the
+   * shell, and a cell's own override is read where it is displayed (the inspector's own config
+   * read). One judgment here, so every pane that answers "where will this open" reads the same
+   * answer — and a viewer question is never asked inside it: classification is display's business. */
+  const dispatchTargets = React.useMemo(() => {
+    if (project === null) return NO_TARGETS
+    const cycleHosts = reading === null ? NO_CYCLE_HOSTS : readCycleHosts(reading.cycles)
+    return readDispatchTargets(project.nodes, cycleHosts, { drivingHost: options.drivingHost })
+  }, [project, reading, options.drivingHost])
 
   const relayFaults = React.useMemo(
     () => readRelayFaultsMap(relayFaultsRaw, project?.nodes ?? [], stranded),
@@ -451,6 +483,7 @@ export function useFrameChannel(options: {
 
   return {
     load, reading, pageSpace, project, overview, stage, stranded, relayFaults, nodeConfigs,
+    runHosts, dispatchTargets,
     ready, lastDone, finishedNodes, inFlight, retry, notes, birthplaces, setPickedLeg, now, refresh,
   }
 }

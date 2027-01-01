@@ -6,6 +6,7 @@ import * as React from 'react'
 import { useT } from '../seams/locale.ts'
 import type { WordKey } from '../locales/index.ts'
 import type { SceneState } from './tour-scenes.tsx'
+import { HostGlyph } from '../shared/hosts.tsx'
 import { DoorButton, useDismiss } from '../shared/widgets.tsx'
 
 export type PanelHost = 'dsh' | 'antigravity' | 'codex'
@@ -41,20 +42,11 @@ const HOST_SPECS: Record<PanelHost, { readonly name: WordKey; readonly items: re
   },
 }
 
+/* Each host wears its own mark, the shared identity layer's one drawing per platform
+ * (`HostGlyph`): the harness's terminal, the desktop hosts' arch and knot — three marks
+ * three hosts can be told apart by, in one ink, at one size. */
 function HostIcon(props: { readonly host: PanelHost }): React.ReactElement {
-  if (props.host === 'antigravity') {
-    return (
-      <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.35">
-        <path d="M8 2.2 13.2 13H9.9L8 9l-1.9 4H2.8L8 2.2Z" strokeLinejoin="round" />
-      </svg>
-    )
-  }
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.35">
-      <rect x="2.2" y="2.8" width="11.6" height="10.4" rx="2" />
-      <path d="M5 6.4l2 1.6-2 1.6M8.3 9.6h2.7" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  )
+  return <HostGlyph host={props.host} />
 }
 
 export function NoticeDoor(props: {

@@ -17,6 +17,7 @@ import {
   CONFIG_WIDTH_MIN,
   CORE_GUIDE_ID,
   CORE_GUIDE_VERSION,
+  DISPATCH_HOSTS,
   MAP_STYLE_MODES,
   NODE_MODES,
   OVERVIEW_MODES,
@@ -25,7 +26,7 @@ import {
   PLUGGABLE_PLUGIN_IDS,
   UPDATE_CHANNELS,
 } from '../../host/settings-fields.ts'
-import type { MapStyle, NodeMode, OverviewMode, PluggablePluginId, UpdateChannel } from '../../host/settings-fields.ts'
+import type { DispatchHost, MapStyle, NodeMode, OverviewMode, PluggablePluginId, UpdateChannel } from '../../host/settings-fields.ts'
 import { VIEW_IDS, disabledViewsOf, type ViewId } from '../shared/view-rows.ts'
 
 /**
@@ -34,7 +35,7 @@ import { VIEW_IDS, disabledViewsOf, type ViewId } from '../shared/view-rows.ts'
  * never drift apart without the compiler noticing.
  */
 export type { LensBase } from '../../model/index.ts'
-export type { MapStyle, NodeMode, OverviewMode, PluggablePluginId, UpdateChannel, ViewId }
+export type { DispatchHost, MapStyle, NodeMode, OverviewMode, PluggablePluginId, UpdateChannel, ViewId }
 export { CORE_GUIDE_ID, CORE_GUIDE_VERSION, MAP_STYLE_MODES, NODE_MODES, OVERVIEW_MODES, PANEL_PREF_DEFAULTS, PANEL_PREF_FIELDS, PLUGGABLE_PLUGIN_IDS, UPDATE_CHANNELS, VIEW_IDS, disabledViewsOf }
 export { AUX_VIEW_IDS, TAB_VIEW_IDS } from '../shared/view-rows.ts'
 export { CONFIG_WIDTH_DEFAULT, CONFIG_WIDTH_MAX, CONFIG_WIDTH_MIN } from '../../host/settings-fields.ts'
@@ -91,6 +92,13 @@ export interface PanelPrefs {
   readonly inboundDoor: boolean
   /** Whether an external open through the inbound door must name a model of its own. */
   readonly requireExplicitModel: boolean
+  /**
+   * Where this host's dispatch relay opens a cell when no line or node names a harness: the
+   * machine-layer switch the relay itself reads (`dispatchHostOf`). Read-only here — the plan
+   * side of the panel's host readings, never a panel write; the write road is the machine
+   * settings' own row.
+   */
+  readonly dispatchHost: DispatchHost
   /** Whether the panel checks DSH's plugin manager for newer versions of this bundle. */
   readonly checkUpdates: boolean
   /** Which stability tier the update indicator tracks. */
@@ -108,6 +116,7 @@ export const DEFAULT_PREFS: PanelPrefs = {
   guideVersions: PANEL_PREF_DEFAULTS.guideVersions,
   inboundDoor: PANEL_PREF_DEFAULTS.inboundDoor,
   requireExplicitModel: PANEL_PREF_DEFAULTS.requireExplicitModel,
+  dispatchHost: PANEL_PREF_DEFAULTS.dispatchHost,
   checkUpdates: PANEL_PREF_DEFAULTS.checkUpdates,
   updateChannel: PANEL_PREF_DEFAULTS.updateChannel,
   updateDismissedVersion: null,
@@ -175,6 +184,11 @@ export function prefsFromSection(section: unknown): PanelPrefs {
     requireExplicitModel: typeof held[PANEL_PREF_FIELDS.requireExplicitModel] === 'boolean'
       ? (held[PANEL_PREF_FIELDS.requireExplicitModel] as boolean)
       : DEFAULT_PREFS.requireExplicitModel,
+    /* The relay's own switch, read under its own gate: a word this schema does not spell falls
+       back to the factory, the same way the relay's loose reader reads it. */
+    dispatchHost: DISPATCH_HOSTS.includes(held[PANEL_PREF_FIELDS.dispatchHost] as DispatchHost)
+      ? (held[PANEL_PREF_FIELDS.dispatchHost] as DispatchHost)
+      : DEFAULT_PREFS.dispatchHost,
     checkUpdates: typeof held[PANEL_PREF_FIELDS.checkUpdates] === 'boolean'
       ? (held[PANEL_PREF_FIELDS.checkUpdates] as boolean)
       : DEFAULT_PREFS.checkUpdates,
