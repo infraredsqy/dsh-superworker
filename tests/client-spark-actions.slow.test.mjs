@@ -220,7 +220,7 @@ test('an association the record cannot seat stays text: no press, no false way o
 test('the pane\'s own switch leads the filter, and the browser tab remembers the answer', { skip: bundleSkip }, async () => {
   const form = fakeSettingsForm({}, { watchCount: true, writeLog: true })
   await sparkPane({ settingsForm: form }, async (mounted) => {
-    const segments = [...pane(mounted).querySelectorAll('.superworker-seg .superworker-segbtn')]
+    const segments = [...mounted.container.querySelectorAll('.superworker-head-tools .superworker-segbtn')]
     assert.equal(segments.length, 2, 'two levels, both named')
     assert.equal(segments[0].getAttribute('aria-pressed'), 'true', 'the page opens on the parked ideas')
     assert.equal(pane(mounted).querySelector('.superworker-spark-card.is-promoted'), null, 'the closed history is held back')
@@ -260,6 +260,7 @@ test('no closed history, no band, and no entry row at the top: the pool of parke
     const sparkPaneEl = pane(mounted)
     assert.equal(sparkPaneEl.querySelector('.superworker-add'), null, 'the top entry row is gone: the pool is read, not edited from above')
     assert.equal(sparkPaneEl.querySelector('.superworker-band'), null, 'no closed history, no lean/full pair and no census')
+    assert.equal(mounted.container.querySelector('.superworker-head-tools .superworker-segbtn'), null, 'no closed history, no scope switch in toolbox')
     assert.notEqual(sparkPaneEl.querySelector('.superworker-ofab-pin'), null, 'the park-one form lives in the pane\'s own corner instead')
     const cards = [...sparkPaneEl.querySelectorAll('.superworker-spark-card')]
     assert.equal(cards.length, 2, 'both parked ideas are on the page')

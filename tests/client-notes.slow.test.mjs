@@ -162,9 +162,10 @@ test('the cards keep the ledger\'s own order, and the archived join only with th
 
     const cycleCard = [...pane(mounted).querySelectorAll('.superworker-ins')]
       .find((card) => card.textContent.includes('the line-bound sentence'))
-    assert.notEqual(cycleCard.querySelector('.superworker-tag'), null, 'the foot names what the sentence governs')
-    assert.equal(cycleCard.querySelector('.superworker-tag').textContent, 'line one',
-      'a line-bound card names the line the record\'s way — its title, the same word the scope picker offers, not the raw id')
+    const cycleGroup = cycleCard.closest('.superworker-note-group')
+    assert.notEqual(cycleGroup?.querySelector('.superworker-topic-chip'), null, 'the scope group head names what the sentence governs')
+    assert.equal(cycleGroup.querySelector('.superworker-topic-chip').textContent, 'line one',
+      'a line-bound group names the line the record\'s way — its title, the same word the scope picker offers, not the raw id')
     assert.notEqual(cycleCard.querySelector('.superworker-ins-acts .superworker-mini'), null, 'the foot carries the hands')
     assert.equal(cycleCard.classList.contains('is-out'), false, 'a counting card is not drawn as out')
   })
@@ -183,16 +184,13 @@ test('the cards keep the ledger\'s own order, and the archived join only with th
 test('the band over the column is the page\'s one filter: the full segment brings the history in, and the tab remembers the answer', { skip: bundleSkip }, async () => {
   const form = fakeSettingsForm({}, { writeLog: true })
   await notesPane({ settingsForm: form }, async (mounted) => {
-    const segments = [...pane(mounted).querySelectorAll('.superworker-band .superworker-segbtn')]
+    const segments = [...mounted.container.querySelectorAll('.superworker-head-tools .superworker-segbtn')]
     assert.equal(segments.length, 2, 'two levels, both named')
     assert.equal(segments[0].getAttribute('aria-pressed'), 'true', 'the page opens on what is still in force')
     assert.equal(pane(mounted).querySelector('.superworker-ins.is-out'), null, 'the archived sentence is held back')
-    /* The band counts the same two buckets in either level: what is in force, and what is archived. */
-    assert.deepEqual(
-      [...pane(mounted).querySelectorAll('.superworker-band .superworker-pill')].map((pill) => pill.title),
-      [word('notes.state.live'), word('notes.archived-mark')],
-      'the band counts the two buckets the filter separates',
-    )
+    /* The toolbox tooltips report the two bucket counts: what is in force, and what is archived. */
+    assert.match(segments[0].title, new RegExp(word('notes.state.live'), 'u'), 'live tooltip names live state')
+    assert.match(segments[1].title, new RegExp(word('notes.archived-mark'), 'u'), 'all tooltip names archived state')
 
     await press(mounted, segments[1])
     assert.equal(segments[1].getAttribute('aria-pressed'), 'true', 'the press puts the filter in the other level')
@@ -221,6 +219,7 @@ const noHistoryRecord = () => {
 
 test('no archived history, no band: the column opens without a lean/full pair it cannot offer', { skip: bundleSkip }, async () => {
   await notesPane({ record: noHistoryRecord() }, async (mounted) => {
+    assert.equal(mounted.container.querySelector('.superworker-head-tools .superworker-segbtn'), null, 'no history, no scope switch in toolbox')
     assert.equal(pane(mounted).querySelector('.superworker-band'), null, 'no history, no lean/full pair and no count row')
     assert.notEqual(pane(mounted).querySelector('.superworker-ins-stack .superworker-ins'), null, 'the sentences in force are on the page')
   })

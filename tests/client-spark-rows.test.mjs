@@ -14,7 +14,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readSparks } from '../src/model/index.ts'
-import { hasClosedSparks, hiddenSparkCount, visibleSparkRows } from '../src/client/views/spark-rows.ts'
+import {
+  LONG_SPARK_NOTE_CHARS,
+  LONG_SPARK_TITLE_CHARS,
+  filterSparkRows,
+  hasClosedSparks,
+  hiddenSparkCount,
+  isLongSpark,
+  resolveSparkFocusId,
+  sparkActionSnippet,
+  sparkSearchTokens,
+  visibleSparkRows,
+} from '../src/client/views/spark-rows.ts'
 import { AT, spark } from './helpers/record-fixtures.mjs'
 
 const POOL = readSparks(Object.fromEntries([
@@ -65,4 +76,32 @@ test('the band fact: a pool with closed history has some, and a pool of parked i
     finished: spark({ id: 'finished', status: 'done', created_at: '2026-03-02T00:00:00.000Z' }),
     more: spark({ id: 'more', created_at: '2026-03-03T00:00:00.000Z' }),
   }, AT)), true, 'one spark finished outside the pipeline is history too')
+})
+
+test('filterSparkRows supports multi-term search across title, note, id, and promoted target without reordering', () => {
+  assert.deepEqual(sparkSearchTokens('  '), [])
+  assert.deepEqual(sparkSearchTokens('Alpha  NODE-1'), ['alpha', 'node-1'])
+
+  const rich = readSparks({
+    s1: spark({ id: 'sp-alpha', title: 'Margin bookmarks', note: 'Jump by color', created_at: '2026-03-02T00:00:00.000Z' }),
+    s2: spark({ id: 'sp-beta', title: 'Dual page view', note: 'For scanned PDFs', status: 'promoted', promoted_to: 'node-42', created_at: '2026-03-05T00:00:00.000Z' }),
+  }, AT)
+  assert.deepEqual(filterSparkRows(rich, { query: 'margin color', showClosed: false }).map((r) => r.id), ['sp-alpha'])
+  assert.deepEqual(filterSparkRows(rich, { query: 'node-42', showClosed: false }), [])
+  assert.deepEqual(filterSparkRows(rich, { query: 'node-42', showClosed: true }).map((r) => r.id), ['sp-beta'])
+  assert.deepEqual(filterSparkRows(rich, { query: 'sp-alpha', showClosed: true }).map((r) => r.id), ['sp-alpha'])
+})
+
+test('isLongSpark, resolveSparkFocusId, and sparkActionSnippet enforce predictable bounds', () => {
+  const short = readSparks({ s1: spark({ id: 's1', title: 'Short idea', note: 'Brief note' }) }, AT).rows[0]
+  const longTitle = readSparks({ s1: spark({ id: 's1', title: 'x'.repeat(LONG_SPARK_TITLE_CHARS + 1) }) }, AT).rows[0]
+  const longNote = readSparks({ s1: spark({ id: 's1', title: 'Ok', note: 'y'.repeat(LONG_SPARK_NOTE_CHARS + 1) }) }, AT).rows[0]
+  assert.equal(isLongSpark(short), false)
+  assert.equal(isLongSpark(longTitle), true)
+  assert.equal(isLongSpark(longNote), true)
+
+  assert.equal(resolveSparkFocusId(POOL.rows, 'became'), 'became')
+  assert.equal(resolveSparkFocusId(POOL.rows, 'missing'), POOL.rows[0].id)
+  assert.equal(resolveSparkFocusId([], 'became'), null)
+  assert.equal(sparkActionSnippet(short, 6), 'Short …')
 })

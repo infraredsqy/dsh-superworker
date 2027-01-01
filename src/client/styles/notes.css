@@ -1,76 +1,548 @@
-/* dsh-superworker · instructions —— the user's own sentences, one card each in a centred reading
- * column: the card opens with its sentence (the record's own annotation under it when it wrote
- * one), and the foot folds the scope, the state and the day in beside the archive / revive and
- * delete hands. Grouping, sorting and whether something counts all live in the model layer
- * (`src/model`, the record's own business); this side only draws. The card itself, its sentence,
- * note, foot and meta line, and the courtesy its hands keep are the shared reading card
- * (`tokens.css`); what stands here is what this page adds to it. The record-one form lives in the
- * pane's own corner disc (the shared object `tokens.css` states), so this sheet holds no entry row
- * of its own. */
+/* dsh-superworker · instructions — scope-grouped ledger with branch arms, aligned with V15
+ * (`?view=notes`) and sharing the issue pool's search tools, sticky group headers, progressive
+ * slicing, and empty-card rhythm. Every colour reads from tokens.css / theme.css; no literal hues
+ * or viewport units appear here. */
 
-/* The reading column: the cards stand centred at the reading width, and the foot's last row keeps
- * the column off the pane's edge — above the corner disc, on the narrow panes where the two would
- * otherwise meet. */
-.superworker-page .superworker-ins-stack {
-  max-width: 720px;
-  margin: 0 auto;
-  padding: 4px 0 64px;
+.superworker-page .superworker-notes-desk {
+  --note-tone: var(--superworker-ink-3);
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  width: 100%;
+  max-width: 852px;
+  height: 100%;
+  min-height: 0;
+  margin: 0 auto;
+  overflow: hidden;
 }
 
-/* This page's column gives the card a wider side inset than the spark field does: a note is read
- * sentence by sentence, so the words keep a generous margin from the card's own edge. */
-.superworker-page .superworker-ins {
-  padding: 14px 18px;
+/* ---- search & density toolbar (matches register.css grammar) ------------- */
+.superworker-page .superworker-notes-desk .superworker-search-tools {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 4px 12px 0;
 }
 
-/* An archived entry: known history, so its sentence reads one step quieter than a live one. */
-.superworker-page .superworker-ins.is-out .superworker-ins-text {
+.superworker-page .superworker-notes-desk .superworker-query {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-caption);
 }
 
-/* The closing remark the record itself wrote: indented one cell and edged with a thin line — the
- * original is the user's words, this one the record's annotation; in the same color they would
- * wrongly read as one paragraph. */
-.superworker-page .superworker-ins-note {
+.superworker-page .superworker-notes-desk .superworker-query:focus-within {
+  border-color: var(--dsw-alias-border-l4);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--superworker-state-business) 55%, transparent);
+}
+
+.superworker-page .superworker-notes-desk .superworker-query input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xs-13);
+}
+
+.superworker-page .superworker-notes-desk .superworker-query input::placeholder {
+  color: var(--dsw-alias-label-caption);
+}
+
+.superworker-page .superworker-notes-desk .superworker-tier-reset,
+.superworker-page .superworker-notes-desk .superworker-locate-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+
+.superworker-page .superworker-notes-desk .superworker-tier-reset {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--superworker-state-business);
+}
+
+.superworker-page .superworker-notes-desk .superworker-tier-reset:hover,
+.superworker-page .superworker-notes-desk .superworker-locate-btn:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-page .superworker-notes-desk .superworker-locate-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.superworker-page .superworker-notes-desk .superworker-density {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 8px;
+  border-left: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.superworker-page .superworker-notes-desk .superworker-density-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+
+.superworker-page .superworker-notes-desk .superworker-density-btn:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-page .superworker-notes-desk .superworker-density-btn[aria-pressed='true'] {
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--superworker-state-business);
+}
+
+/* ---- scroll column & scope groups ---------------------------------------- */
+.superworker-page .superworker-notes-scroll {
+  padding: 4px 4px 72px 0;
+  scrollbar-gutter: stable;
+  scroll-padding-top: 44px;
+}
+
+.superworker-page .superworker-ins-stack {
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+}
+
+.superworker-page .superworker-note-group.is-global {
+  --note-tone: var(--superworker-map-state-run);
+}
+
+.superworker-page .superworker-note-group.is-cycle-live {
+  --note-tone: var(--superworker-map-state-done);
+}
+
+.superworker-page .superworker-note-group.is-quiet {
+  --note-tone: var(--superworker-ink-3);
+}
+
+.superworker-page .superworker-topic-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 38px;
+  margin-bottom: 10px;
+  padding: 4px 2px;
+  border: 0;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.superworker-page .superworker-topic-sigil {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--dsw-radius-sm);
+  background: color-mix(in srgb, var(--note-tone) 14%, transparent);
+  color: var(--note-tone);
+}
+
+.superworker-page .superworker-topic-title {
+  flex: none;
+  font: var(--dsw-font-s-14);
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-page .superworker-topic-chip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-notes-desk .superworker-bucket-count {
+  margin-left: auto;
+  flex: none;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-caption);
+  white-space: nowrap;
+}
+
+/* ---- tree arms & instruction cards --------------------------------------- */
+.superworker-page .superworker-note-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.superworker-page .superworker-note-line {
+  position: relative;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: stretch;
+}
+
+.superworker-page .superworker-note-line + .superworker-note-line {
+  margin-top: 12px;
+}
+
+.superworker-page .superworker-notes-desk.is-dense .superworker-note-line + .superworker-note-line {
+  margin-top: 6px;
+}
+
+.superworker-page .superworker-note-arm {
+  position: relative;
+}
+
+.superworker-page .superworker-note-arm::before,
+.superworker-page .superworker-note-arm::after {
+  content: '';
+  position: absolute;
+  top: -12px;
+  left: 14px;
+  right: 0;
+  bottom: 50%;
+  border-left: 1px solid color-mix(in srgb, var(--note-tone) 34%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--note-tone) 34%, transparent);
+  border-radius: 0 0 0 var(--dsw-radius-lg);
+}
+
+.superworker-page .superworker-note-line:not(:last-child) .superworker-note-arm::after {
+  bottom: -12px;
+  border-bottom: 0;
+  border-radius: 0;
+}
+
+.superworker-page .superworker-note-arm i {
+  position: absolute;
+  right: -3px;
+  top: calc(50% - 3px);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--note-tone);
+}
+
+.superworker-page .superworker-note-arm.is-out {
+  opacity: 0.45;
+}
+
+.superworker-page .superworker-note-line:hover .superworker-note-arm::before {
+  border-color: var(--note-tone);
+}
+
+.superworker-page .superworker-notes-desk .superworker-ins {
+  padding: 15px 18px 13px 20px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  box-shadow: none;
+  background:
+    linear-gradient(100deg, color-mix(in srgb, var(--note-tone) 9%, transparent), transparent 32%),
+    var(--dsw-alias-bg-layer-1);
+  transition: border-color 0.14s ease;
+}
+
+.superworker-page .superworker-notes-desk .superworker-ins:hover,
+.superworker-page .superworker-notes-desk .superworker-ins.is-focused {
+  border-color: color-mix(in srgb, var(--note-tone) 55%, transparent);
+}
+
+.superworker-page .superworker-notes-desk .superworker-ins:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--superworker-state-business);
+  outline-offset: -2px;
+}
+
+.superworker-page .superworker-notes-desk.is-dense .superworker-ins {
+  padding: 10px 14px 9px 16px;
+  gap: 5px;
+}
+
+.superworker-page .superworker-notes-desk .superworker-ins.is-out {
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.superworker-page .superworker-notes-desk .superworker-ins.is-out .superworker-ins-text {
+  color: var(--dsw-alias-label-caption);
+}
+
+.superworker-page .superworker-notes-desk .superworker-ins-text {
+  overflow-wrap: anywhere;
+}
+
+.superworker-page .superworker-notes-desk .superworker-ins-text.is-clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+.superworker-page .superworker-notes-desk.is-dense .superworker-ins-text.is-clamped {
+  -webkit-line-clamp: 2;
+}
+
+.superworker-page .superworker-note-readmore {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: var(--dsw-font-xxs-12);
+  color: var(--superworker-state-business);
+  cursor: pointer;
+}
+
+.superworker-page .superworker-note-readmore:hover {
+  text-decoration: underline;
+}
+
+.superworker-page .superworker-notes-desk .superworker-ins-note {
   padding-left: 9px;
   border-left: 0.5px solid var(--dsw-alias-border-l2);
   color: var(--dsw-alias-label-caption);
+  overflow-wrap: anywhere;
 }
 
-/* The foot's own spacing: the readings hold a step under the sentence they belong to. */
-.superworker-page .superworker-ins-foot {
+.superworker-page .superworker-notes-desk .superworker-ins-foot {
   margin-top: 2px;
 }
 
-/* A card-inline action's row: archive / restore / delete. The hands' courtesy — uninked until the
- * pointer or keyboard reaches the card — is the shared card's (`tokens.css`); this is only the row
- * they stand in. */
+.superworker-page .superworker-notes-desk .superworker-ins-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--dsw-alias-label-caption);
+}
+
+.superworker-page .superworker-notes-desk .superworker-ins-mark.is-live {
+  color: var(--note-tone);
+}
+
+.superworker-page .superworker-note-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: currentColor;
+}
+
+/* Keep actions discoverable on pointer and keyboard without hiding them until hover. */
+.superworker-page .superworker-notes .superworker-ins .superworker-mini {
+  opacity: 1;
+  pointer-events: auto;
+  padding: 2px 9px;
+  border-radius: var(--dsw-radius-xs);
+}
+
+.superworker-page .superworker-notes .superworker-ins .superworker-mini.is-risk:hover:not(:disabled) {
+  color: var(--superworker-state-fail);
+  border-color: color-mix(in srgb, var(--superworker-state-fail) 45%, transparent);
+}
+
+.superworker-page .superworker-notes .superworker-ins .superworker-mini:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .superworker-page .superworker-ins-acts {
   display: inline-flex;
   align-items: center;
   gap: 6px;
 }
 
-/* The nothing-here reading: say which it is — "none in force right now", or "the record never had any". */
+/* ---- progressive expand & empty states ----------------------------------- */
+.superworker-page .superworker-notes-desk .superworker-fold {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-start;
+  height: 30px;
+  margin: 10px 0 2px 44px;
+  padding: 0 10px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+
+.superworker-page .superworker-notes-desk .superworker-fold:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-page .superworker-note-zero {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+}
+
+.superworker-page .superworker-note-zero-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  max-width: 480px;
+  padding: 24px;
+  text-align: center;
+}
+
+.superworker-page .superworker-note-zero-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-tertiary);
+}
+
 .superworker-page .superworker-innone {
-  margin: 6px 0 0;
+  margin: 0;
   font: var(--dsw-font-xs-13);
   color: var(--dsw-alias-label-caption);
 }
 
-/* ---- Delete an entry: the two extra things in this modal -------------------
- * The overlay, sheet, head, Close and the foot's action row are `main.css`'s modal component;
- * here only its own two parts are added: the sentence to be deleted, and an alert zone. The
- * sentence is quoted verbatim and selectable (it is the very thing being taken); a long sentence
- * scrolls inside the box, and the box does not grow with it.
- *
- * The alert zone grows after Gitea's delete-repository one: an amber bar on the left edge lifts
- * the sentence off the sheet, over a very shallow amber ground. It is lighter than that one — it
- * does not restate what is being deleted (the original lies right above) and asks nobody to
- * retype a name: what is taken here is one sentence. */
+.superworker-page .superworker-note-none-found {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 160px;
+  color: var(--dsw-alias-label-caption);
+  font: var(--dsw-font-xs-13);
+}
+
+.superworker-page .superworker-note-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  color: var(--superworker-state-business);
+  font: var(--dsw-font-xs-13);
+  cursor: pointer;
+}
+
+.superworker-page .superworker-note-link:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+/* ---- full-text reader modal ---------------------------------------------- */
+.superworker-page .superworker-note-reader-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 0 14px 10px;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-caption);
+}
+
+.superworker-page .superworker-note-reader-body {
+  margin: 0 14px;
+  padding: 10px 12px;
+  max-height: 320px;
+  overflow-y: auto;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-1);
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.superworker-page .superworker-note-reader-note {
+  margin: 10px 14px 0;
+  padding-left: 10px;
+  border-left: 0.5px solid var(--dsw-alias-border-l2);
+  font: var(--dsw-font-xs-13);
+  color: var(--dsw-alias-label-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.superworker-page .superworker-btn.is-risk:hover:not(:disabled) {
+  color: var(--superworker-state-fail);
+  border-color: color-mix(in srgb, var(--superworker-state-fail) 45%, transparent);
+}
+
+/* ---- compact container --------------------------------------------------- */
+.superworker-page .superworker-notes-desk[data-compact] .superworker-note-line {
+  grid-template-columns: 28px minmax(0, 1fr);
+}
+
+.superworker-page .superworker-notes-desk[data-compact] .superworker-note-arm::before,
+.superworker-page .superworker-notes-desk[data-compact] .superworker-note-arm::after {
+  left: 10px;
+}
+
+.superworker-page .superworker-notes-desk[data-compact] .superworker-ins {
+  padding: 12px 13px 10px 14px;
+}
+
+.superworker-page .superworker-notes-desk[data-compact] .superworker-topic-head {
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.superworker-page .superworker-notes-desk[data-compact] .superworker-topic-chip {
+  max-width: 160px;
+}
+
+.superworker-page .superworker-notes-desk[data-compact] .superworker-fold {
+  margin-left: 28px;
+}
+
+/* ---- Delete an entry modal (preserved contract for css-check) ------------ */
 .superworker-page .superworker-del-said {
   margin: 0 14px;
   padding: 8px;
@@ -82,6 +554,8 @@
   background: var(--dsw-alias-bg-layer-2);
   border: 0.5px solid var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   user-select: text;
 }
 
