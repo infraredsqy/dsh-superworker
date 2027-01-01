@@ -45,6 +45,14 @@ interface ModeMemory {
   scrollTop: number
 }
 
+/** Exact row lookup without global `CSS.escape`, which jsdom does not provide. */
+function findIssueRow(list: HTMLElement, id: string): HTMLElement | null {
+  for (const el of list.querySelectorAll<HTMLElement>('button.superworker-reg-row[data-issue]')) {
+    if (el.getAttribute('data-issue') === id) return el
+  }
+  return null
+}
+
 function sevClass(severity: string | undefined): string {
   return severity === undefined ? '' : `is-${severity}`
 }
@@ -343,7 +351,7 @@ export function IssuePool(props: {
       if (pathEl !== null) pathEl.setAttribute('d', '')
       return
     }
-    const row = list.querySelector(`button.superworker-reg-row[data-issue="${CSS.escape(selected.id)}"]`) as HTMLElement | null
+    const row = findIssueRow(list, selected.id)
     const plate = splitRef.current?.querySelector('.superworker-case-head') as HTMLElement | null
     if (row === null || plate === null) {
       pathEl.setAttribute('d', '')
@@ -409,7 +417,7 @@ export function IssuePool(props: {
     const focusId = pendingFocusIdRef.current
     if (focusId !== null && list !== null) {
       pendingFocusIdRef.current = null
-      const btn = list.querySelector(`button.superworker-reg-row[data-issue="${CSS.escape(focusId)}"]`) as HTMLElement | null
+      const btn = findIssueRow(list, focusId)
       btn?.focus({ preventScroll: true })
     }
   }, [compactDetailId, compact])
@@ -441,7 +449,7 @@ export function IssuePool(props: {
     requestAnimationFrame(() => {
       const list = registerRef.current
       if (list === null) return
-      const row = list.querySelector(`button.superworker-reg-row[data-issue="${CSS.escape(targetId)}"]`) as HTMLElement | null
+      const row = findIssueRow(list, targetId)
       if (row === null) return
       const bounds = list.getBoundingClientRect()
       const rect = row.getBoundingClientRect()
