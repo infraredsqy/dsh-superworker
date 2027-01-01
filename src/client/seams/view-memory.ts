@@ -105,8 +105,16 @@ export function readViewMemory(storage?: ViewMemoryStorage | null): ViewMemory {
   if (held === null) return VIEW_MEMORY_DEFAULTS
   const raw = rawRecord(held)
   if (raw === null) return VIEW_MEMORY_DEFAULTS
+  const storedTab = fieldValue('lastTab', raw.lastTab)
   return {
-    lastTab: fieldValue('lastTab', raw.lastTab),
+    /* An older tab remembered the delivered past as the board's third drawing (`nodeMode:
+     * 'milestones'`), an older one still as a view word of its own (`lastTab: 'milestones'`).
+     * The past is a view now, so the reader lands where they were — on the view's own id, and
+     * only when the tab actually stood there, not on every tab that merely held the board's
+     * older mode while reading some other page. */
+    lastTab: raw.lastTab === 'milestones' || (raw.lastTab === 'nodes' && raw.nodeMode === 'milestones')
+      ? 'wins'
+      : storedTab,
     nodeMode: fieldValue('nodeMode', raw.nodeMode),
     overviewMode: fieldValue('overviewMode', raw.overviewMode),
     mapLens: fieldValue('mapLens', raw.mapLens),
@@ -130,9 +138,15 @@ export function rememberView<K extends keyof ViewMemory>(
   const held = storageOf(storage)
   if (held === null) return
   const raw = rawRecord(held)
-  if (fieldValue(field, raw?.[field]) === value) return
+  const base: Record<string, unknown> = raw === null ? {} : { ...raw }
+  /* An older tab that stood on the retired third drawing is normalised on its next write as well
+   * as on its read, so no later pick can leave the stale pair behind and undo the landing. */
+  if (base.lastTab === 'milestones' || (base.lastTab === 'nodes' && base.nodeMode === 'milestones')) {
+    base.lastTab = 'wins'
+  }
+  if (fieldValue(field, base[field]) === value) return
   try {
-    held.setItem(VIEW_MEMORY_KEY, JSON.stringify({ ...(raw ?? {}), [field]: value }))
+    held.setItem(VIEW_MEMORY_KEY, JSON.stringify({ ...base, [field]: value }))
   } catch {
     /* No storage, no memory: the screen keeps the value it already shows, and the next mount starts
        from the factory defaults. */

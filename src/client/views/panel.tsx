@@ -22,9 +22,9 @@
  */
 import * as React from 'react'
 import type { InstructionReading } from '../../model/index.ts'
-import { everySourceIs, ownersOf } from '../../model/index.ts'
-import type { PrefField, PrefsSource, ViewId } from '../seams/prefs.ts'
-import { DEFAULT_SOURCE, PANEL_PREF_FIELDS, disabledViewsOf } from '../seams/prefs.ts'
+import { everySourceIs, nodesOf, ownersOf } from '../../model/index.ts'
+import type { NodeMode, PrefField, PrefsSource, ViewId } from '../seams/prefs.ts'
+import { DEFAULT_SOURCE, NODE_MODES, PANEL_PREF_FIELDS, disabledViewsOf } from '../seams/prefs.ts'
 import { VIEW_MEMORY_DEFAULTS, readViewMemory, rememberView } from '../seams/view-memory.ts'
 import { moveView, pinView, pinnedOrder, unpinView } from '../shared/tabs.ts'
 import { TabRow, type DropSide } from './tab-row.tsx'
@@ -37,13 +37,17 @@ import type { PanelPort } from '../seams/data.ts'
 import { createCelebrationGate, factsOfLastDone, type SessionStatusSnapshot, type SessionStatusSource } from '../seams/session-status.ts'
 import { NO_WORKSPACES, workspaceOf, type WorkspaceSource } from '../seams/workspaces.ts'
 import { WorkspacePicker } from './workspace-picker.tsx'
+import { PipelinePicker, hasPipelineRows } from './pipeline-picker.tsx'
+import { PaneToolsProvider, PaneToolsSlot } from './view-tools.tsx'
 import type { SessionWindows } from '../seams/session-events.ts'
 import { OverviewPane, type WindowGo } from './overview.tsx'
 import { LastDoneLink, OverviewEmptyStage, OverviewIdleStage } from './overview-empty.tsx'
 import { OverviewLaunch } from './overview-launch.tsx'
 import { OverviewFinish } from './overview-finish.tsx'
 import { BoardPane } from './board.tsx'
+import { MilestonesBody } from './milestones.tsx'
 import type { NodeGo } from './map.tsx'
+import { HELD_GROUPS } from './detail.tsx'
 import type { InspectorBundle } from './node-inspector.tsx'
 import { ConfigPane } from './config.tsx'
 import { DeleteConfirm } from './delete-confirm.tsx'
@@ -59,11 +63,19 @@ import { NotesPane } from './notes.tsx'
 import { IssuePool } from './pool.tsx'
 import type { JumpTarget } from './spark-jump.ts'
 import { SparkPool } from './spark.tsx'
-import { PaneFrame } from '../shared/widgets.tsx'
+import { PaneFrame, Seg } from '../shared/widgets.tsx'
+import { BucketMark } from '../shared/marks.tsx'
 import { cockpitKindOf, useFrameChannel } from './panel-frame.ts'
 import { usePreference, useRememberedView, useRowOrder } from './panel-hooks.ts'
 import { PanelDoors } from './panel-doors.tsx'
 import { QuickStartDialog, useQuickStart } from './panel-guide.tsx'
+import type { WordKey } from '../locales/index.ts'
+
+/** What the board's two drawings are called, as keys rather than as words: the row's toolbox draws them when it draws. */
+const BOARD_MODE_WORDS: Readonly<Record<NodeMode, WordKey>> = {
+  map: 'board.mode.map',
+  detail: 'board.mode.detail',
+}
 
 /* The six views' ids are the settings document's own list. What the tab row actually holds is the
  * reader's remembered subset (`./tabs.ts`); every pane still stands under its own id, whether or not
@@ -202,6 +214,10 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   const [closedSparks, pickClosedSparks] = useRememberedView('closedSparks', viewMemory.closedSparks)
   const [archived, pickArchived] = useRememberedView('archived', viewMemory.archived)
   const [cfgWidth, setCfgWidth] = React.useState(viewMemory.configWidth)
+  /* The line the board reads right now: the one pipeline context the map and the list share, named
+   * by the header's picker and cleared when the workspace does — where the reader was on this page
+   * is this page's own state, so it is deliberately never remembered anywhere. */
+  const [boardScope, setBoardScope] = React.useState<string | null>(null)
 
   /* The reading channel, its watch windows and its stopwatch: one hook hands back the load, every
    * projection built from the frame, the rail's picked leg, and the beat a running span counts to. */
@@ -513,12 +529,20 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * drawing in front reads the request. */
   const [jump, setJump] = React.useState<JumpTarget | null>(null)
   /* The one move both asks share: the ask lands as the map's focus, the node page fronts the map,
-   * and the reader is carried to the node page to see it. */
+   * and the reader is carried to the node page to see it. The ask lands as the shared scope too —
+   * a line the reader asked for is the context the board opens under, both drawings reading it. */
   const openOnMap = React.useCallback((target: JumpTarget): void => {
     setJump(target)
+    if (target.kind === 'cycle') setBoardScope(target.id)
+    else {
+      /* A cell leads with the line that owns it, so the ask lands as that line's scope; a cell no
+       * line owns (or one the record no longer holds) reads the whole workspace, where it is drawn. */
+      const asked = project?.nodeById[target.id]
+      setBoardScope(asked === undefined ? null : (ownersOf(asked)[0] ?? null))
+    }
     pickNodeMode('map')
     pickView('nodes')
-  }, [pickNodeMode, pickView])
+  }, [project, pickNodeMode, pickView])
   const openSparkTarget = openOnMap
 
   const openTopology = React.useCallback((cycleId: string): void => {
@@ -591,6 +615,16 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     () => (project === null ? [] : project.nodes.map((node) => ({ id: node.id, ...(node.title !== undefined ? { title: node.title } : {}), owners: ownersOf(node) }))),
     [project],
   )
+  /* What the workspace holds, in the one arithmetic the row's toolbox says for the board: the
+   * sections whose cells are in hand, counted by the same `nodesOf` the list groups by, over the
+   * whole record — the count is a reading of the workspace, not of the drawing in front. A section
+   * with nothing in it draws nothing: a zero is not a reading the row owes. */
+  const heldPills = React.useMemo(
+    () => (project === null ? [] : HELD_GROUPS
+      .map((group) => ({ group, n: nodesOf(group.key, null, project).length }))
+      .filter((one) => one.n > 0)),
+    [project],
+  )
 
   /* The node page's inspector slot, declared here once and carried to the map as one field: the
    * seat facts the focused card's inspector needs to read and write this workspace's node overrides.
@@ -637,6 +671,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   const [featured, setFeatured] = React.useState<string | null>(null)
   React.useEffect(() => {
     setFeatured(null)
+    setBoardScope(null)
   }, [pageSpace])
   const featuredId = React.useMemo(() => {
     if (cockpitKind !== 'ready') return null
@@ -724,12 +759,20 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * inside it with the app's base showing round the padding ring. The other views keep the padded
    * footprint and whatever ground sits behind the page. */
   const cockpitSurface = (noRecord && !configAlone) || (effectiveTab === 'overview' && (cockpitKind !== null || celebration !== null))
+  /* The header's pipeline picker is up only while the board is in front and the record holds a line
+   * to name; the page states that same fact so the map's corner pill stands down only under it. */
+  const pipelinePicker = effectiveTab === 'nodes' && !noNodes && hasPipelineRows(project)
 
   return (
-    <div className={`superworker-page${mapPage ? ' is-map' : ''}${cockpitSurface ? ' is-cockpit' : ''}`} ref={pageBox}>
-      <header className="superworker-head">
-        <div className="superworker-head-left">
-          <div className="superworker-head-top">
+    <PaneToolsProvider>
+      <div
+        className={`superworker-page${mapPage ? ' is-map' : ''}${cockpitSurface ? ' is-cockpit' : ''}`}
+        data-pipeline-picker={pipelinePicker ? '' : undefined}
+        ref={pageBox}
+      >
+     <header className="superworker-head">
+        <div className="superworker-head-top">
+          <div className="superworker-head-left">
             <span className="superworker-brand">{t('brand.mark')}</span>
             {items.length === 0 ? null : (
             <WorkspacePicker
@@ -742,44 +785,93 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
               }}
             />
             )}
+            {/* The pipeline picker stands while the board is the page in front: the pipeline context
+                is the board's own question, and the picker names it where the workspace is named.
+                The picker stands down by itself when the record holds no line to name. */}
+            {pipelinePicker ? (
+              <PipelinePicker
+                id="superworker-pipeline"
+                project={project}
+                scope={boardScope}
+                onScope={setBoardScope}
+                lens={mapLens}
+                onLens={pickMapLens}
+              />
+            ) : null}
+          </div>
+          <div className="superworker-head-right">
+            <PanelDoors
+              updateNotice={updateNotice}
+              updateOpen={updateOpen}
+              onToggleUpdate={() => pressDoor('update')}
+              onCloseUpdate={closeDoor}
+              onDismissUpdate={(version) => {
+                setDismissedVersion(version)
+                /* Only a writable settings document remembers the dismissal; on any other seat the
+                 * mirror above keeps it for this session, the same accepted degradation as the quick
+                 * start's memory. */
+                if (preferences.status === 'ready' && preferences.writable) {
+                  keep(PANEL_PREF_FIELDS.updateDismissedVersion, version)
+                }
+              }}
+              onOpenPlugins={() => updateSource.openPlugins()}
+              noticeOpen={noticeOpen}
+              onToggleNotice={() => pressDoor('notice')}
+              showGuide={!readonlySeat}
+              guideOpen={guideOpen}
+              onToggleGuide={() => pressDoor('guide')}
+              showSettings={props.includeGlobalSettings === true || ((nothing === null || noRecord) && legacy === null)}
+              settingsActive={effectiveTab === 'config'}
+              onPressSettings={pressSettings}
+            />
           </div>
         </div>
-        <div className="superworker-head-right">
-          <PanelDoors
-            updateNotice={updateNotice}
-            updateOpen={updateOpen}
-            onToggleUpdate={() => pressDoor('update')}
-            onCloseUpdate={closeDoor}
-            onDismissUpdate={(version) => {
-              setDismissedVersion(version)
-              /* Only a writable settings document remembers the dismissal; on any other seat the
-               * mirror above keeps it for this session, the same accepted degradation as the quick
-               * start's memory. */
-              if (preferences.status === 'ready' && preferences.writable) {
-                keep(PANEL_PREF_FIELDS.updateDismissedVersion, version)
-              }
-            }}
-            onOpenPlugins={() => updateSource.openPlugins()}
-            noticeOpen={noticeOpen}
-            onToggleNotice={() => pressDoor('notice')}
-            showGuide={!readonlySeat}
-            guideOpen={guideOpen}
-            onToggleGuide={() => pressDoor('guide')}
-            showSettings={props.includeGlobalSettings === true || ((nothing === null || noRecord) && legacy === null)}
-            settingsActive={effectiveTab === 'config'}
-            onPressSettings={pressSettings}
-          />
-        </div>
         {(nothing === null || noRecord) && legacy === null ? (
-          <TabRow
-            order={visiblePinned}
-            disabled={disabledViews}
-            active={effectiveTab}
-            onPick={pickView}
-            onPin={pinTab}
-            onUnpin={unpinTab}
-            onMove={moveTab}
-          />
+          <div className="superworker-navrow">
+            <TabRow
+              order={visiblePinned}
+              disabled={disabledViews}
+              active={effectiveTab}
+              onPick={pickView}
+              onPin={pinTab}
+              onUnpin={unpinTab}
+              onMove={moveTab}
+            />
+            {/* The row's other end: what the page in front is holding. The board's own pair — the
+                drawing switch and the count of what is in hand — moved here out of the band the page
+                used to carry, so the page keeps no third row; a view that mounts nothing leaves the
+                end with nothing to draw. */}
+            <div className="superworker-head-tools">
+              {project !== null && !noNodes && effectiveTab === 'nodes' ? (
+                <React.Fragment>
+                  {/* How much is in hand, counted the way the board counted it in the band: the
+                      sections whose cells are in hand, over the whole record — a reading of the
+                      workspace, not of the drawing in front, so a line the map is scoped to cannot
+                      hide the rest of it. Nothing in hand is no pill at all. */}
+                  <div className="superworker-count">
+                    {heldPills.map((one) => (
+                      <span key={one.group.key} className="superworker-pill">
+                        <BucketMark bucket={one.group.bucket} />
+                        <b className="superworker-num">{String(one.n)}</b>
+                        {t(one.group.word)}
+                      </span>
+                    ))}
+                  </div>
+                  <Seg
+                    ariaLabel={t('board.mode.aria')}
+                    options={NODE_MODES.map((mode) => ({
+                      id: mode,
+                      word: t(BOARD_MODE_WORDS[mode]),
+                      buttonId: `node-mode-${mode}`,
+                    }))}
+                    picked={nodeMode}
+                    onPick={pickNodeMode}
+                  />
+                </React.Fragment>
+              ) : null}
+              <PaneToolsSlot view={effectiveTab} />
+            </div>
+          </div>
         ) : null}
       </header>
 
@@ -857,6 +949,8 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             project={project}
             mode={nodeMode}
             onMode={pickNodeMode}
+            scope={boardScope}
+            onScope={setBoardScope}
             mapStyle={stored.mapStyle}
             lens={mapLens}
             onLens={pickMapLens}
@@ -878,6 +972,20 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             onTopology={openTopology}
             jump={jump}
           />
+
+          {/* The delivered past, as its own place: the view a finished line is read in. It keeps the
+              chronicle's folded entries whole — the past is read entire, whatever the board's scope
+              says — and the way into a line's own map is its topology ask. */}
+          <PaneFrame id="wins" active={effectiveTab === 'wins'} noNodes={noNodes} className="superworker-wins" fill>
+            {project === null ? null : (
+              <MilestonesBody
+                project={project}
+                go={cellGo}
+                hidden={false}
+                onTopology={openTopology}
+              />
+            )}
+          </PaneFrame>
 
           <NotesPane
             active={effectiveTab === 'notes'}
@@ -1024,6 +1132,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
           }}
         />
       )}
-    </div>
+      </div>
+    </PaneToolsProvider>
   )
 }

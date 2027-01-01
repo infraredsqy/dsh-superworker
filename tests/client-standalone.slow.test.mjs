@@ -184,8 +184,8 @@ test('the artifact mounts the panel on a plain page from a mock port, switches v
     assert.equal(overviewTab.textContent, word('view.overview'), 'the tab does not read the bundled table')
     assert.deepEqual(
       [...container.querySelectorAll('.superworker-tab')].map((tab) => tab.getAttribute('aria-controls')),
-      ['pane-overview', 'pane-nodes', 'pane-issue'],
-      'the row did not open on the three anchors',
+      ['pane-overview', 'pane-nodes', 'pane-wins', 'pane-issue', 'pane-notes', 'pane-spark'],
+      'the row did not open on every view it can hold',
     )
 
     /* An initialized workspace with no nodes yet still carries project settings: all three

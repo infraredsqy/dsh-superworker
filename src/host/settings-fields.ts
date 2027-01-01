@@ -42,16 +42,26 @@ export const PLUGGABLE_PLUGIN_IDS = [
 export type PluggablePluginId = (typeof PLUGGABLE_PLUGIN_IDS)[number]
 
 /**
- * The three drawings of the overview: the map, the delivered past, and the list.
+ * The two drawings of the board: the map, and the list.
  *
- * One page, three projections of one reading — which cells are in scope — and the reader picks the
- * one they want to read. This field stays in the host schema so older documents still load; the
- * panel now remembers it per browser tab.
+ * One page, two projections of one reading — which cells are in scope — and the reader picks the
+ * one they want to read. The delivered past is no drawing of this switch any more: it is the
+ * `wins` view, reachable from the row like every other place. This field stays in the host schema
+ * so older documents still load; the panel now remembers it per browser tab.
  */
-export type NodeMode = 'map' | 'milestones' | 'detail'
+export type NodeMode = 'map' | 'detail'
 
-/** The three drawings of the overview, ordered as the segmented control. */
-export const NODE_MODES: readonly NodeMode[] = ['map', 'milestones', 'detail']
+/** The two drawings of the board, ordered as the segmented control. */
+export const NODE_MODES: readonly NodeMode[] = ['map', 'detail']
+
+/**
+ * The drawing an older settings document may still name in `nodeMode`, which the schema must
+ * therefore tolerate: the delivered past was once the board's third drawing, and it is the `wins`
+ * view now. A stored word must never stop the document from loading — the same rule
+ * {@link LEGACY_LAST_TABS} keeps. The keep-list lives here so the next schema cleanup knows
+ * exactly which words older builds could have written.
+ */
+export const LEGACY_NODE_MODES = ['milestones'] as const
 
 /**
  * The two ways the overview's stage can be drawn: the feed whole, or one line per step.
@@ -195,9 +205,10 @@ export const LEGACY_LAST_TABS = ['map', 'detail', 'milestones'] as const
  */
 export const PANEL_PREF_DEFAULTS = {
   lastTab: 'overview',
-  /* The working set, in the order the panel opens on. The default only says where a document that
-   * records nothing starts, so the reader's own list is read back verbatim. */
-  pinnedTabs: ANCHOR_VIEW_IDS,
+  /* The row the panel opens on: every place and tool it can hold, in the row's own order. The
+   * default only says where a document that records nothing starts; the reader's own list (folded
+   * tools included) is read back verbatim, with the three anchors always restored. */
+  pinnedTabs: TAB_VIEW_IDS,
   /* The map: it is the page's signature drawing, and the one that answers "where does this line
    * stand" without being read row by row. */
   nodeMode: 'map',

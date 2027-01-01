@@ -31,6 +31,9 @@ export function pinnedOrder(value: unknown, disabled?: ReadonlySet<ViewId>): rea
     if (!isTabView(entry) || kept.includes(entry) || disabled?.has(entry) === true) continue
     kept.push(entry)
   }
+  /* Nothing recorded (or nothing of it readable): the row opens on every view it can hold, so the
+   * second line names the working places and the tools together the way the reader meets them. */
+  if (kept.length === 0) return TAB_VIEW_IDS.filter((id) => disabled?.has(id) !== true)
   for (const anchor of ANCHOR_VIEW_IDS) {
     if (!kept.includes(anchor) && disabled?.has(anchor) !== true) kept.push(anchor)
   }
@@ -78,4 +81,39 @@ export function moveView(
   const next = [...rest]
   next.splice(side === 'before' ? at : at + 1, 0, from)
   return next
+}
+
+/**
+ * How many leading stops stand in the row at one width: the arithmetic behind the row's
+ * narrow-window answer. The row is never left empty — one stop stays even when nothing fits —
+ * and a folded row reserves the trigger's own press box beside the last standing stop, so the
+ * door the folded views wait behind arrives with them, never after them. A width the row has
+ * not measured yet folds nothing, and a stop whose width the row has not seen is never folded:
+ * a fold computed from a guess would put away a view the reader could have kept, so the
+ * arithmetic answers only for what it has seen.
+ * @param widths - Each stop's drawn width, in the row's order; an unmeasured stop is `undefined`.
+ * @param budget - The width the row may fill.
+ * @param gap - The row's own gap between neighbouring stops.
+ * @param moreWidth - The trigger's drawn width: the room the folded views' door takes.
+ */
+export function fittingCount(
+  widths: readonly (number | undefined)[],
+  budget: number,
+  gap: number,
+  moreWidth: number,
+): number {
+  const total = widths.length
+  if (!(budget > 0) || total === 0) return total
+  if (widths.some((width) => width === undefined)) return total
+  for (let count = total; count >= 1; count -= 1) {
+    const needsDoor = count < total
+    let span = 0
+    for (let at = 0; at < count; at += 1) {
+      span += widths[at] ?? 0
+    }
+    span += (count - 1) * gap
+    if (needsDoor) span += gap + moreWidth
+    if (span <= budget) return count
+  }
+  return 1
 }

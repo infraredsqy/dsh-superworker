@@ -164,14 +164,14 @@ test('the settings document\'s old view fields are ignored, and an unavailable r
   })
 })
 
-test('the remembered board drawing seeds the board', { skip: bundleSkip }, async () => {
+test('a remembered past drawing lands on the delivered-past view, the page it became', { skip: bundleSkip }, async () => {
   await withMountedPanel({
     record: record(),
     sessionStorageSeed: viewSeed({ lastTab: 'nodes', nodeMode: 'milestones' }),
-  }, async (board) => {
-    assert.equal(shown(board.container), 'pane-nodes', 'the remembered board is in front')
-    assert.equal(board.container.querySelector('#node-mode-milestones')?.getAttribute('aria-pressed'), 'true',
-      'the remembered board drawing is the one pressed')
+  }, async (past) => {
+    assert.equal(shown(past.container), 'pane-wins', 'the retired third drawing lands on its own view')
+    assert.equal(past.container.querySelector('#node-mode-milestones'), null,
+      'the board holds only its two drawings now')
   })
 })
 
@@ -200,7 +200,7 @@ test('a dragged stop lands on the side the pointer was over, and the row remembe
   /* A document that answers each write as it arrives: this case judges where a drag lands and what
    * the document then holds, not the refusal/retry road a burst of writes takes (`client-prefs`
    * measures that one). */
-  const form = fakeSettingsForm({}, { writeLog: true })
+  const form = fakeSettingsForm({ pinnedTabs: ['overview', 'nodes', 'wins'] }, { writeLog: true })
   await withMountedPanel({ record: record(), settingsForm: form }, async (mounted) => {
     const { window, act, container } = mounted
     const row = () => [...container.querySelectorAll('.superworker-tabwrap')].map((one) => one.getAttribute('data-view'))
@@ -211,30 +211,30 @@ test('a dragged stop lands on the side the pointer was over, and the row remembe
     }
 
     /* The row opens on the anchors, in the document's own order. */
-    assert.deepEqual(row(), ['overview', 'nodes', 'issue'])
+    assert.deepEqual(row(), ['overview', 'nodes', 'wins'])
 
     /* Carry the last stop to the front: over the left half of the first one. The line follows the
      * half the pointer is in, and the drop lands on that side — the same side the reader saw. */
     box(wrapOf('overview'), 100, 60)
-    await act(async () => { wrapOf('issue').dispatchEvent(dragEvent(window, 'dragstart')) })
+    await act(async () => { wrapOf('wins').dispatchEvent(dragEvent(window, 'dragstart')) })
     await act(async () => { wrapOf('overview').dispatchEvent(dragEvent(window, 'dragover', { clientX: 110 })) })
     assert.equal(wrapOf('overview').classList.contains('is-drop-before'), true, 'the insertion line stands on the half the pointer is in')
     await act(async () => { wrapOf('overview').dispatchEvent(dragEvent(window, 'drop', { clientX: 110 })) })
-    assert.deepEqual(row(), ['issue', 'overview', 'nodes'], 'the dropped stop lands before its target')
+    assert.deepEqual(row(), ['wins', 'overview', 'nodes'], 'the dropped stop lands before its target')
 
     /* The other half puts it after: the same gesture, the other side of the same word. */
     box(wrapOf('nodes'), 300, 60)
-    await act(async () => { wrapOf('issue').dispatchEvent(dragEvent(window, 'dragstart')) })
+    await act(async () => { wrapOf('wins').dispatchEvent(dragEvent(window, 'dragstart')) })
     await act(async () => { wrapOf('nodes').dispatchEvent(dragEvent(window, 'dragover', { clientX: 350 })) })
     await act(async () => { wrapOf('nodes').dispatchEvent(dragEvent(window, 'drop', { clientX: 350 })) })
-    assert.deepEqual(row(), ['overview', 'nodes', 'issue'], 'the dropped stop lands after its target')
+    assert.deepEqual(row(), ['overview', 'nodes', 'wins'], 'the dropped stop lands after its target')
 
     await mounted.settle()
-    assert.deepEqual(form.document().pinnedTabs, ['overview', 'nodes', 'issue'],
+    assert.deepEqual(form.document().pinnedTabs, ['overview', 'nodes', 'wins'],
       'every reorder was written back, the last one last')
     assert.deepEqual(
       form.writes.map((write) => write.ops[0].value),
-      [['issue', 'overview', 'nodes'], ['overview', 'nodes', 'issue']],
+      [['wins', 'overview', 'nodes'], ['overview', 'nodes', 'wins']],
       'each drag went out as its own write, carrying the whole row',
     )
   })
@@ -264,11 +264,11 @@ test('the settings door stands at the header\'s right end, lights while its page
     assert.equal(gear().getAttribute('aria-pressed'), 'false', 'and the door is dark again')
 
     /* From another view the door still remembers the one it was pressed from. */
-    await act(async () => { container.querySelector('.superworker-tab[aria-controls="pane-issue"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
+    await act(async () => { container.querySelector('.superworker-tab[aria-controls="pane-wins"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
     await act(async () => { gear().dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
     assert.equal(shown(), 'pane-config', 'the door opens from wherever the reader is')
     await act(async () => { gear().dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
-    assert.equal(shown(), 'pane-issue', 'and hands back that view')
+    assert.equal(shown(), 'pane-wins', 'and hands back that view')
 
     assert.equal(form.queued(), 0, 'opening and closing the settings page writes no settings preference')
   })
@@ -278,11 +278,11 @@ test('every auxiliary view pinned: the trigger folds away, and the row holds the
   /* A document that already pinned everything: nothing waits under the menu, so the trigger that
    * only exists to open it is not drawn. The law is "draw nothing that is not there" — a trigger
    * standing over an empty menu would be furniture. */
-  const form = fakeSettingsForm({ pinnedTabs: ['overview', 'nodes', 'issue', 'notes', 'spark'] })
+  const form = fakeSettingsForm({ pinnedTabs: ['overview', 'nodes', 'wins', 'issue', 'notes', 'spark'] })
   await withMountedPanel({ record: record(), settingsForm: form }, async (mounted) => {
     assert.deepEqual(
       mounted.tabs().map((tab) => tab.getAttribute('aria-controls')),
-      ['pane-overview', 'pane-nodes', 'pane-issue', 'pane-notes', 'pane-spark'],
+      ['pane-overview', 'pane-nodes', 'pane-wins', 'pane-issue', 'pane-notes', 'pane-spark'],
       'the row holds every view the document pinned, in its order',
     )
     assert.equal(mounted.container.querySelector('.superworker-more-trigger'), null,
@@ -294,13 +294,13 @@ test('a pinned view folds back out of the row, and the fold is remembered', { sk
   /* The fold control beside a row view is the second half of spec requirement 3: pinning is measured
    * above, and this is the way back. What is judged is the move, not the glyph: the view leaves the
    * row, joins the menu, and a fresh mount reads the same arrangement off the document. */
-  const form = fakeSettingsForm({ pinnedTabs: ['overview', 'nodes', 'issue', 'notes'] }, { deferred: true })
+  const form = fakeSettingsForm({ pinnedTabs: ['overview', 'nodes', 'wins', 'notes'] }, { deferred: true })
   await withMountedPanel({ record: record(), settingsForm: form }, async (first) => {
     const { act, container } = first
 
     assert.deepEqual(
       first.tabs().map((tab) => tab.getAttribute('aria-controls')),
-      ['pane-overview', 'pane-nodes', 'pane-issue', 'pane-notes'],
+      ['pane-overview', 'pane-nodes', 'pane-wins', 'pane-notes'],
       'the document\'s fourth view stands in the row',
     )
     const stop = container.querySelector('.superworker-tabwrap[data-view="notes"]')
@@ -316,12 +316,12 @@ test('a pinned view folds back out of the row, and the fold is remembered', { sk
 
     assert.deepEqual(
       first.tabs().map((tab) => tab.getAttribute('aria-controls')),
-      ['pane-overview', 'pane-nodes', 'pane-issue'],
+      ['pane-overview', 'pane-nodes', 'pane-wins'],
       'the folded view leaves the row',
     )
     const menuItem = container.querySelector('.superworker-more-item[data-view="notes"]')
     assert.equal(menuItem, null, 'the menu has not been opened, so nothing under it is drawn')
-    assert.deepEqual(form.document().pinnedTabs, ['overview', 'nodes', 'issue'],
+    assert.deepEqual(form.document().pinnedTabs, ['overview', 'nodes', 'wins'],
       'the fold was written to the settings document')
   })
 
@@ -330,7 +330,7 @@ test('a pinned view folds back out of the row, and the fold is remembered', { sk
   await withMountedPanel({ record: record(), settingsForm: form }, async (second) => {
     assert.deepEqual(
       second.tabs().map((tab) => tab.getAttribute('aria-controls')),
-      ['pane-overview', 'pane-nodes', 'pane-issue'],
+      ['pane-overview', 'pane-nodes', 'pane-wins'],
       'a fresh mount reads the folded row back',
     )
     await second.act(async () => {
@@ -346,7 +346,7 @@ test('folding the last waiting view away and one back does not leave a menu open
    * every waiting view while the menu is open and the trigger unmounts carrying that state. The
    * fact judged here is the state after the round trip: the trigger is back, dark, and nothing
    * hangs under it. */
-  const form = fakeSettingsForm({})
+  const form = fakeSettingsForm({ pinnedTabs: ['overview', 'nodes', 'wins'] })
   await withMountedPanel({ record: record(), settingsForm: form }, async (mounted) => {
     const { window, act, container } = mounted
     const press = async (element) => {
@@ -358,7 +358,7 @@ test('folding the last waiting view away and one back does not leave a menu open
     await press(trigger())
     assert.notEqual(menu(), null, 'the press opens the menu')
 
-    for (const id of ['notes', 'spark']) {
+    for (const id of ['issue', 'notes', 'spark']) {
       const item = container.querySelector(`.superworker-more-item[data-view="${id}"]`)
       await press(item.querySelector('.superworker-more-pin'))
       await mounted.settle()
@@ -385,14 +385,14 @@ test('the tab role belongs to the row of tabs, and the menu door stands outside 
    * are presentational; the overflow trigger (the `tabs.more` copy) is a door rather than a stop
    * in the row, so it stands beside the strip instead of inside it. The fact judged is the
    * ownership, not the layout. */
-  const form = fakeSettingsForm({ pinnedTabs: ['overview', 'nodes', 'issue', 'spark'] })
+  const form = fakeSettingsForm({ pinnedTabs: ['overview', 'nodes', 'wins', 'issue', 'spark'] })
   await withMountedPanel({ record: record(), settingsForm: form }, async (mounted) => {
     const strip = mounted.container.querySelector('[role="tablist"]')
     assert.notEqual(strip, null, 'the row carries one tablist')
     const owned = [...strip.querySelectorAll('[role="tab"]')]
     assert.deepEqual(
       owned.map((tab) => tab.getAttribute('aria-controls')),
-      ['pane-overview', 'pane-nodes', 'pane-issue', 'pane-spark'],
+      ['pane-overview', 'pane-nodes', 'pane-wins', 'pane-issue', 'pane-spark'],
       'the row\'s tabs are the tablist\'s own',
     )
     /* Direct children, not merely descendants: a wrapper that kept its own role would put the tabs
@@ -414,7 +414,7 @@ test('a view the reader is on that waits under the menu speaks through the trigg
    * can name. */
   await withMountedPanel({
     record: record(),
-    settingsForm: fakeSettingsForm({}),
+    settingsForm: fakeSettingsForm({ pinnedTabs: ['overview', 'nodes', 'wins', 'issue', 'notes'] }),
     sessionStorageSeed: viewSeed({ lastTab: 'spark' }),
   }, async (mounted) => {
     const trigger = mounted.container.querySelector('.superworker-more-trigger')
@@ -437,7 +437,10 @@ test('every view is represented once, and every pane names a thing that exists',
    * leaves `aria-controls` and the pane's own label pointing at whichever the browser found first.
    * Read off the drawn page, both with the menu closed and open, because the open menu is when both
    * surfaces are on the page at once. */
-  await withMountedPanel({ record: record() }, async (mounted) => {
+  await withMountedPanel({
+    record: record(),
+    settingsForm: fakeSettingsForm({ pinnedTabs: ['overview', 'nodes', 'wins', 'issue', 'notes'] }),
+  }, async (mounted) => {
     const { window, act, container } = mounted
     const repeats = () => {
       const counts = new Map()
@@ -469,7 +472,7 @@ test('every view is represented once, and every pane names a thing that exists',
 })
 
 test('the row opens on its three anchors and the menu holds the rest; a pinned view joins the row and is remembered', { skip: bundleSkip }, async () => {
-  const form = fakeSettingsForm({}, { deferred: true })
+  const form = fakeSettingsForm({ pinnedTabs: ['overview', 'nodes', 'wins'] }, { deferred: true })
   let remembered
   await withMountedPanel({ record: record(), settingsForm: form }, async (first) => {
     const { act, container } = first
@@ -478,7 +481,7 @@ test('the row opens on its three anchors and the menu holds the rest; a pinned v
      * no fourth word. The delivered past is a between-tasks page, so it waits under the trigger. */
     assert.deepEqual(
       first.tabs().map((tab) => tab.getAttribute('aria-controls')),
-      ['pane-overview', 'pane-nodes', 'pane-issue'],
+      ['pane-overview', 'pane-nodes', 'pane-wins'],
       'the row opens on the working set and nothing else',
     )
     const trigger = container.querySelector('.superworker-more-trigger')
@@ -496,10 +499,10 @@ test('the row opens on its three anchors and the menu holds the rest; a pinned v
 
     assert.deepEqual(
       first.tabs().map((tab) => tab.getAttribute('aria-controls')),
-      ['pane-overview', 'pane-nodes', 'pane-issue', 'pane-notes'],
+      ['pane-overview', 'pane-nodes', 'pane-wins', 'pane-notes'],
       'the pinned view joins the row at its end',
     )
-    assert.deepEqual(form.document().pinnedTabs, ['overview', 'nodes', 'issue', 'notes'],
+    assert.deepEqual(form.document().pinnedTabs, ['overview', 'nodes', 'wins', 'notes'],
       'the arrangement was written to the settings document')
 
     /* And it is a stop like any other: pressing it shows its pane. */
@@ -518,7 +521,7 @@ test('the row opens on its three anchors and the menu holds the rest; a pinned v
     assert.equal(shown(second.container), 'pane-notes', 'a fresh mount lands on the view the reader left')
     assert.deepEqual(
       second.tabs().map((tab) => tab.getAttribute('aria-controls')),
-      ['pane-overview', 'pane-nodes', 'pane-issue', 'pane-notes'],
+      ['pane-overview', 'pane-nodes', 'pane-wins', 'pane-notes'],
       'the arrangement a reader made survives the read-back',
     )
   })
@@ -535,7 +538,7 @@ test('a burst of pins is not snapped back by the echoes of its own writes', { sk
    * The echoes are answered one at a time on purpose: the point is what each separate arrival does,
    * not what the last one leaves behind. And the assertion is cumulative — after every echo the row
    * must be the six the reader pressed, not merely "not shorter than before". */
-  const form = fakeSettingsForm({}, { deferred: true })
+  const form = fakeSettingsForm({ pinnedTabs: ['overview', 'nodes', 'wins'] }, { deferred: true })
   await withMountedPanel({ record: record(), settingsForm: form }, async (mounted) => {
     const { window, act, container } = mounted
     const row = () => [...container.querySelectorAll('.superworker-tabwrap')].map((one) => one.getAttribute('data-view'))
@@ -545,12 +548,12 @@ test('a burst of pins is not snapped back by the echoes of its own writes', { sk
     }
     const pinOf = (id) => container.querySelector(`.superworker-more-item[data-view="${id}"] .superworker-more-pin`)
 
-    assert.deepEqual(row(), ['overview', 'nodes', 'issue'], 'the row opens on its three anchors')
+    assert.deepEqual(row(), ['overview', 'nodes', 'wins'], 'the row opens on its three anchors')
     await press(container.querySelector('.superworker-more-trigger'))
 
     /* Two pins, in a burst: nothing is answered until the first `land` below. */
     for (const id of ['notes', 'spark']) await press(pinOf(id))
-    const wanted = ['overview', 'nodes', 'issue', 'notes', 'spark']
+    const wanted = ['overview', 'nodes', 'wins', 'notes', 'spark']
     assert.deepEqual(row(), wanted, 'the row takes each pinned view as it is pressed')
     assert.equal(form.queued(), 2, 'two writes are in flight and none has landed')
 
@@ -577,7 +580,10 @@ test('the menu hands focus back to its trigger on Escape, so a keyboard reader i
    * the menu from inside it, so without a hand-back the reader's focus dies with the item it was on:
    * the next Tab starts from the top of the document, and "where in the row am I" has no answer. The
    * fact judged is where focus stands after the fold. */
-  await withMountedPanel({ record: record() }, async (mounted) => {
+  await withMountedPanel({
+    record: record(),
+    settingsForm: fakeSettingsForm({ pinnedTabs: ['overview', 'nodes', 'wins', 'issue', 'notes'] }),
+  }, async (mounted) => {
     const { window, act, container } = mounted
     const trigger = () => container.querySelector('.superworker-more-trigger')
 
@@ -603,7 +609,10 @@ test('pressing an item folds the menu with focus handed back to the trigger, not
   /* The other keyboard exit: the reader stands on an item and presses it. The press picks the view
    * and folds the menu, so the control it was made on is gone — focus must land somewhere that still
    * exists, and the door they came in by is that place. */
-  await withMountedPanel({ record: record() }, async (mounted) => {
+  await withMountedPanel({
+    record: record(),
+    settingsForm: fakeSettingsForm({ pinnedTabs: ['overview', 'nodes', 'wins', 'issue', 'notes'] }),
+  }, async (mounted) => {
     const { window, act, container } = mounted
     const trigger = () => container.querySelector('.superworker-more-trigger')
 

@@ -8,6 +8,12 @@
  * on may be one that waits there, which is why the trigger wears that view's own word and the row's
  * active underline rather than saying "More" over a page nobody can see the name of.
  *
+ * Width is the other reason a view waits under the trigger: a row narrower than its stops folds the
+ * tail of the reader's own arrangement into the menu (`fittingCount` holds that arithmetic), and
+ * unfolds it as the row grows back. The fold is measured, not guessed — each stop's drawn width is
+ * read off the page after it renders, and a stop whose width the row has not seen is never folded,
+ * so a headless or un-laid-out reading draws the row whole.
+ *
  * Dragging is the browser's own reorder gesture over the row: the pressed element is the source, the
  * element under the pointer is the target, and which half of the target the pointer was over decides
  * the side the view lands on — the same side the insertion line was drawn on. That line is the only
@@ -17,8 +23,13 @@ import * as React from 'react'
 import { useT } from '../seams/locale.ts'
 import type { ViewId } from '../seams/prefs.ts'
 import { AUX_VIEW_IDS, VIEW_WORDS } from '../seams/prefs.ts'
-import { unpinnedViews } from '../shared/tabs.ts'
+import { fittingCount, unpinnedViews } from '../shared/tabs.ts'
 import { DoorButton, useDismiss } from '../shared/widgets.tsx'
+
+/** The gap between neighbouring stops, as the sheet draws it — the fold arithmetic's own copy, kept equal by this comment. */
+const ROW_GAP = 36
+/** The trigger's width before the row has measured it: generous, so the first fold keeps the door's room. */
+const MORE_WIDTH_FALLBACK = 72
 
 /** Which half of the target a drop landed on. */
 export type DropSide = 'before' | 'after'
@@ -112,7 +123,61 @@ export function TabRow(props: TabRowProps): React.ReactElement {
    * focused item off the page with them, read once the menu is gone. */
   const handBack = React.useRef(false)
 
-  const waiting = unpinnedViews(props.order, props.disabled)
+  /* The row's own room, fed by the observer; a box not yet measured folds nothing. */
+  const [budget, setBudget] = React.useState(0)
+  const [measured, setMeasured] = React.useState(0)
+  const rowRef = React.useRef<HTMLDivElement | null>(null)
+  const wrapRefs = React.useRef(new Map<ViewId, HTMLElement>())
+  const wrapWidths = React.useRef(new Map<ViewId, number>())
+  const triggerWidth = React.useRef<number | null>(null)
+
+  React.useEffect(() => {
+    const row = rowRef.current
+    if (row === null || typeof ResizeObserver === 'undefined') return undefined
+    const watcher = new ResizeObserver((entries) => {
+      const width = entries[entries.length - 1]?.contentRect.width ?? 0
+      setBudget((held) => (Math.abs(held - width) < 0.5 ? held : width))
+    })
+    watcher.observe(row)
+    return () => watcher.disconnect()
+  }, [])
+
+  /* The drawn widths, read after every commit: a stop measures once and its answer stands, the
+   * trigger's door included. A change bumps one beat, so the fold recomputes on what is really
+   * drawn — and then holds, because the widths stop moving. */
+  React.useLayoutEffect(() => {
+    let changed = false
+    for (const [id, el] of wrapRefs.current) {
+      const width = el.getBoundingClientRect().width
+      if (width > 0 && wrapWidths.current.get(id) !== width) {
+        wrapWidths.current.set(id, width)
+        changed = true
+      }
+    }
+    const trigger = triggerRef.current
+    const doorWidth = trigger?.getBoundingClientRect().width ?? 0
+    if (doorWidth > 0 && triggerWidth.current !== doorWidth) {
+      triggerWidth.current = doorWidth
+      changed = true
+    }
+    if (changed) setMeasured((beat) => beat + 1)
+  })
+
+  /* Who stands and who waits: the reader's order, folded at the width the row has, with the tail
+   * — and the views pinned nowhere — waiting under the trigger. Unmeasured stops never fold. */
+  const foldAt = fittingCount(
+    props.order.map((id) => wrapWidths.current.get(id)),
+    budget,
+    ROW_GAP,
+    triggerWidth.current ?? MORE_WIDTH_FALLBACK,
+  )
+  /* The beat is in the cache key: a width that just moved is a different row, so the standing
+   * slice recomputes on what is really drawn rather than holding the last fold. */
+  const [standing, folded] = React.useMemo(
+    () => [props.order.slice(0, foldAt), props.order.slice(foldAt)] as const,
+    [props.order, foldAt, measured],
+  )
+  const waiting = [...folded, ...unpinnedViews(props.order, props.disabled).filter((id) => !folded.includes(id))]
   /** The view the reader is on, when it waits under the trigger rather than standing in the row. */
   const waitingHere = waiting.includes(props.active) ? props.active : null
 
@@ -148,12 +213,13 @@ export function TabRow(props: TabRowProps): React.ReactElement {
   }, [open])
 
   return (
-    <div className="superworker-tabs">
+    <div className="superworker-tabs" ref={rowRef}>
       {/* The strip the tab role belongs to, holding the views standing in the row and nothing else.
        * The 更多 trigger is the menu's door rather than one of the stops, so it stands beside this
        * element: a plain button inside a tablist is a child the role has no meaning for. */}
       <div className="superworker-tablist" role="tablist" aria-label={t('tabs.row.aria')}>
         {props.order.map((id) => {
+          if (!standing.includes(id)) return null
           const side = dragId === null || dragId === id || dropAt?.id !== id ? null : dropAt.side
           return (
             <div
@@ -164,6 +230,10 @@ export function TabRow(props: TabRowProps): React.ReactElement {
               role="presentation"
               className={`superworker-tabwrap${dragId === id ? ' is-dragging' : ''}${side === null ? '' : ` is-drop-${side}`}`}
               data-view={id}
+              ref={(el) => {
+                if (el === null) wrapRefs.current.delete(id)
+                else wrapRefs.current.set(id, el)
+              }}
               draggable
               onDragStart={(event) => {
                 setDragId(id)

@@ -583,10 +583,9 @@ export async function withMountedPanel(options, run) {
  * through `withMountedPanel`, the `pane-nodes` view opens the way the reader opens it (the row, the
  * menu, wherever it stands — `openView`'s own road), and the page settles before the body judges.
  *
- * `mode` is the optional sub-mode the board opens on: `'map'` holds the board to the map drawing,
- * `'milestones'` presses the achievements drawing once the board is up. `before` runs after the
- * mount but before the pane opens — the one case that lays a box down while the drawing is not yet
- * measuring itself needs it.
+ * `mode` is the optional sub-mode the board opens on: `'map'` holds the board to the map drawing.
+ * `before` runs after the mount but before the pane opens — the one case that lays a box down while
+ * the drawing is not yet measuring itself needs it.
  *
  * @param options - `record` and every other `mountBuiltPanel` argument, plus `mode` and `before`.
  * @param run - the case body, handed the mounted panel with the board pane open.
@@ -598,12 +597,21 @@ export function openBoardPane({ record, mode, before, ...extra }, run) {
     assert.notEqual(control, undefined, 'the board pane did not open')
     if (mode === 'map') {
       assert.equal(mounted.container.querySelector('#node-mode-map')?.getAttribute('aria-pressed'), 'true', 'the board opens on the map')
-    } else if (mode === 'milestones') {
-      const stop = mounted.container.querySelector('#node-mode-milestones')
-      assert.notEqual(stop, null, 'the achievements drawing is one of the board\u2019s three stops')
-      await mounted.act(async () => { stop.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
-      await mounted.settle()
     }
+    await run(mounted)
+  })
+}
+
+/**
+ * The delivered past's own opener: the mount goes up through `withMountedPanel`, the `pane-wins`
+ * view opens the way the reader opens it (the row, wherever it stands), and the page settles before
+ * the body judges. The past is a view of its own now, not a drawing of the board.
+ */
+export function openWinsPane({ record, before, ...extra }, run) {
+  return withMountedPanel({ record, ...extra }, async (mounted) => {
+    if (before !== undefined) await before(mounted)
+    const control = await mounted.openView('pane-wins')
+    assert.notEqual(control, undefined, 'the delivered past pane did not open')
     await run(mounted)
   })
 }

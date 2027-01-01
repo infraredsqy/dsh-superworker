@@ -10,6 +10,7 @@ import {
   ANTIGRAVITY_APPROVAL_HANDLINGS,
   DISPATCH_HOSTS,
   LEGACY_LAST_TABS,
+  LEGACY_NODE_MODES,
   MAP_LENS_BASES,
   MAP_STYLE_MODES,
   NODE_MODES,
@@ -67,7 +68,9 @@ export function buildConfig(z: Schemastery): Schema<Record<string, unknown>> {
      * schema keeps accepting these fields so a stored document still loads, without the client
      * reading or writing them. */
     [PANEL_PREF_FIELDS.nodeMode]: live(
-      z.union(NODE_MODES).default(PANEL_PREF_DEFAULTS.nodeMode),
+      /* The retired drawing word rides in the same union so a document left on it still loads —
+       * the drawing is the `wins` view now, and the reading side maps the word, not the schema. */
+      z.union([...NODE_MODES, ...LEGACY_NODE_MODES]).default(PANEL_PREF_DEFAULTS.nodeMode),
     ),
     [PANEL_PREF_FIELDS.mapLens]: live(
       z.union(MAP_LENS_BASES).default(PANEL_PREF_DEFAULTS.mapLens),

@@ -1,15 +1,12 @@
-/* dsh-superworker · the node board — one reading, three drawings, and the band over them.
+/* dsh-superworker · the node board — one reading, two drawings, and the gate over them.
  *
- * The band is the panel's shared row (`tokens.css`): it takes the hairline the issue page's band
- * also wears, so a page's body starts under one line, and the node page asks for its own rhythm
- * with the `is-board` modifier — its two ends sit closer than the card pages'. The two things in it
- * are the panel's own objects — the segmented control the issue page uses, and the count line
- * `tokens.css` states once — so the band holds no rule of this page's.
+ * The board keeps no band of its own: the drawing switch and the count of what is in hand live in
+ * the nav row's toolbox (the shell's), so the page opens its body straight under the header's rail.
+ * What is left here is the page's own gate: the cells no line colors in.
  *
- * Nothing else stands in the band: a line is read by asking for it (an achievement's topology, a
- * promoted spark's association), so there is no scope picker beside the switch. That is also what
- * keeps the band still while the drawings change — the switch never moves, and the count holds the
- * right edge whether or not anything is in hand. */
+ * Nothing offers a scope control on the page: a line is read by asking for it (the header's
+ * pipeline picker, an achievement's topology, a promoted spark's association), and the ask arrives
+ * as the shared scope or the `jump` request — the same context both drawings read through. */
 
 .superworker-page .superworker-board {
   overflow: hidden;

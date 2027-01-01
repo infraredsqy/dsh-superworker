@@ -102,7 +102,8 @@ export const en: Readonly<Record<WordKey, string>> = {
 
   /* ── The panel's own display controls ─────────────────────────────────────────────────────── */
   'view.overview': 'Now',
-  'view.nodes': 'Board',
+  'view.nodes': 'Pipeline',
+  'view.wins': 'Wins',
   'view.notes': 'Instructions',
   'view.issue': 'Issues',
   'view.spark': 'Sparks',
@@ -119,6 +120,14 @@ export const en: Readonly<Record<WordKey, string>> = {
   'tabs.pin.aria': 'Pin {view} to the tab row',
   'tabs.unpin': 'Fold into More',
   'tabs.unpin.aria': 'Fold {view} into More',
+
+  /* The header's pipeline picker: the trigger names the line the board reads, the list it opens
+   * groups the lines the record holds, and the × hands the board back to its base lens. */
+  'nav.pipeline.pill.aria': 'Pick the line this page reads',
+  'nav.pipeline.pop.aria': 'Pipeline list',
+  'nav.pipeline.clear': 'Back to the base lens',
+  'nav.pipeline.play': 'In play',
+  'nav.pipeline.past': 'Delivered',
 
   /* ── The settings section ─────────────────────────────────────────────────────────────────── */
   'settings.unavailable': 'DSH does not expose {ns} as a settings namespace yet, so changes here are not saved.',
@@ -245,7 +254,6 @@ export const en: Readonly<Record<WordKey, string>> = {
   /* ── The node board: one reading, three drawings ──────────────────────────────────────────── */
   'board.mode.aria': 'How this page draws',
   'board.mode.map': 'Map',
-  'board.mode.milestones': 'Achievements',
   'board.mode.detail': 'List',
   'board.row.go': 'Go to this session',
   /* The cells no line colors in: a gate over the band, its figure the record's own word for them and

@@ -120,11 +120,12 @@ export const zh = {
 
   /* ── The panel's own display controls ─────────────────────────────────────────────────────── */
   /* "Current" (the `view.overview` string below) is the session windows; "overview" (the
-   * `view.nodes` string below) is the record's own board — the map, the delivered past and the
-   * list, all drawn from one reading. Two pages, two words, and neither language may give them the
-   * one word. */
+   * `view.nodes` string below) is the record's own board — the map and the list, drawn from one
+   * reading; "wins" (the `view.wins` string below) is the record's delivered past, read whole.
+   * Pages, not drawings of one switch — and neither language may give two of them the one word. */
   'view.overview': '当前',
-  'view.nodes': '概览',
+  'view.nodes': '管线',
+  'view.wins': '成就',
   'view.notes': '指令',
   'view.issue': '问题',
   'view.spark': '灵感',
@@ -141,6 +142,14 @@ export const zh = {
   'tabs.pin.aria': '固定{view}到顶栏',
   'tabs.unpin': '收进更多',
   'tabs.unpin.aria': '把{view}收进更多',
+
+  /* The header's pipeline picker: the trigger names the line the board reads, the list it opens
+   * groups the lines the record holds, and the × hands the board back to its base lens. */
+  'nav.pipeline.pill.aria': '选择这一页读哪条管线',
+  'nav.pipeline.pop.aria': '管线列表',
+  'nav.pipeline.clear': '退回基础镜头',
+  'nav.pipeline.play': '在办',
+  'nav.pipeline.past': '已归档',
 
   /* ── The settings section ─────────────────────────────────────────────────────────────────── */
   /* The one switch with no control on the panel itself, with the one line DSH's own settings rows
@@ -283,7 +292,6 @@ export const zh = {
    * hand. The switch names the three drawings themselves. */
   'board.mode.aria': '这一页怎么画',
   'board.mode.map': '地图',
-  'board.mode.milestones': '成就',
   'board.mode.detail': '明细',
   /* The one thing a press on a row does, for a row that has no gate sentence to wear in its hover. */
   'board.row.go': '去这条会话',

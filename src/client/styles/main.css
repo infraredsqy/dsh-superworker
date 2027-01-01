@@ -52,13 +52,17 @@
   height: 100%;
 }
 
-/* ---- Header: nameplate · workspace · the settings door · a row of tabs --
+/* ---- Header: nameplate · workspace · pipeline · tools, then a nav row ----
  * Two lines, structured after DSH's session header (`ConversationRoot`'s `header`): the first line
- * holds the footprint's two ends — nameplate and workspace at left, the doors at right — and the
- * tab row wraps below as a full-width line of its own. The line is flex, not a grid, on purpose:
- * the tabs span both arms, and a spanning item's minimum is what dictates grid tracks — the left
- * arm's own yield would never be asked. As flex, the left arm takes what the doors leave and the
- * workspace pill truncates inside it, so the arms' press boxes stay apart however narrow the row.
+ * holds the footprint's two ends — nameplate, workspace and, while the board is the page in front,
+ * the pipeline picker at left, the doors at right — and the nav row below carries the row of views
+ * and, at its right end, the toolbox: what the page in front is holding. Two lines, never three —
+ * a page's own band has no third row to stand in.
+ *
+ * Each line is flex, not a grid, on purpose: a spanning or shrinking arm's own yield is what the
+ * other arm reads, and a grid track would freeze it. The left arm takes what the doors leave and
+ * the workspace pill truncates inside it, so the arms' press boxes stay apart however narrow the
+ * row.
  *
  * The header's 0.5px bottom edge is the tabs' rail: the `border-l3` tier, with the selected tab's
  * 2px bar pressed onto it (DSH does the same with its header line). With tabs present the header
@@ -66,27 +70,31 @@
 .superworker-page .superworker-head {
   flex: none;
   display: flex;
-  flex-wrap: wrap;
-  align-items: start;
-  column-gap: 32px;
-  row-gap: 10px;
+  flex-direction: column;
+  gap: 10px;
   border-bottom: 0.5px solid var(--dsw-alias-border-l3);
+}
+
+/* The first line: the two ends. */
+.superworker-page .superworker-head-top {
+  display: flex;
+  align-items: center;
+  column-gap: 32px;
 }
 
 .superworker-page .superworker-head-left {
   flex: 1 1 0;
   min-width: 0;
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  align-items: center;
+  gap: 14px;
 }
 
 /* The nameplate row starts at 26px and gives its height to what is inside: the workspace control
-   is a tier taller (H30), and a fixed row height would poke the control out at both ends. */
-.superworker-page .superworker-head-top {
-  display: flex;
-  align-items: center;
-  gap: 14px;
+ * is a tier taller (H30), and a fixed row height would poke the control out at both ends. The
+ * minimum sits on the arms, whose contents decide the row's height between them. */
+.superworker-page .superworker-head-left,
+.superworker-page .superworker-head-right {
   min-height: 26px;
 }
 
@@ -100,6 +108,25 @@
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+/* ---- The nav row: the views, and what the page in front is holding ------------------------
+ * The row under the nameplate: the views at one end, the toolbox at the other. The tabs' own
+ * bottom padding is what carries the row to the header's rail, so the toolbox meets that rail by
+ * ending at the same bottom edge with its own breath of padding — the readings sit level with the
+ * words, and the row stays two objects on one line however narrow it gets. */
+.superworker-page .superworker-navrow {
+  display: flex;
+  align-items: flex-end;
+  gap: 20px;
+}
+
+.superworker-page .superworker-head-tools {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 6px;
 }
 
 /* ---- The phone's first line: the band the shell keeps for its drawer opener ----
@@ -128,19 +155,91 @@
   padding-left: max(0px, calc(var(--superworker-drawer-band) - var(--superworker-pad)));
 }
 
-.superworker-page[data-shell-band] .superworker-head-left {
-  justify-content: center;
+.superworker-page[data-shell-band] .superworker-head-top {
   min-height: var(--superworker-drawer-band);
 }
 
+.superworker-page[data-shell-band] .superworker-head-left,
 .superworker-page[data-shell-band] .superworker-head-right {
   min-height: var(--superworker-drawer-band);
 }
 
 /* The row four words wide: the nameplate keeps its tracking, so the gap beside it gives way rather
  * than the word. */
-.superworker-page[data-shell-band] .superworker-head-top {
+.superworker-page[data-shell-band] .superworker-head-left {
   gap: 10px;
+}
+
+/* ---- The header's pipeline picker ------------------------------------------
+ * The nameplate row's third object, while the board is the page in front: the line the board
+ * reads, as the shared lens pill's face. The pill yields before the workspace does — its label is
+ * the one that clips, because the open list still prints every line in full and the workspace's
+ * name is the address the reader is under. */
+.superworker-page .superworker-pipeline {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.superworker-page .superworker-pipeline .superworker-lens-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* While the header's pipeline picker is up, it is the one pipeline control and the map's own
+ * corner pill would state the same reading a second time on the same screen. A record with no line
+ * to name keeps the corner pill: the picker is not there to take its place. */
+.superworker-page[data-pipeline-picker] #map-lens {
+  display: none;
+}
+
+/* The row's toolbox yields before a row of words does: at the width where the count would crowd
+ * the view names, the count steps back to the page (the board's own reading still lives there),
+ * exactly as the prototype's toolbox does. */
+@media (max-width: 920px) {
+  .superworker-page .superworker-head-tools .superworker-count:not(:only-child) {
+    display: none;
+  }
+}
+
+/* The narrow rows: the nameplate yields first where a logo could stand alone, and the gaps close
+ * so the workspace, the pipeline and the doors keep their press boxes on one line. */
+@media (max-width: 730px) {
+  .superworker-page .superworker-head-top {
+    column-gap: 12px;
+  }
+
+  .superworker-page .superworker-head-left {
+    gap: 8px;
+  }
+
+  .superworker-page .superworker-brand {
+    display: none;
+  }
+
+  .superworker-page .superworker-navrow {
+    gap: 12px;
+  }
+
+  .superworker-page .superworker-head-tools {
+    gap: 10px;
+  }
+}
+
+@media (max-width: 500px) {
+  .superworker-page {
+    --superworker-pad: 14px;
+  }
+
+  .superworker-page .superworker-head-tools {
+    gap: 8px;
+  }
+
+  .superworker-page .superworker-pipeline .superworker-lens-pop {
+    left: 8px !important;
+    width: calc(100vw - 16px);
+    max-width: none;
+  }
 }
 
 /* ---- The workspace selector ------------------------------------------------
@@ -563,15 +662,16 @@
   gap: 36px;
 }
 
-/* Where the row itself stands: a full-width line of its own, the stacking one step above the panes'
- * pinned heads (the settings page's sticky section head carries z-index 1 and stands later in the
- * tree, so an equal tier would let it slice the folded-views menu open across itself), and the
- * space a DSH heading row leaves under itself. None of these is shared with the strip. */
+/* Where the row itself stands: the nav row's one elastic arm — it takes what the toolbox leaves,
+ * and folds its own tail under the trigger when the two no longer fit (the arithmetic is the tab
+ * row's). The stacking stays one step above the panes' pinned heads (the settings page's sticky
+ * section head carries z-index 1 and stands later in the tree, so an equal tier would let it slice
+ * the folded-views menu open across itself). None of these is shared with the strip. */
 .superworker-page .superworker-tabs {
   position: relative;
   z-index: 2;
-  flex: 0 0 100%;
-  margin-top: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 /* One stop in the row: the tab's own button and, for a view the reader may fold away, the mark that
@@ -580,6 +680,7 @@
 .superworker-page .superworker-tabwrap {
   position: relative;
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: 4px;
 }
@@ -623,6 +724,7 @@
   font-size: 13px;
   font-weight: 500;
   line-height: 16px;
+  white-space: nowrap;
   color: var(--dsw-alias-label-tertiary);
   background: none;
   border: 0;
@@ -689,6 +791,7 @@
 .superworker-page .superworker-more {
   position: relative;
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
 }
 

@@ -9,11 +9,11 @@
  * them: one vocabulary, both halves, stated once.
  */
 
-/** Ids of the six views; a tab element is `tab-<id>` and its pane `pane-<id>`. */
-export type ViewId = 'overview' | 'nodes' | 'notes' | 'issue' | 'spark' | 'config'
+/** Ids of the seven views; a tab element is `tab-<id>` and its pane `pane-<id>`. */
+export type ViewId = 'overview' | 'nodes' | 'wins' | 'notes' | 'issue' | 'spark' | 'config'
 
-/** The six views, ordered as the row of tabs. */
-export const VIEW_IDS: readonly ViewId[] = ['overview', 'nodes', 'issue', 'notes', 'spark', 'config']
+/** The seven views, ordered as the row of tabs: the places first, the gear last. */
+export const VIEW_IDS: readonly ViewId[] = ['overview', 'nodes', 'wins', 'issue', 'notes', 'spark', 'config']
 
 /**
  * Which panel view each toggleable plugin owns, when it owns one. Keyed by plugin id; the ids this
@@ -37,13 +37,12 @@ export function disabledViewsOf(disabledPlugins: readonly string[]): ReadonlySet
 }
 
 /**
- * The views the tab row stands on before the reader pins anything: the working set.
- *
- * The rest of the row is whatever the reader pinned in, and a row is never without these three —
- * the panel opens on the work in hand, and a page whose anchors had gone missing would leave the
- * reader nothing to come back to.
+ * The three views a row is never without: the work in hand, the pipeline that carries it, and the
+ * record's delivered past. They stand even when a stored row forgot them, cannot be folded away,
+ * and are what a reader comes back to. The delivered past stands here of its own right: it stopped
+ * being one of the board's drawings when it became the view a finished line is read in.
  */
-export const ANCHOR_VIEW_IDS: readonly ViewId[] = ['overview', 'nodes', 'issue']
+export const ANCHOR_VIEW_IDS: readonly ViewId[] = ['overview', 'nodes', 'wins']
 
 /**
  * The view that never stands in the row: it is the gear at the header's right end.
@@ -61,8 +60,7 @@ export const TAB_VIEW_IDS: readonly ViewId[] = VIEW_IDS.filter((id) => id !== CO
 
 /**
  * The views a reader may pin and fold away: everything the row can hold that is not an anchor.
- *
- * The row opens on the three anchors. The rest are places a reader visits between tasks, and each of
- * them stands in the row or waits in the hidden menu — a choice that is the reader's, view by view.
+ * A row with nothing recorded opens on all of them; each is the reader's to pin, reorder, or let
+ * fall into the overflow menu.
  */
 export const AUX_VIEW_IDS: readonly ViewId[] = TAB_VIEW_IDS.filter((id) => !ANCHOR_VIEW_IDS.includes(id))

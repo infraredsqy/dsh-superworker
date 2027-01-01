@@ -18,6 +18,7 @@ import {
   CORE_GUIDE_ID,
   CORE_GUIDE_VERSION,
   DISPATCH_HOSTS,
+  MAP_LENS_BASES,
   MAP_STYLE_MODES,
   NODE_MODES,
   OVERVIEW_MODES,
@@ -36,7 +37,7 @@ import { VIEW_IDS, disabledViewsOf, type ViewId } from '../shared/view-rows.ts'
  */
 export type { LensBase } from '../../model/index.ts'
 export type { DispatchHost, MapStyle, NodeMode, OverviewMode, PluggablePluginId, UpdateChannel, ViewId }
-export { CORE_GUIDE_ID, CORE_GUIDE_VERSION, MAP_STYLE_MODES, NODE_MODES, OVERVIEW_MODES, PANEL_PREF_DEFAULTS, PANEL_PREF_FIELDS, PLUGGABLE_PLUGIN_IDS, UPDATE_CHANNELS, VIEW_IDS, disabledViewsOf }
+export { CORE_GUIDE_ID, CORE_GUIDE_VERSION, MAP_LENS_BASES, MAP_STYLE_MODES, NODE_MODES, OVERVIEW_MODES, PANEL_PREF_DEFAULTS, PANEL_PREF_FIELDS, PLUGGABLE_PLUGIN_IDS, UPDATE_CHANNELS, VIEW_IDS, disabledViewsOf }
 export { AUX_VIEW_IDS, TAB_VIEW_IDS } from '../shared/view-rows.ts'
 export { CONFIG_WIDTH_DEFAULT, CONFIG_WIDTH_MAX, CONFIG_WIDTH_MIN } from '../../host/settings-fields.ts'
 /**
@@ -69,6 +70,7 @@ export function clampConfigWidth(px: number): number {
 export const VIEW_WORDS: Readonly<Record<ViewId, WordKey>> = {
   overview: 'view.overview',
   nodes: 'view.nodes',
+  wins: 'view.wins',
   notes: 'view.notes',
   issue: 'view.issue',
   spark: 'view.spark',

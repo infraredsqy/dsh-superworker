@@ -14,6 +14,7 @@ import { buildConfig } from '../src/host/config.ts'
 import {
   ANCHOR_VIEW_IDS,
   LEGACY_LAST_TABS,
+  LEGACY_NODE_MODES,
   MAP_LENS_BASES,
   MAP_STYLE_MODES,
   NODE_MODES,
@@ -105,7 +106,7 @@ test('a fully written settings document reads as those panel values', () => {
     updateDismissedVersion: '0.2.0-alpha.3',
   })
   assert.deepEqual(prefs, {
-    pinned: ['nodes', 'overview', 'issue', 'spark'],
+    pinned: ['nodes', 'overview', 'issue', 'spark', 'wins'],
     mapStyle: 'plain',
     injectInstructions: false,
     disabledPlugins: DEFAULT_PREFS.disabledPlugins,
@@ -183,7 +184,7 @@ test('sections that cannot be read fall back to the factory ones, the rest read 
 
 test('an old document\'s pin list is still repaired, while its old view fields stay ignored', () => {
   assert.deepEqual(prefsFromSection({ lastTab: 'milestones', pinnedTabs: ['milestones', 'overview'] }).pinned, [...ANCHOR_VIEW_IDS])
-  assert.deepEqual(prefsFromSection({ pinnedTabs: ['overview', 'config', 'issue'] }).pinned, ['overview', 'issue', 'nodes'])
+  assert.deepEqual(prefsFromSection({ pinnedTabs: ['overview', 'config', 'issue'] }).pinned, ['overview', 'issue', 'nodes', 'wins'])
 })
 
 /* ---- the row's arrangement ------------------------------------------------
@@ -193,23 +194,23 @@ test('an old document\'s pin list is still repaired, while its old view fields s
  * functions rather than the panel, because the panel's drawing is not what these facts are about —
  * and because the same functions are what a hand-edited document meets first.
  */
-test('the row opens on the anchors, and an unrecorded document reads as exactly those', () => {
-  assert.deepEqual(DEFAULT_PREFS.pinned, [...ANCHOR_VIEW_IDS])
-  assert.deepEqual(prefsFromSection({}).pinned, [...ANCHOR_VIEW_IDS])
-  assert.deepEqual(prefsFromSection(undefined).pinned, [...ANCHOR_VIEW_IDS])
-  assert.deepEqual(pinnedOrder(undefined), [...ANCHOR_VIEW_IDS])
-  assert.deepEqual(pinnedOrder([]), [...ANCHOR_VIEW_IDS])
+test('the row opens on every view it can hold, and an unrecorded document reads as exactly those', () => {
+  assert.deepEqual(DEFAULT_PREFS.pinned, [...TAB_VIEW_IDS])
+  assert.deepEqual(prefsFromSection({}).pinned, [...TAB_VIEW_IDS])
+  assert.deepEqual(prefsFromSection(undefined).pinned, [...TAB_VIEW_IDS])
+  assert.deepEqual(pinnedOrder(undefined), [...TAB_VIEW_IDS])
+  assert.deepEqual(pinnedOrder([]), [...TAB_VIEW_IDS])
 })
 
 test('the row keeps the reader\'s order, repairs what it cannot stand, and never loses an anchor', () => {
-  assert.deepEqual(pinnedOrder(['issue', 'overview', 'nodes']), ['issue', 'overview', 'nodes'])
-  assert.deepEqual(pinnedOrder(['overview', 'config', 'nodes', 'issue']), ['overview', 'nodes', 'issue'])
-  assert.deepEqual(pinnedOrder(['nodes', 'nope', 'nodes', 'overview', 'issue']), ['nodes', 'overview', 'issue'])
+  assert.deepEqual(pinnedOrder(['issue', 'overview', 'nodes']), ['issue', 'overview', 'nodes', 'wins'])
+  assert.deepEqual(pinnedOrder(['overview', 'config', 'nodes', 'issue']), ['overview', 'nodes', 'issue', 'wins'])
+  assert.deepEqual(pinnedOrder(['nodes', 'nope', 'nodes', 'overview', 'issue']), ['nodes', 'overview', 'issue', 'wins'])
   /* An anchor the document dropped rejoins at the end: the reader's arrangement stays put, and the
    * page they need is one press away rather than silently gone. */
-  assert.deepEqual(pinnedOrder(['spark', 'notes']), ['spark', 'notes', 'overview', 'nodes', 'issue'])
-  assert.deepEqual(pinnedOrder('overview'), [...ANCHOR_VIEW_IDS])
-  assert.deepEqual(pinnedOrder({ 0: 'spark' }), [...ANCHOR_VIEW_IDS])
+  assert.deepEqual(pinnedOrder(['spark', 'notes']), ['spark', 'notes', 'overview', 'nodes', 'wins'])
+  assert.deepEqual(pinnedOrder('overview'), [...TAB_VIEW_IDS])
+  assert.deepEqual(pinnedOrder({ 0: 'spark' }), [...TAB_VIEW_IDS])
 })
 
 test('pinning appends, folding removes only what the row may lose, and a drag lands on the side asked for', () => {
@@ -230,10 +231,10 @@ test('pinning appends, folding removes only what the row may lose, and a drag la
 })
 
 test('what waits under the menu is every row-view the row is not holding, in the row\'s own order', () => {
-  /* The menu holds the unpinned row views in the row's own order: instructions, then sparks.
-   * The achievements are the board's second drawing, not a row view, so they wait nowhere. */
-  assert.deepEqual(unpinnedViews([...ANCHOR_VIEW_IDS]), ['notes', 'spark'])
-  assert.deepEqual(unpinnedViews(['overview', 'nodes', 'issue', 'spark']), ['notes'])
+  /* The menu holds the unpinned row views in the row's own order: the working anchors first, then
+   * the three tools the reader has not pinned yet (issue, instructions, sparks). */
+  assert.deepEqual(unpinnedViews([...ANCHOR_VIEW_IDS]), ['issue', 'notes', 'spark'])
+  assert.deepEqual(unpinnedViews(['overview', 'nodes', 'wins', 'spark']), ['issue', 'notes'])
   /* Every row-view pinned: nothing waits, which is what folds the trigger away. */
   assert.deepEqual(unpinnedViews([...TAB_VIEW_IDS]), [])
 })
@@ -381,20 +382,20 @@ test('a row flipped elsewhere: subscribers get the new reading at once', () => {
 
 test('a form swapped or taken back: the reading follows, and taking it back returns to the factory values', () => {
   const first = fakeForm({ inboundDoor: false })
-  const second = fakeForm({ inboundDoor: true, pinnedTabs: ['overview', 'nodes', 'issue', 'spark'] })
+  const second = fakeForm({ inboundDoor: true, pinnedTabs: ['overview', 'nodes', 'wins', 'issue', 'spark'] })
   const source = createPrefsSource()
   const off = source.attach(first)
   assert.equal(source.getSnapshot().prefs.inboundDoor, false)
 
   source.attach(second)
   assert.equal(source.getSnapshot().prefs.inboundDoor, true)
-  assert.deepEqual(source.getSnapshot().prefs.pinned, ['overview', 'nodes', 'issue', 'spark'])
+  assert.deepEqual(source.getSnapshot().prefs.pinned, ['overview', 'nodes', 'wins', 'issue', 'spark'])
   first.notify()
-  assert.deepEqual(source.getSnapshot().prefs.pinned, ['overview', 'nodes', 'issue', 'spark'])
+  assert.deepEqual(source.getSnapshot().prefs.pinned, ['overview', 'nodes', 'wins', 'issue', 'spark'])
 
   off()
   /* `off` means "detach only if it is still my instance"; the second form is the one attached now, so the reading stays. */
-  assert.deepEqual(source.getSnapshot().prefs.pinned, ['overview', 'nodes', 'issue', 'spark'])
+  assert.deepEqual(source.getSnapshot().prefs.pinned, ['overview', 'nodes', 'wins', 'issue', 'spark'])
   source.attach(null)
   assert.deepEqual(source.getSnapshot().prefs, DEFAULT_PREFS)
   assert.equal(source.getSnapshot().status, 'unavailable')
@@ -472,7 +473,7 @@ test('the host schema: kinds, factory defaults and bounds are the field table\'s
   assert.deepEqual(read(PANEL_PREF_FIELDS.nodeMode), {
     kind: 'union',
     defaults: [PANEL_PREF_DEFAULTS.nodeMode],
-    extra: { values: [...NODE_MODES] },
+    extra: { values: [...NODE_MODES, ...LEGACY_NODE_MODES] },
   })
   /* The recent lens is the factory default: the page opens on what is still moving, never on the record whole. */
   assert.deepEqual(read(PANEL_PREF_FIELDS.mapLens), {
@@ -662,6 +663,6 @@ test('disabledPlugins parses, deduplicates, filters unknown entries, and hides c
   assert.equal(hidden.has('issue'), true)
   assert.equal(hidden.has('notes'), true)
   assert.equal(hidden.has('spark'), false)
-  assert.deepEqual(pinnedOrder(['overview', 'nodes', 'issue', 'notes'], hidden), ['overview', 'nodes'])
-  assert.deepEqual(unpinnedViews(['overview', 'nodes'], hidden), ['spark'])
+  assert.deepEqual(pinnedOrder(['overview', 'nodes', 'issue', 'notes'], hidden), ['overview', 'nodes', 'wins'])
+  assert.deepEqual(unpinnedViews(['overview', 'nodes'], hidden), ['wins', 'spark'])
 })
