@@ -71,8 +71,13 @@
   inset: 0;
   overflow: hidden;
   pointer-events: none;
-  background-image: radial-gradient(circle, color-mix(in srgb, var(--superworker-ofin-mint) 26%, transparent) 0.8px, transparent 1px);
-  background-size: 9px 9px;
+  /* The band's own ground is the panel's one dotted drawing (`tokens.css`) at this band's ink and
+   * cell: a finer grid than the map field's, but the same radii, so the two cannot learn to
+   * draw dots differently. */
+  --superworker-dots-ink: color-mix(in srgb, var(--superworker-ofin-mint) 26%, transparent);
+  --superworker-dots-cell: 9px 9px;
+  background-image: radial-gradient(circle, var(--superworker-dots-ink) var(--superworker-dots-dot), transparent var(--superworker-dots-clear));
+  background-size: var(--superworker-dots-cell);
   mask-image: linear-gradient(90deg, black, transparent 38% 62%, black);
 }
 .superworker-page .superworker-ofin-circuit {

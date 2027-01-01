@@ -280,9 +280,25 @@
 
 /* The panel's self-looping motions, stated once and named here so every sheet that draws one
  * references the same keyframes: a full turn (`superworker-spin`), a line's dashes walking toward
- * where it points (`superworker-flow`, one 16px step per pass), and a person gate's border breathing
- * (`superworker-breathe`). A motion's clock and duration stay with the rule that draws it; only the
- * keyframes are shared. */
+ * where it points (`superworker-flow`, one 16px step per pass), a person gate's border breathing
+ * (`superworker-breathe`), and the flowing rim's turn (`superworker-flow-sweep`) — the one drawing
+ * every surface that paints running work as light rides, so the map's rim and the overview's rim
+ * cannot grow apart. A motion's clock and duration stay with the rule that draws it (the rim's is
+ * the flow family's shared cycle, below); only the keyframes and the angle are shared. The angle
+ * is a registered custom property: without the registration it cannot interpolate and the rim
+ * would jump its whole circle in one step. */
+@property --superworker-flow-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes superworker-flow-sweep {
+  to {
+    --superworker-flow-angle: 360deg;
+  }
+}
+
 @keyframes superworker-flow {
   to {
     stroke-dashoffset: -16;
@@ -1195,11 +1211,8 @@
  * own dark scope. The map sheet reads these through var() and re-states none of
  * them, so the literals live nowhere but inside these palette declarations.
  *
- * The flowing rim's shared clock and reach live here too, so a card and a wire
- * cannot grow apart: the cycle, the wash strength the running state mixes its own
- * ink at, and the distance its halo reaches. The card corner is the one radius this
- * panel states of its own — the user-set 14px — as a token, so no sheet writes the
- * number a second time. */
+ * The card corner is the one radius this panel states of its own — the user-set
+ * 14px — as a token, so no sheet writes the number a second time. */
 .superworker-page {
   /* The field the map stands on, its dot grid, and the line between two nodes. */
   --superworker-map-ground: #f6f8fc;
@@ -1224,17 +1237,6 @@
    * day's last card closes with. */
   --superworker-map-merge: #4876ac;
   --superworker-map-finish: #148375;
-  /* The flowing rim's sweep colour, laid over running cards and travelling glints
-   * alike. The light palette wears the running hue itself: a white sheen is
-   * invisible on the pale field, so the sweep takes the hue of the state it marks;
-   * the dark field is dark enough for white to read as light. */
-  --superworker-map-flow-shine: #245ec799;
-  /* The wash strength the running state mixes its own ink at, and how far its halo
-   * reaches from the card. */
-  --superworker-map-flow-wash: 9%;
-  --superworker-map-flow-halo: 23px;
-  /* The flowing rim's clock: one cycle for the card sweep and the wire glint both. */
-  --superworker-map-flow-cycle: 7s;
   /* The card's corner. */
   --superworker-map-card-radius: 14px;
   /* The hold beam's specular tip: bright light in both palettes so the glint reads as light
@@ -1258,24 +1260,49 @@ body[data-ds-dark-theme] .superworker-page {
   --superworker-map-state-fail: #ff8989;
   --superworker-map-merge: #86b7eb;
   --superworker-map-finish: #61d6b8;
-  --superworker-map-flow-shine: #ffffff75;
-  --superworker-map-flow-wash: 17%;
   --superworker-map-hold-tip: #f2f7ff;
 }
 
-/* The overview's flow-skin values — the window stage's own member of the same family the map's
- * palette above serves. The wash strength a state hue mixes at on the stage (a dark ground reads
- * the same mix stronger, so it takes the bigger share), the reach of the halo it leans out of a
- * running frame, and the sweep's bright stop — light in both palettes, so it reads as light rather
-  * than as ink. `overview/windows.css` reads these through var() and states none of them again; the two
- * looks share them, and neither look states a window's box. */
+/* ---- the flow-light family -------------------------------------------------
+ * The one family every surface that paints running work as light reads — the map's
+ * cards and wires, the overview's windows and live ties — so a rim on the map and a
+ * rim on the stage beat together and cannot grow apart:
+ *
+ *   --superworker-flow-cycle  the rim's clock and every traveller's, one beat.
+ *   --superworker-flow-wash   the strength a state hue mixes its wash at; the dark
+ *                             ground reads the same mix stronger, so it takes the
+ *                             bigger share.
+ *   --superworker-flow-halo   how far the halo leans out of a running frame.
+ *   --superworker-flow-gleam  the travelling light's ink — bright on the dark field,
+ *                             and in the light one the running hue's own family,
+ *                             because white would not read on the pale field. A
+ *                             sweep's bright stop is mixed where it is drawn, from
+ *                             that surface's own state hue and this gleam, so the
+ *                             one light source feeds every skin.
+ *
+ * The values are read off the design prototype; the drawings live in the sheets, and
+ * a sheet that paints light states none of these again. */
 .superworker-page {
-  --superworker-opane-wash-strength: 8%;
-  --superworker-opane-halo: 24px;
-  --superworker-opane-shine: #e7f4ff;
+  --superworker-flow-cycle: 7s;
+  --superworker-flow-halo: 25px;
+  --superworker-flow-wash: 7%;
+  --superworker-flow-gleam: #164dab;
 }
 
 body[data-ds-dark-theme] .superworker-page {
-  --superworker-opane-wash-strength: 12%;
-  --superworker-opane-shine: #e7f4ff;
+  --superworker-flow-wash: 12%;
+  --superworker-flow-gleam: #f2f9ff;
+}
+
+/* ---- the dotted ground -----------------------------------------------------
+ * The dot grid's one recipe — the map's field and the celebration's band ground
+ * are the same drawing at different inks and cells. The radii and the default ink
+ * live here (a var() inside an inherited token is substituted where it is declared,
+ * so the image cannot be inherited with a per-surface ink folded in; the one-line
+ * gradient is each surface's, fed by these numbers). */
+.superworker-page {
+  --superworker-dots-ink: var(--superworker-map-dots);
+  --superworker-dots-dot: 0.8px;
+  --superworker-dots-clear: 1px;
+  --superworker-dots-cell: 22px 22px;
 }

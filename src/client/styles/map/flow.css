@@ -11,22 +11,9 @@
  * The motion's form is the original reference's own: a sweep that rides the frame as a masked
  * conic ring, a wash that leans out of the card's corner, a halo of the same mixed ink, and on
  * the wires into running cells a glint travelling the real path under a mask of that same path.
- * The clock is one token, so the card's ring and the wire's light keep the same beat.
- */
-
-/* The sweep animates a registered custom property: without the registration the angle cannot
- * interpolate and the ring would jump its whole circle in one step. */
-@property --superworker-map-flow-angle {
-  syntax: '<angle>';
-  inherits: false;
-  initial-value: 0deg;
-}
-
-@keyframes superworker-map-sweep {
-  to {
-    --superworker-map-flow-angle: 360deg;
-  }
-}
+ * The clock, the wash strength, the halo's reach and the travellers' light are the flow family's
+ * (`tokens.css`), shared with the overview's stage, so the card's ring and the wire's light keep
+ * the same beat on both surfaces. */
 
 @keyframes superworker-map-glint {
   0% {
@@ -52,20 +39,22 @@
 .superworker-page .superworker-map.is-flow .superworker-field {
   --map-field-ground: var(--superworker-map-ground);
   background-color: var(--map-field-ground);
-  background-image: radial-gradient(circle, var(--superworker-map-dots) 0.8px, transparent 1px);
+  background-image: radial-gradient(circle, var(--superworker-dots-ink) var(--superworker-dots-dot), transparent var(--superworker-dots-clear));
   background-position: var(--map-dot-shift, 0 0);
-  background-size: 22px 22px;
+  background-size: var(--superworker-dots-cell);
 }
 
 /* A card in hand takes the tint and the halo of its own state's ink, mixed at the token layer's
- * strength; a lit card keeps its elevation beside the halo rather than under it. */
+ * strength, and the sweep's bright stop mixed from that hue and the family's gleam; a lit card
+ * keeps its elevation beside the halo rather than under it. */
 .superworker-page .superworker-map.is-flow .superworker-mnode.is-run {
-  --map-wash: color-mix(in srgb, var(--superworker-map-state-run) var(--superworker-map-flow-wash), transparent);
-  box-shadow: 0 0 var(--superworker-map-flow-halo) var(--map-wash);
+  --map-shine: color-mix(in srgb, var(--superworker-map-state-run) 50%, var(--superworker-flow-gleam));
+  --map-wash: color-mix(in srgb, var(--superworker-map-state-run) var(--superworker-flow-wash), transparent);
+  box-shadow: 0 0 var(--superworker-flow-halo) var(--map-wash);
 }
 
 .superworker-page .superworker-map.is-flow .superworker-mnode.is-run.is-lit {
-  box-shadow: var(--dsw-elevation-panel), 0 0 var(--superworker-map-flow-halo) var(--map-wash);
+  box-shadow: var(--dsw-elevation-panel), 0 0 var(--superworker-flow-halo) var(--map-wash);
 }
 
 /* The sweeping rim: one pixel past the frame, a masked ring so only the border's own width lights,
@@ -78,25 +67,31 @@
   z-index: 2;
   padding: 1.5px;
   border-radius: inherit;
-  background: conic-gradient(from var(--superworker-map-flow-angle), transparent 70%, var(--superworker-map-flow-shine) 86%, transparent);
+  background: conic-gradient(
+    from var(--superworker-flow-angle),
+    transparent 54%,
+    var(--superworker-map-state-run) 76%,
+    var(--map-shine) 82%,
+    transparent 92%
+  );
   mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
   mask-composite: exclude;
-  animation: superworker-map-sweep var(--superworker-map-flow-cycle) linear infinite;
+  animation: superworker-flow-sweep var(--superworker-flow-cycle) linear infinite;
   animation-delay: var(--map-phase, 0s);
   pointer-events: none;
 }
 
 /* The travelling light, and the ink it travels in: the gradient's stop reads the token layer's
- * shine, and the circle rides the wire's real path (`offset-path`, set by `map.tsx`) clipped to
+ * gleam, and the circle rides the wire's real path (`offset-path`, set by `map.tsx`) clipped to
  * the line by a mask of that same path. */
 .superworker-page .superworker-mglint-stop {
-  stop-color: var(--superworker-map-flow-shine);
+  stop-color: var(--superworker-flow-gleam);
 }
 
 .superworker-page .superworker-mflow {
   offset-anchor: 0 0;
   stroke: none;
-  animation: superworker-map-glint var(--superworker-map-flow-cycle) linear infinite;
+  animation: superworker-map-glint var(--superworker-flow-cycle) linear infinite;
   animation-delay: var(--map-phase, 0s);
   pointer-events: none;
 }

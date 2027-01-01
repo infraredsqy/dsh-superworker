@@ -171,17 +171,18 @@
 /* The walking light: one bright dot per live tie, riding the tie's own path (`offset-path`, the
  * geometry's `d` written inline) from the main window's edge to the child's. The flow skin's own
  * drawing — plain does not render it at all, and reduced motion does not freeze it mid-path, it
- * does not draw it. */
+ * does not draw it. The ink is the flow family's gleam and the clock its shared cycle
+ * (`tokens.css`), the same light the map's wire glints wear. */
 .superworker-page .superworker-olink-spark {
-  fill: var(--superworker-opane-shine);
-  animation: superworker-olink-travel 3s ease-in-out infinite;
+  fill: var(--superworker-flow-gleam);
+  animation: superworker-olink-travel var(--superworker-flow-cycle) linear infinite;
 }
 @keyframes superworker-olink-travel {
   0% {
     offset-distance: 0%;
     opacity: 0;
   }
-  20%, 80% {
+  18%, 77% {
     opacity: 1;
   }
   100% {

@@ -98,12 +98,12 @@ test('a component ink read from the palette layer enters the contrast table on i
 
 test('the shared flow parameters have one source in the layer, and the wash speaks per theme', () => {
   const names = new Set(paletteRules.flatMap((rule) => rule.declarations).map(([property]) => property))
-  for (const name of ['--superworker-map-flow-cycle', '--superworker-map-flow-halo', '--superworker-map-flow-wash']) {
+  for (const name of ['--superworker-flow-cycle', '--superworker-flow-halo', '--superworker-flow-wash', '--superworker-flow-gleam']) {
     assert.ok(names.has(name), `${name} is stated in the layer`)
   }
   const stated = (rules) => {
     const found = []
-    for (const rule of rules) for (const [property, value] of rule.declarations) if (property === '--superworker-map-flow-wash') found.push(value)
+    for (const rule of rules) for (const [property, value] of rule.declarations) if (property === '--superworker-flow-wash') found.push(value)
     return found
   }
   assert.equal(stated(lightRules).length, 1, 'the wash is stated once on the light side')

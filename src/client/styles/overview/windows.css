@@ -13,8 +13,11 @@
    * hues (`tokens.css`), so no rule paints a state colour it did not read from here. */
   --superworker-opane-tone: var(--superworker-ink-3);
   /* The wash the glow skin leans out of the frame, derived here where the tone is known, at the
-   * strength the token layer states per palette (`--superworker-opane-wash-strength`). */
-  --opane-wash: color-mix(in srgb, var(--superworker-opane-tone) var(--superworker-opane-wash-strength), transparent);
+   * strength the flow family states per palette (`--superworker-flow-wash`), and the sweep's
+   * bright stop mixed from that hue and the family's gleam — the same two derivations the map's
+   * running card makes, so one light source feeds both surfaces. */
+  --opane-wash: color-mix(in srgb, var(--superworker-opane-tone) var(--superworker-flow-wash), transparent);
+  --opane-shine: color-mix(in srgb, var(--superworker-opane-tone) 50%, var(--superworker-flow-gleam));
   position: absolute;
   background: var(--dsw-alias-bg-layer-1);
   border: 0.5px solid var(--dsw-alias-border-l2);
@@ -60,30 +63,19 @@
 /* ---- The flow skin --------------------------------------------------------- */
 /* The v10 look: the state's hue leans out of the frame as a wash and a halo, the frame wears it at
  * the design's own mix, and a running frame carries the masked conic sweep — the same primitive the
- * map's flowing rim rides, on this stage's own registered angle. Plain draws none of this section. */
+ * map's flowing rim rides, on the family's one registered angle and clock (`tokens.css`). Plain
+ * draws none of this section. */
 .superworker-page .superworker-overview.is-glow .superworker-opane {
-  background: linear-gradient(125deg, var(--opane-wash), transparent 48%), var(--dsw-alias-bg-layer-1);
-  border-color: color-mix(in srgb, var(--superworker-opane-tone) 59%, var(--dsw-alias-border-l2));
-  box-shadow: 0 0 var(--superworker-opane-halo) var(--opane-wash);
+  background: linear-gradient(132deg, var(--opane-wash), transparent 61%), var(--dsw-alias-bg-layer-1);
+  border-color: color-mix(in srgb, var(--superworker-opane-tone) 55%, var(--dsw-alias-border-l2));
+  box-shadow: 0 0 var(--superworker-flow-halo) var(--opane-wash);
   transition: border-color 0.18s ease, box-shadow 0.18s ease;
 }
 /* The warm ground a waiting window stands on, the panel's shared gate ground (`tokens.css`): the
  * gate's hue mixed into the layer the window already stands on, so a waiting window reads amber
  * without shouting. */
 .superworker-page .superworker-overview.is-glow .superworker-opane.is-wait {
-  background: linear-gradient(125deg, var(--opane-wash), transparent 48%), var(--superworker-gate-ground);
-}
-/* The sweep animates a registered custom property: without the registration the angle cannot
- * interpolate and the ring would jump its whole circle in one step. */
-@property --superworker-opane-angle {
-  syntax: '<angle>';
-  inherits: false;
-  initial-value: 0deg;
-}
-@keyframes superworker-opane-sweep {
-  to {
-    --superworker-opane-angle: 360deg;
-  }
+  background: linear-gradient(132deg, var(--opane-wash), transparent 61%), var(--superworker-gate-ground);
 }
 .superworker-page .superworker-overview.is-glow .superworker-opane.is-run::after {
   content: '';
@@ -92,21 +84,21 @@
   border-radius: inherit;
   padding: 1.5px;
   background: conic-gradient(
-    from var(--superworker-opane-angle),
-    transparent 68%,
-    var(--superworker-opane-tone) 83%,
-    var(--superworker-opane-shine) 87%,
-    transparent 93%
+    from var(--superworker-flow-angle),
+    transparent 54%,
+    var(--superworker-opane-tone) 76%,
+    var(--opane-shine) 82%,
+    transparent 92%
   );
   mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
   mask-composite: exclude;
-  animation: superworker-opane-sweep 7s linear infinite;
+  animation: superworker-flow-sweep var(--superworker-flow-cycle) linear infinite;
   pointer-events: none;
 }
 /* A child one beat behind the main window, the way the design staggers the pair — one sweep, two
  * frames of it. */
 .superworker-page .superworker-overview.is-glow .superworker-opane.is-child.is-run::after {
-  animation-delay: -3.5s;
+  animation-delay: calc(var(--superworker-flow-cycle) / -2);
 }
 
 /* ---- The four motions ----------------------------------------------------- */
