@@ -62,6 +62,22 @@ const quickOf = (container, id) => {
   return beside !== null && beside.classList.contains('superworker-mquick') ? beside : null
 }
 const panelOf = (container) => container.querySelector('#pane-nodes aside.superworker-inspector')
+/** A camera that has stood still across consecutive frames: a spring's next frame still moves it,
+ * even when the overloaded runner has stretched the gap between those frames. */
+const stillCamera = async (mounted, canvas) => {
+  let seen = canvas.getAttribute('style')
+  let still = 0
+  for (let frame = 0; frame < 600; frame += 1) {
+    await mounted.act(async () => {
+      await new Promise((resolve) => mounted.window.requestAnimationFrame(() => { resolve() }))
+    })
+    const next = canvas.getAttribute('style')
+    still = next === seen ? still + 1 : 0
+    seen = next
+    if (still >= 3) return seen
+  }
+  throw Error('the camera never held one frame across four consecutive turns')
+}
 /** The retired full-title plate and fixed corner entry stay gone: neither has a place on the map. */
 const assertRetiredOverlaysGone = (container) => {
   assert.equal(container.querySelector('#pane-nodes .superworker-readout'), null, 'the map carries no full-title plate')
@@ -280,26 +296,24 @@ test('opening the selected card\'s inspector after a manual pan moves neither ca
     await press(mounted, cardOf(container, inHand), { x: 420, y: 90 })
     assert.equal(selectedId(container), inHand, 'the card in hand first')
 
-    /* Move the drawing by hand: the camera leaves its focus seat, while the selected card stays
-     * in hand. */
+    /* Stand the drawing on its overview first. There the field has room on every side, so the
+     * hand's own travel below stays inside the pan bounds and never starts a rubber-band spring.
+     * A spring belongs to the viewport's real clock, not to the inspector's answer. */
     const field = fieldOf(container)
     const canvas = canvasOf(container)
-    const cameraBefore = canvas.getAttribute('style')
+    await press(mounted, container.querySelector('#pane-nodes #map-zoom-fit'))
+    assert.equal(selectedId(container), inHand, 'the overview keeps the card in hand')
+    const cameraBefore = await stillCamera(mounted, canvas)
+
+    /* Move the drawing by hand: the camera leaves its focus seat, while the selected card stays
+     * in hand. */
     await mounted.act(async () => {
       field.dispatchEvent(new mounted.window.MouseEvent('pointerdown', { bubbles: true, clientX: 300, clientY: 140 }))
-      field.dispatchEvent(new mounted.window.MouseEvent('pointermove', { bubbles: true, clientX: 380, clientY: 220 }))
-      field.dispatchEvent(new mounted.window.MouseEvent('pointerup', { bubbles: true, clientX: 380, clientY: 220 }))
-      field.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true, clientX: 380, clientY: 220, detail: 1 }))
+      field.dispatchEvent(new mounted.window.MouseEvent('pointermove', { bubbles: true, clientX: 318, clientY: 154 }))
+      field.dispatchEvent(new mounted.window.MouseEvent('pointerup', { bubbles: true, clientX: 318, clientY: 154 }))
+      field.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true, clientX: 318, clientY: 154, detail: 1 }))
     })
-    await mounted.settle()
-    /* Let a rubber band spring finish under the suite's parallel load. Its animation is its own
-     * real-clock reading; the camera this case judges is the one after the hand has let go. */
-    await mounted.act(async () => {
-      const rest = Date.now() + 340
-      while (Date.now() < rest) await new Promise((resolve) => mounted.window.requestAnimationFrame(() => { resolve() }))
-    })
-    await mounted.settle()
-    const cameraPanned = canvas.getAttribute('style')
+    const cameraPanned = await stillCamera(mounted, canvas)
     assert.notEqual(cameraPanned, cameraBefore, 'the press really panned: the camera moved')
     assert.equal(selectedId(container), inHand, 'the manual pan keeps the card in hand')
 
