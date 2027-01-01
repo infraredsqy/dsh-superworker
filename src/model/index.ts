@@ -38,7 +38,7 @@ export type { LastDoneReading, StageEmpty, StageInput, StageReading } from './st
 export { readReadyCycles } from './project/line.ts'
 export type { ReadyCycleReading } from './project/line.ts'
 export { byDelivery, readAchievements, readMilestones } from './milestones.ts'
-export { behindOf, lensNodesOf, lensRowsOf, RECENT_BUDGET } from './lens.ts'
+export { behindOf, drawnRowsOf, lensNodesOf, lensRowsOf, RECENT_BUDGET } from './lens.ts'
 export type { LensBase } from './lens.ts'
 export { deliveryOf } from './delivery.ts'
 export type { DeliveryReading } from './delivery.ts'

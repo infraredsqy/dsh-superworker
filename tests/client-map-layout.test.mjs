@@ -23,13 +23,16 @@ import {
   clampView,
   emphasisOf,
   fitView,
+  followView,
   focusView,
   lodOf,
   panBounds,
   panView,
   place,
   rankedOf,
+  revealView,
   rubberView,
+  REVEAL_MARGIN,
   SCALE_MAX,
   SCALE_MIN,
   wireStateOf,
@@ -606,6 +609,62 @@ test('zoom hands: no card in hand — or its projection off screen — anchors o
   assert.ok(gone.tx + placement.pos.c5r0.x > size.w, 'the case is the one it names: the projection is past the right edge')
   assert.deepEqual(zoomAnchorOf(gone, size, placement, 'c5r0'), centre, 'a selected card off screen hands the anchor back to the centre')
 })
+
+/** One card's whole box on screen under a camera, read off the engine's own placement. */
+const boxOnScreen = (view, placement, id) => {
+  const at = placement.pos[id]
+  return {
+    left: at.x * view.s + view.tx - (CARD_W / 2) * view.s,
+    right: at.x * view.s + view.tx + (CARD_W / 2) * view.s,
+    top: at.y * view.s + view.ty - (CARD_H / 2) * view.s,
+    bottom: at.y * view.s + view.ty + (CARD_H / 2) * view.s,
+  }
+}
+
+const insideView = (box, size, margin = 0) =>
+  box.left >= margin - 1e-6 && box.right <= size.w - margin + 1e-6
+  && box.top >= margin - 1e-6 && box.bottom <= size.h - margin + 1e-6
+
+test('zoom reset: a selected card the step would hang off an edge is brought whole, while one already whole keeps its place', () => {
+  const placement = grid(6, 1)
+  const size = { w: 800, h: 600 }
+  const selected = 'c0r0'
+  const fitted = fitView(size, placement)
+  const reset = zoomAt(fitted, zoomAnchorOf(fitted, size, placement, selected), 1)
+
+  assert.equal(reset.s, 1, 'the percent hand stepped back to 100%')
+  assert.equal(insideView(boxOnScreen(reset, placement, selected), size), false,
+    'the starting camera is the old failure: the selected card\'s projection is on screen but its box hangs off an edge')
+
+  const kept = revealView(reset, size, placement, selected)
+  assert.equal(kept.s, 1, 'the reset never changes the scale it just set')
+  assert.equal(insideView(boxOnScreen(kept, placement, selected), size, REVEAL_MARGIN), true,
+    'the selected card stands whole with the reveal margin around it')
+  assert.equal(revealView(kept, size, placement, selected), kept, 'a card already whole moves no camera at all')
+  assert.equal(revealView(kept, size, placement, null), kept, 'no card selected, no camera move')
+})
+
+test('keyboard travel: the focused card and the selected card both stand whole, stepping back only when they cannot both fit', () => {
+  const placement = grid(8, 1)
+  const size = { w: 1160, h: 849 }
+  const selected = 'c0r0'
+  const far = 'c7r0'
+  const atFocus = focusView(size, placement, selected)
+  const next = followView(atFocus, size, placement, far, selected)
+
+  assert.ok(boxOnScreen(atFocus, placement, far).left > size.w, 'the far card starts outside the viewport')
+  assert.ok(next.s < atFocus.s, 'two cards that cannot both fit at the focus scale step the camera back')
+  assert.equal(insideView(boxOnScreen(next, placement, far), size, REVEAL_MARGIN), true, 'the keyboard\'s card stands whole')
+  assert.equal(insideView(boxOnScreen(next, placement, selected), size, REVEAL_MARGIN), true, 'the selected card stays whole too')
+
+  const roomy = grid(2, 1)
+  const roomySize = { w: 1000, h: 600 }
+  const overview = focusView(roomySize, roomy, 'c0r0')
+  assert.equal(insideView(boxOnScreen(overview, roomy, 'c0r0'), roomySize, REVEAL_MARGIN), true, 'the fixture has both cards in view')
+  assert.equal(followView(overview, roomySize, roomy, 'c1r0', 'c0r0'), overview, 'both already whole: the camera does not move')
+  assert.equal(followView(atFocus, size, placement, null, selected), atFocus, 'no card focused: no camera move')
+})
+
 test('focus view: this cell stands in the viewport\'s middle, and the drawing\'s first and last columns reach the middle too', () => {
   const placement = grid(12, 1)
   const size = { w: 900, h: 980 }

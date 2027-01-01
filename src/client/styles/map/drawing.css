@@ -27,7 +27,10 @@
   position: relative;
   flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
+  /* Clip, never scroll: the field holds a canvas larger than itself and its own overlays. A
+   * keyboard focus that left the field scrollable would drag the legend and zoom strip out of
+   * their corners with the drawing; the camera follows the focus instead. */
+  overflow: clip;
   /* The ground the drawing stands on, and the ground its edge fades say: the plain skin stands on
    * the page's own base, the flow skin stands the field on the map's own ground (the token layer's),
    * and both fades read this one word so a fade can never disagree with what is under it. */
@@ -706,6 +709,9 @@
 .superworker-page .superworker-field.is-lod-mid .superworker-mtitle {
   grid-column: 1;
   grid-row: 1;
+  /* The base card starts its title at the top of the row; the mid card has one row and stands the
+   * title on the same horizontal axis as the platform mark beside it. */
+  align-self: center;
   display: block;
   line-height: 1.26;
   white-space: nowrap;
@@ -770,6 +776,9 @@
   width: auto;
   height: 16px;
   margin: 0;
+  /* The base mark sits at the start of its height; the far card centres it in the card's box so
+   * the scaled glyph never crosses the top edge. */
+  align-self: center;
   transform: scale(var(--map-mark-scale));
 }
 

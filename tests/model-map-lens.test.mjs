@@ -7,7 +7,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { RECENT_BUDGET, behindOf, lensNodesOf, lensRowsOf, readProject } from '../src/model/index.ts'
+import { RECENT_BUDGET, behindOf, drawnRowsOf, lensNodesOf, lensRowsOf, readProject } from '../src/model/index.ts'
 import { node, record } from './helpers/record-fixtures.mjs'
 
 /** The reading a case starts from, cut at the fixture's moment. */
@@ -115,6 +115,36 @@ test('the lens list: the work\'s lines first, the delivered after, and a line wi
   assert.deepEqual(rows.map((one) => one.cycle.id), ['later', 'o'],
     'the line in play leads, the delivered line follows; the line with no cells draws no row')
   assert.deepEqual(rows.map((one) => one.count), [1, 4], 'a row counts the cells focusing that line draws')
+})
+
+test('the lines named on a drawn page: only the lines that own a cell the page draws, in the lens list\'s order', () => {
+  const reading = lensReading()
+  const recent = lensNodesOf(reading, 'recent', null)
+  const all = lensNodesOf(reading, 'all', null)
+
+  assert.deepEqual(drawnRowsOf(reading, recent).map((one) => [one.cycle.id, one.count]), [['w', 2]],
+    'the delivered line is in the record and in the lens list, but owns nothing the recent page draws')
+  assert.deepEqual(drawnRowsOf(reading, all).map((one) => [one.cycle.id, one.count]), [['w', 2], ['past', 1]],
+    'the all page draws the delivered line\'s cell, so the line is named there')
+  assert.deepEqual(drawnRowsOf(reading, lensNodesOf(reading, 'recent', 'past')).map((one) => one.cycle.id), ['past'],
+    'a picked delivered line names itself on its own page')
+  assert.deepEqual(drawnRowsOf(reading, []), [], 'a page that draws nothing names no line')
+})
+
+test('a shared cell names every line that owns it, and a cell no line owns names none', () => {
+  const shared = readProject(record({
+    nodes: { shared: node(), adrift: node() },
+    cycles: [
+      { id: 'later', nodes: ['shared'], holding: [], path: [] },
+      { id: 'earlier', nodes: ['shared'], holding: [], path: [] },
+    ],
+  }))
+  const page = lensNodesOf(shared, 'all', null)
+
+  assert.deepEqual(drawnRowsOf(shared, page).map((one) => [one.cycle.id, one.count]), [['later', 1], ['earlier', 1]],
+    'both owning lines are named, in the lens order, each counting the shared cell once')
+  assert.ok(page.some((one) => one.id === 'adrift') && drawnRowsOf(shared, page).every((one) => one.cycle.id !== 'adrift'),
+    'the unowned cell contributes no row of its own')
 })
 
 test('the recent lens, a day with an in-play line and nothing to draw in it: the delivered work answers', () => {

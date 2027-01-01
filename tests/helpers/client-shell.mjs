@@ -266,12 +266,12 @@ export async function withStandalonePage(run) {
  * one call held open from the very first read (a node's own config, say) can replace that member
  * before the mount asks it anything — the same replacement a later frame would need, only earlier.
  */
-export async function mountBuiltPanel({ record, workspaceRoot = 'C:\\workspace-for-the-render-check', sessionId = 'render-check-session', useSessions, sessionsService, workspaces, settingsForm, onConsult, openSession, agents, weightsFolder, guideSeen = true, withPrefs = true, withConfigForms = true, lateConfigForms = false, sessionStorage = true, sessionStorageSeed, localStorageSeed, beforePort }) {
+export async function mountBuiltPanel({ record, workspaceRoot = 'C:\\workspace-for-the-render-check', sessionId = 'render-check-session', useSessions, sessionsService, workspaces, settingsForm, onConsult, openSession, agents, weightsFolder, guideSeen = true, withPrefs = true, withConfigForms = true, lateConfigForms = false, sessionStorage = true, sessionStorageSeed, localStorageSeed, beforeMount, beforePort }) {
   const page = { ...bootPage({ sessionStorage }), actEnvironment: Object.getOwnPropertyDescriptor(globalThis, 'IS_REACT_ACT_ENVIRONMENT') }
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   const realError = console.error
   try {
-    return await bootMountedPanel(page, { record, workspaceRoot, sessionId, useSessions, sessionsService, workspaces, settingsForm, onConsult, openSession, agents, weightsFolder, guideSeen, withPrefs, withConfigForms, lateConfigForms, sessionStorageSeed, localStorageSeed, beforePort })
+    return await bootMountedPanel(page, { record, workspaceRoot, sessionId, useSessions, sessionsService, workspaces, settingsForm, onConsult, openSession, agents, weightsFolder, guideSeen, withPrefs, withConfigForms, lateConfigForms, sessionStorageSeed, localStorageSeed, beforeMount, beforePort })
   } catch (error) {
     /* The boot died before any case held the mount: put everything the boot wrote back before the
      * refusal travels — the same taking-down the mount's own `unmount` performs. */
@@ -284,8 +284,11 @@ export async function mountBuiltPanel({ record, workspaceRoot = 'C:\\workspace-f
 
 /** The boot itself, over the page the wrapper laid down: the globals it may still write are the
  * console capture (restored by `unmount`), and the page's own bindings ride `page.restore()`. */
-async function bootMountedPanel(page, { record, workspaceRoot = 'C:\\workspace-for-the-render-check', sessionId = 'render-check-session', useSessions, sessionsService, workspaces, settingsForm, onConsult, openSession, agents, weightsFolder, guideSeen = true, withPrefs = true, withConfigForms = true, lateConfigForms = false, sessionStorage = true, sessionStorageSeed, localStorageSeed, beforePort }) {
+async function bootMountedPanel(page, { record, workspaceRoot = 'C:\\workspace-for-the-render-check', sessionId = 'render-check-session', useSessions, sessionsService, workspaces, settingsForm, onConsult, openSession, agents, weightsFolder, guideSeen = true, withPrefs = true, withConfigForms = true, lateConfigForms = false, sessionStorage = true, sessionStorageSeed, localStorageSeed, beforeMount, beforePort }) {
   const { window } = page
+  /* A stand-in the page needs before its first render (a browser API the harness would otherwise
+   * lack) is put in place here, ahead of the mount that reaches for it. */
+  if (beforeMount !== undefined) await beforeMount(window)
   if (sessionStorage && sessionStorageSeed !== undefined) {
     for (const [key, value] of Object.entries(sessionStorageSeed)) window.sessionStorage.setItem(key, value)
   }

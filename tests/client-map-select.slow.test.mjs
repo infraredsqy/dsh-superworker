@@ -267,6 +267,62 @@ test('a drag that ends on the ground and a wheel that zooms both leave the card 
   })
 })
 
+test('opening the selected card\'s inspector after a manual pan moves neither camera nor selection', { skip: bundleSkip }, async () => {
+  await openBoardPane({
+    record: record(),
+    useSessions: sessionsOf(['s-one', 's-two', 's-three']),
+    openSession: () => {},
+    mode: 'map',
+  }, async (mounted) => {
+    const { container } = mounted
+    const first = selectedId(container)
+    const inHand = first === 'n1' ? 'n2' : 'n1'
+    await press(mounted, cardOf(container, inHand), { x: 420, y: 90 })
+    assert.equal(selectedId(container), inHand, 'the card in hand first')
+
+    /* Move the drawing by hand: the camera leaves its focus seat, while the selected card stays
+     * in hand. */
+    const field = fieldOf(container)
+    const canvas = canvasOf(container)
+    const cameraBefore = canvas.getAttribute('style')
+    await mounted.act(async () => {
+      field.dispatchEvent(new mounted.window.MouseEvent('pointerdown', { bubbles: true, clientX: 300, clientY: 140 }))
+      field.dispatchEvent(new mounted.window.MouseEvent('pointermove', { bubbles: true, clientX: 380, clientY: 220 }))
+      field.dispatchEvent(new mounted.window.MouseEvent('pointerup', { bubbles: true, clientX: 380, clientY: 220 }))
+      field.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true, clientX: 380, clientY: 220, detail: 1 }))
+    })
+    await mounted.settle()
+    /* Let a rubber band spring finish under the suite's parallel load. Its animation is its own
+     * real-clock reading; the camera this case judges is the one after the hand has let go. */
+    await mounted.act(async () => {
+      const rest = Date.now() + 340
+      while (Date.now() < rest) await new Promise((resolve) => mounted.window.requestAnimationFrame(() => { resolve() }))
+    })
+    await mounted.settle()
+    const cameraPanned = canvas.getAttribute('style')
+    assert.notEqual(cameraPanned, cameraBefore, 'the press really panned: the camera moved')
+    assert.equal(selectedId(container), inHand, 'the manual pan keeps the card in hand')
+
+    /* The selected card's own entry opens the inspector as a layer on this drawing, not as a
+     * second focus answer: the hand-moved camera and its selection both stand exactly where they
+     * were. Closing the panel sends the focus back to that entry and keeps the selection. */
+    const quick = quickOf(container, inHand)
+    assert.notEqual(quick, null, 'the selected card carries its quick entry')
+    assert.equal(quick.classList.contains('is-shown'), true, 'the selected entry stands up')
+    await press(mounted, quick)
+    assert.equal(panelOf(container)?.getAttribute('data-node-id'), inHand, 'the panel opens on the selected card')
+    assert.equal(selectedId(container), inHand, 'opening the panel changes no selection')
+    assert.equal(canvasOf(container).getAttribute('style'), cameraPanned, 'opening the panel moves no camera')
+    await mounted.act(async () => {
+      panelOf(container).dispatchEvent(new mounted.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    await mounted.settle()
+    assert.equal(panelOf(container), null, 'Escape closes the panel')
+    assert.equal(mounted.window.document.activeElement, quick, 'Escape hands the keyboard back to the entry')
+    assert.equal(selectedId(container), inHand, 'closing the panel keeps the selection')
+  })
+})
+
 test('a press held on a card closes its ring and takes that card\'s session; letting go early takes the session away with the ring', { skip: bundleSkip }, async () => {
   const opened = []
   await openBoardPane({
@@ -521,6 +577,7 @@ test('picking a model and effort through the inspector portal keeps the map node
     }
     await hover(mounted, cardOf(container, 'n2'), 'mouse')
     await press(mounted, quickOf(container, 'n2'))
+    const camera = canvasOf(container).getAttribute('style')
     const openRow = async (kind) => {
       const trigger = panelOf(container).querySelector('.superworker-mdlg-trigger')
       await press(mounted, trigger)
@@ -529,6 +586,7 @@ test('picking a model and effort through the inspector portal keeps the map node
       await press(mounted, menu.querySelector(`[data-kind="${kind}"] .superworker-mdlg-state`))
       assert.equal(selectedId(container), 'n2', 'opening the submenu keeps the map selection')
       assert.equal(panelOf(container)?.dataset.nodeId, 'n2')
+      assert.equal(canvasOf(container).getAttribute('style'), camera, 'opening the submenu moves no camera')
       return menu
     }
     const models = await openRow('model')
@@ -541,6 +599,7 @@ test('picking a model and effort through the inspector portal keeps the map node
       ['n2', 'model', { dsh: { model: 'demo/flash', effort: 'high' } }],
     ])
     assert.equal(selectedId(container), 'n2')
+    assert.equal(canvasOf(container).getAttribute('style'), camera, 'choosing a model and effort moves no camera')
     await press(mounted, fieldOf(container))
     assert.equal(selectedId(container), null)
     assert.equal(panelOf(container), null)

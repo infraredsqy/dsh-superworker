@@ -956,6 +956,97 @@ export function zoomAnchorOf(view: View, size: Size, placement: Placement, focus
   return { x: size.w / 2, y: size.h / 2 }
 }
 
+/** The breathing room a camera reveal keeps between the viewport's edge and a card's own box. */
+export const REVEAL_MARGIN = 16
+
+/** One card's box on screen under a camera, in viewport pixels. */
+function cardOnScreen(at: Point, view: View): { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number } {
+  return {
+    left: at.x * view.s + view.tx - (CARD_W / 2) * view.s,
+    top: at.y * view.s + view.ty - (CARD_H / 2) * view.s,
+    right: at.x * view.s + view.tx + (CARD_W / 2) * view.s,
+    bottom: at.y * view.s + view.ty + (CARD_H / 2) * view.s,
+  }
+}
+
+/**
+ * The camera that brings the selected card's whole box back into the viewport, without changing the
+ * scale and without moving a card that already stands whole with {@link REVEAL_MARGIN} around it.
+ *
+ * The percent hand's reset to 100% can land a selected card that sat near an edge of an overview
+ * half outside the viewport, because a projection on screen is not the same as a card that fits.
+ * A card too large for the room is centred on its axis: its middle is the only part that can be
+ * kept whole.
+ */
+export function revealView(view: View, size: Size, placement: Placement, focus: string | null, margin: number = REVEAL_MARGIN): View {
+  const at = focus === null ? undefined : placement.pos[focus]
+  if (at === undefined) return view
+  const box = cardOnScreen(at, view)
+  const width = box.right - box.left
+  const height = box.bottom - box.top
+  const goalX = size.w >= 2 * margin + width
+    ? Math.min(Math.max((box.left + box.right) / 2, margin + width / 2), size.w - margin - width / 2)
+    : size.w / 2
+  const goalY = size.h >= 2 * margin + height
+    ? Math.min(Math.max((box.top + box.bottom) / 2, margin + height / 2), size.h - margin - height / 2)
+    : size.h / 2
+  const dx = goalX - (box.left + box.right) / 2
+  const dy = goalY - (box.top + box.bottom) / 2
+  if (Math.abs(dx) < 1e-9 && Math.abs(dy) < 1e-9) return view
+  return panView({ s: view.s, tx: view.tx + dx, ty: view.ty + dy }, size, placement)
+}
+
+/**
+ * The camera after keyboard travel lands on `target`: `target` and the card `selected` both stand
+ * whole inside the viewport, since the reader's keyboard and their selection are two readings of
+ * the same page. Nothing moves while both already stand whole; at the same scale the camera pans
+ * the least it can, and only when the two cards cannot both stand at that scale does the camera
+ * step back until they can. A missing or unplaced `target` leaves the camera alone.
+ */
+export function followView(
+  view: View,
+  size: Size,
+  placement: Placement,
+  target: string | null,
+  selected: string | null = null,
+  margin: number = REVEAL_MARGIN,
+): View {
+  const targetAt = target === null ? undefined : placement.pos[target]
+  if (targetAt === undefined) return view
+  const selectedAt = selected === null || selected === target ? undefined : placement.pos[selected]
+  const points: Point[] = selectedAt === undefined ? [targetAt] : [targetAt, selectedAt]
+  const boxes = points.map((at) => cardOnScreen(at, view))
+  const inside = (box: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }): boolean =>
+    box.left >= margin - 1e-9 && box.right <= size.w - margin + 1e-9
+    && box.top >= margin - 1e-9 && box.bottom <= size.h - margin + 1e-9
+  if (boxes.every(inside)) return view
+  const roomW = size.w - 2 * margin
+  const roomH = size.h - 2 * margin
+  if (roomW <= 0 || roomH <= 0) return view
+  let minX = Infinity
+  let maxX = -Infinity
+  let minY = Infinity
+  let maxY = -Infinity
+  for (const at of points) {
+    minX = Math.min(minX, at.x - CARD_W / 2)
+    maxX = Math.max(maxX, at.x + CARD_W / 2)
+    minY = Math.min(minY, at.y - CARD_H / 2)
+    maxY = Math.max(maxY, at.y + CARD_H / 2)
+  }
+  const fit = Math.max(SCALE_MIN, Math.min(view.s, roomW / (maxX - minX), roomH / (maxY - minY)))
+  if (fit < view.s - 1e-9) {
+    const centred: View = {
+      s: fit,
+      tx: size.w / 2 - ((minX + maxX) / 2) * fit,
+      ty: size.h / 2 - ((minY + maxY) / 2) * fit,
+    }
+    return panView(centred, size, placement)
+  }
+  const tx = Math.min(size.w - margin - maxX * view.s, Math.max(margin - minX * view.s, view.tx))
+  const ty = Math.min(size.h - margin - maxY * view.s, Math.max(margin - minY * view.s, view.ty))
+  return panView({ s: view.s, tx, ty }, size, placement)
+}
+
 /** Which reading a card shows at this camera scale: near (the whole card), mid (one title line and the platform), far (outline and platform only). */
 export type Lod = 'far' | 'mid' | 'near'
 

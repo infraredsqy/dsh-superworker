@@ -25,11 +25,13 @@ import {
   SETTLE_MS,
   emphasisOf,
   fitView,
+  followView,
   focusView,
   lodOf,
   panView,
   place,
   rankedOf,
+  revealView,
   rubberView,
   settleAt,
   wireStateOf,
@@ -41,7 +43,7 @@ import {
   type Size,
   type View,
 } from './map-layout.ts'
-import { behindOf, lensNodesOf, lensRowsOf, type LensBase } from '../../model/index.ts'
+import { behindOf, drawnRowsOf, lensNodesOf, lensRowsOf, type LensBase } from '../../model/index.ts'
 import { FaultChip, GateChip, SourceChip, StateMark } from '../shared/marks.tsx'
 import { lineHover, lineName, nodeHover, nodeName } from '../shared/nodes.ts'
 import { HostGlyph } from '../shared/hosts.tsx'
@@ -230,9 +232,17 @@ export function MapBody(props: {
   const edges = props.project?.graph.edges ?? []
   const head = React.useMemo(() => rankedOf(drawn)[0]?.id ?? null, [drawn])
   const lensRows = React.useMemo(() => (props.project === null ? [] : lensRowsOf(props.project)), [props.project])
-  /* A record with more than one line names its lines with a light number and a legend; a record
-   * with one line has nothing to tell apart and says no ownership at all. */
-  const showCycles = lensRows.length > 1
+  /* The lines this page actually draws: the legend and the cards' numbers speak about these rows
+   * alone, never about a line whose cells the lens left off the page. The full lens list above
+   * still names every line the record holds, so another line stays one press away. */
+  const pageRows = React.useMemo(
+    () => (props.project === null ? [] : drawnRowsOf(props.project, drawn)),
+    [props.project, drawn],
+  )
+  /* Numbers and the legend exist only where more than one line owns the page's cells: one line
+   * has nothing to tell apart. A cell no line owns keeps its unassigned word whatever the line
+   * count, because that is its own fact and not a comparison between lines. */
+  const showLines = pageRows.length > 1
   const focusLine = scope === null || props.project === null
     ? null
     : (props.project.cycles.find((cycle) => cycle.id === scope) ?? null)
@@ -378,7 +388,24 @@ export function MapBody(props: {
   /** The percent hand's answer: the camera back at one, wherever it drifted from. */
   const zoomTo = React.useCallback((s: number): void => {
     stopSettle()
-    commit(panView(zoomAt(view.current, zoomAnchorOf(view.current, size, placement, focusId), s), size, placement))
+    const zoomed = zoomAt(view.current, zoomAnchorOf(view.current, size, placement, focusId), s)
+    /* A card whose projection stood on screen can still hang its box past an edge once the
+     * camera steps back to 100%; the reset brings the selected card whole again. */
+    commit(panView(revealView(zoomed, size, placement, focusId), size, placement))
+    setMode('free')
+  }, [commit, size, placement, focusId, stopSettle])
+
+  /**
+   * Keyboard travel has landed on a card or its quick entry: the camera follows so the keyboard's
+   * card and the selected card both stand whole inside the field. The camera moving for the
+   * keyboard is the one way a focused card out of view becomes visible without the field scrolling
+   * its own overlays out of their corners; a pointer's press keeps its own road.
+   */
+  const revealForFocus = React.useCallback((id: string): void => {
+    const next = followView(view.current, size, placement, id, focusId)
+    if (next === view.current) return
+    stopSettle()
+    commit(next)
     setMode('free')
   }, [commit, size, placement, focusId, stopSettle])
 
@@ -386,7 +413,9 @@ export function MapBody(props: {
     const held = field.current
     if (held === null) return
     const rect = held.getBoundingClientRect()
-    setSize({ w: rect.width > 0 ? rect.width : FALLBACK.w, h: rect.height > 0 ? rect.height : FALLBACK.h })
+    const w = rect.width > 0 ? rect.width : FALLBACK.w
+    const h = rect.height > 0 ? rect.height : FALLBACK.h
+    setSize((heldSize) => (heldSize.w === w && heldSize.h === h ? heldSize : { w, h }))
   }, [])
 
   /* The viewport is measured when this pane becomes visible: behind another tab there is no layout
@@ -401,6 +430,20 @@ export function MapBody(props: {
     }
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
+  }, [props.active, measure])
+
+  /* The host may give the pane a new width with no window resize of its own — a sidebar folding
+   * away leaves the field wider on the same viewport. The field's own box is the reading the
+   * camera arithmetic needs, so the observer watches it rather than the window. */
+  React.useEffect(() => {
+    if (!props.active) return undefined
+    const held = field.current
+    if (held === null) return undefined
+    const Observer = held.ownerDocument.defaultView?.ResizeObserver
+    if (typeof Observer !== 'function') return undefined
+    const observer = new Observer(() => { measure() })
+    observer.observe(held)
+    return () => { observer.disconnect() }
   }, [props.active, measure])
 
   /* The camera is derived, not stored per gesture: an overview is re-fitted whenever the drawing or
@@ -901,6 +944,19 @@ export function MapBody(props: {
           if (!onOwnLayer(event.target)) pointerDown.current = true
           onPointerDown(event)
         }}
+        onFocus={(event) => {
+          if (!props.active) return
+          const landed = event.target as Element | null
+          if (landed === null || typeof landed.closest !== 'function') return
+          const seat = landed.closest('.superworker-mnode, .superworker-mquick')
+          if (seat === null) return
+          const id = seat.getAttribute('data-id')
+          if (id === null) return
+          /* A press's own focus keeps the camera its press asked for; only the keyboard's travel
+           * (or a seat the pointer did not just claim) follows the focus. */
+          if (!keyboardFocused(seat) && pointerDown.current) return
+          revealForFocus(id)
+        }}
         onKeyDown={(event) => {
           if (event.key === 'Tab') pointerDown.current = false
           else if (event.key === 'Escape' && inspectorShown && !lensOpen) {
@@ -977,8 +1033,8 @@ export function MapBody(props: {
                 const project = props.project
                 if (at === undefined || project === null) return null
                 const owners = ownersOf(node)
-                const cycleRefs = showCycles
-                  ? lensRows.flatMap((row, number) => (owners.includes(row.cycle.id) ? [number + 1] : []))
+                const cycleRefs = showLines
+                  ? pageRows.flatMap((row, number) => (owners.includes(row.cycle.id) ? [number + 1] : []))
                   : []
                 const platform = platformOf(node, {
                   runHosts: props.runHosts,
@@ -1005,7 +1061,7 @@ export function MapBody(props: {
                     at={project.at}
                     t={t}
                     cycleRefs={cycleRefs}
-                    unowned={showCycles && isAdrift(node)}
+                    unowned={isAdrift(node)}
                     platform={platform}
                     onSpotCycle={props.onSpotlight}
                     pointerDown={pointerDown}
@@ -1016,8 +1072,13 @@ export function MapBody(props: {
                     canInspect={inspectable}
                     onInspect={(opener) => {
                       setSetDown(false)
-                      setFocusId(node.id)
-                      setMode('focus')
+                      /* The card already in hand keeps its camera, including one the reader moved by
+                       * hand: the inspector is a layer on the drawing, not a new focus answer. A
+                       * different card still takes the selection and the focus camera in one press. */
+                      if (focusId !== node.id) {
+                        setFocusId(node.id)
+                        setMode('focus')
+                      }
                       inspectorOpener.current = opener
                       setInspectorOpen(true)
                     }}
@@ -1088,9 +1149,9 @@ export function MapBody(props: {
           * this legend, its number the same one its cards print, and the legend is the pointer's
           * and the keyboard's hand to hold a line in ink or pick it whole. One line has nothing
           * to tell apart and draws no legend. */}
-        {showCycles ? (
+        {showLines ? (
           <nav className="superworker-mcycles" aria-label={t('map.cycles.aria')}>
-            {lensRows.map(({ cycle }, number) => (
+            {pageRows.map(({ cycle }, number) => (
               <button
                 key={cycle.id}
                 type="button"
@@ -1454,6 +1515,7 @@ function Card(props: {
           type="button"
           ref={quickRef}
           className={`superworker-mquick${tuneVisible ? ' is-shown' : ''}${props.configured ? ' is-configured' : ''}`}
+          data-id={node.id}
           style={{
             left: `${String(props.point.x)}px`,
             top: `${String(props.point.y)}px`,

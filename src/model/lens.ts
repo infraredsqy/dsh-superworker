@@ -113,6 +113,32 @@ export function lensRowsOf(project: ProjectReading): readonly {
 }
 
 /**
+ * The lines a drawn page actually shows, in the lens list's own order.
+ *
+ * The lens list names every line the record holds, because the reader may pick any of them. The
+ * page's numbered legend and a card's line numbers answer a narrower question — which lines own
+ * the cells standing here — so they read this projection instead of the full list: a line whose
+ * cells the page leaves out has nothing to tell apart on this page. Shared cells answer for every
+ * line that owns them, and a line holding one of the cells is named by the same ownership rule the
+ * cards print.
+ */
+export function drawnRowsOf(project: ProjectReading, page: readonly NodeReading[]): readonly {
+  readonly cycle: CycleReading
+  /** How many cells of `page` this line owns or holds. */
+  readonly count: number
+}[] {
+  const counts = new Map<string, number>()
+  for (const node of page) {
+    for (const owner of ownersOf(node)) counts.set(owner, (counts.get(owner) ?? 0) + 1)
+  }
+  return lensRowsOf(project)
+    .flatMap((row) => {
+      const count = counts.get(row.cycle.id) ?? 0
+      return count > 0 ? [{ cycle: row.cycle, count }] : []
+    })
+}
+
+/**
  * The cards the page draws but does not stand on: what "all" holds and "recent" leaves out.
  *
  * The reading is "recent"'s own answer, whatever lens the page is on: which cells the day stands on

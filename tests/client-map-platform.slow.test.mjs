@@ -156,22 +156,24 @@ test('cards name their platform from the right reading, hide the viewer\'s own, 
   }
 })
 
-test('pressing a legend row picks that line and pressing it again lets the whole page back', { skip: bundleSkip }, async () => {
+test('pressing a legend row picks that line, the one-line page draws no legend, and the lens clear lets the whole page back', { skip: bundleSkip }, async () => {
   await openBoardPane({ record: platforms(), mode: 'map' }, async (mounted) => {
     const { container } = mounted
     const legend = () => [...container.querySelectorAll('#pane-nodes .superworker-mcycles .superworker-mcycle')]
     assert.notEqual(cardOf(container, 'planOther'), null, 'the second line is drawn before the pick')
 
     await press(mounted, legend()[0])
-    assert.deepEqual(legend().map((row) => row.getAttribute('aria-pressed')), ['true', 'false'],
-      'the pressed legend row says it holds the focus')
+    assert.deepEqual(legend(), [],
+      'the picked line is the only line on the page now, so there is nothing left to tell apart')
     assert.notEqual(cardOf(container, 'planExt'), null, 'the picked line stays drawn whole')
     assert.equal(cardOf(container, 'planOther'), null, 'a card outside the picked line leaves the page')
     assert.equal(cardOf(container, 'noPlan'), null, 'and the line-less card leaves with it')
 
-    await press(mounted, legend()[0])
+    const clear = container.querySelector('#pane-nodes .superworker-lens-clear')
+    assert.notEqual(clear, null, 'the lens pill offers the way back out of the picked line')
+    await press(mounted, clear)
     assert.deepEqual(legend().map((row) => row.getAttribute('aria-pressed')), ['false', 'false'],
-      'pressing the held legend row again releases the scope')
+      'clearing the pick brings the multi-line page back with no line held')
     assert.notEqual(cardOf(container, 'planOther'), null, 'the whole page comes back')
   })
 })
