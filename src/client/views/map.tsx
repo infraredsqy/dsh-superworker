@@ -86,7 +86,9 @@ const INSPECTOR_PANEL_ID = 'superworker-node-inspector'
 
 function onOwnLayer(target: EventTarget | null): boolean {
   const element = target as Element | null
-  return element !== null && typeof element.closest === 'function' && element.closest(OWN_LAYER) !== null
+  if (element === null || typeof element.closest !== 'function') return false
+  // React bubbles portal events through the inspector even when the menu lives outside the field.
+  return element.closest('.superworker-field') === null || element.closest(OWN_LAYER) !== null
 }
 
 /** What one press on a cell may do: `targetOf` says where it goes, `open` takes it there. */

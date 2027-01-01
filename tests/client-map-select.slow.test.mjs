@@ -496,6 +496,49 @@ test('with no card in hand the entry still stands for a hovered card and opens i
   })
 })
 
+test('picking a model and effort through the inspector portal keeps the map node selected', { skip: bundleSkip }, async () => {
+  await openBoardPane({ record: record(), mode: 'map' }, async (mounted) => {
+    const { container, port } = mounted
+    const writes = []
+    const model = { value: null, layer: 'builtin', sources: {}, layers: ['node', 'cycle', 'project'] }
+    port.readNodeConfig = async (_session, workspaceRoot) => ({
+      workspaceRoot, ok: true, text: '', refusal: null, entries: { model: { ...model } },
+      routes: [{ provider: 'demo', model: 'flash', name: 'Flash', efforts: ['low', 'high'], defaultEffort: 'low' }],
+    })
+    port.setNodeConfig = async (_session, _root, id, key, value) => {
+      const route = JSON.parse(value)
+      writes.push([id, key, route])
+      Object.assign(model, { value: route, layer: 'node', sources: { dsh: 'node' } })
+      return { ok: true, text: '' }
+    }
+    await hover(mounted, cardOf(container, 'n2'), 'mouse')
+    await press(mounted, quickOf(container, 'n2'))
+    const openRow = async (kind) => {
+      const trigger = panelOf(container).querySelector('.superworker-mdlg-trigger')
+      await press(mounted, trigger)
+      const menu = mounted.window.document.getElementById(trigger.getAttribute('aria-controls'))
+      assert.ok(!fieldOf(container).contains(menu), 'the popup is outside the map DOM')
+      await press(mounted, menu.querySelector(`[data-kind="${kind}"] .superworker-mdlg-state`))
+      assert.equal(selectedId(container), 'n2', 'opening the submenu keeps the map selection')
+      assert.equal(panelOf(container)?.dataset.nodeId, 'n2')
+      return menu
+    }
+    const models = await openRow('model')
+    assert.ok(models.querySelector('input[role="combobox"]'))
+    await press(mounted, models.querySelector('[title="demo/flash"]'))
+    const levels = await openRow('effort')
+    await press(mounted, levels.querySelector('[data-effort="high"]'))
+    assert.deepEqual(writes, [
+      ['n2', 'model', { dsh: 'demo/flash' }],
+      ['n2', 'model', { dsh: { model: 'demo/flash', effort: 'high' } }],
+    ])
+    assert.equal(selectedId(container), 'n2')
+    await press(mounted, fieldOf(container))
+    assert.equal(selectedId(container), null)
+    assert.equal(panelOf(container), null)
+  })
+})
+
 test('the panel closes by × and by Escape and keeps the selection; a press on the ground lets both go', { skip: bundleSkip }, async () => {
   const opened = []
   await openBoardPane({
