@@ -111,8 +111,8 @@ export function configGroupsOf(page: Omit<ConfigPage, 'groups'>): readonly Confi
 }
 
 /** One row's searchable text: its key, its localized name and sentence, and the words its options offer. */
-export function rowSearchText(t: Translate, row: ConfigRow, host: PanelHost): string {
-  const words = rowWords(t, row, host)
+export function rowSearchText(t: Translate, row: ConfigRow, host: PanelHost, targetHost: string = host): string {
+  const words = rowWords(t, row, host, targetHost)
   const options = (row.options ?? []).map((option) => localizedConfigOption(t, row.key, option)).join(' ')
   return [row.key, words.name, words.caption, options].join(' ').toLowerCase()
 }

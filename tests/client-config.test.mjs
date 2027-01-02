@@ -398,6 +398,65 @@ test('model host routing and captions follow the active PanelHost', () => {
   assert.equal(lineModelWords.caption.includes('DSH'), false)
 })
 
+test('a line or node model row speaks its target host; the project row keeps local semantics', () => {
+  const linePage = linePageOf({
+    host: entry('dsh', 'cycle'),
+    model: entry({ dsh: 'zai/glm-5.4' }, 'cycle'),
+  })
+  const lineRow = linePage.common.find((row) => row.key === 'model')
+  assert.notEqual(lineRow, undefined, 'the line fixture draws its model row')
+  const nodePage = configPageOf('node', {
+    host: entry('antigravity', 'node', { layers: ['node', 'cycle'] }),
+    model: entry({ antigravity: 'gemini-helium-high' }, 'node', { layers: ['node', 'cycle', 'project'] }),
+  })
+  const nodeRow = [...nodePage.common, ...nodePage.advanced.rows].find((row) => row.key === 'model')
+  assert.notEqual(nodeRow, undefined, 'the node fixture draws its model row')
+
+  /* The target is DSH while the reader is on Codex: the name and sentence name DSH, never the reader. */
+  const remoteLine = rowWords(t, lineRow, 'codex', 'dsh')
+  assert.equal(remoteLine.name, t('config.model.target.dsh'))
+  assert.equal(remoteLine.caption, t('config.line.row.model.caption.remote.dsh'))
+  assert.ok(remoteLine.caption.includes('DSH'))
+  assert.equal(remoteLine.caption.includes('Codex'), false, 'the reading harness is not the edited host')
+  assert.equal(remoteLine.name.includes('本机'), false)
+
+  /* The node target is Antigravity while the reader is on Codex. */
+  const remoteNode = rowWords(t, nodeRow, 'codex', 'antigravity')
+  assert.equal(remoteNode.name, t('config.model.target.antigravity'))
+  assert.equal(remoteNode.caption, t('config.node.row.model.caption.remote.antigravity'))
+  assert.ok(remoteNode.caption.includes('Antigravity') && remoteNode.caption.includes('该节点'))
+  assert.equal(remoteNode.caption.includes('Codex'), false)
+  assert.equal(remoteNode.name.includes('本机'), false)
+
+  /* A handwritten host gets the target-host fallback, never the reader's name or "local". */
+  const handwritten = rowWords(t, nodeRow, 'codex', 'remote-a')
+  assert.equal(handwritten.name, t('config.model.target.other'))
+  assert.equal(handwritten.caption, t('config.node.row.model.caption.remote.other'))
+  assert.equal(handwritten.caption.includes('Codex'), false)
+  assert.equal(handwritten.name.includes('本机'), false)
+
+  /* Same harness stays local; the project row is always this machine's own row. */
+  const sameHost = rowWords(t, lineRow, 'codex', 'codex')
+  assert.equal(sameHost.name, t('config.line.row.model.name'))
+  assert.equal(sameHost.caption, t('config.line.row.model.caption.codex'))
+  const project = rowWords(t, KNOWN_CONFIG_ROWS.model, 'codex', 'codex')
+  assert.equal(project.name, t('config.row.model.name'))
+  assert.equal(project.caption, t('config.row.model.caption.codex'))
+
+  /* The English table carries the same target truth. */
+  const en = createLocalePort('en').getSnapshot().t
+  const remoteLineEn = rowWords(en, lineRow, 'codex', 'dsh')
+  assert.equal(remoteLineEn.name, en('config.model.target.dsh'))
+  assert.ok(remoteLineEn.caption.includes('DSH'))
+  assert.equal(remoteLineEn.caption.includes('Codex'), false)
+  assert.equal(remoteLineEn.caption.toLowerCase().includes('local'), false)
+  const remoteNodeEn = rowWords(en, nodeRow, 'codex', 'antigravity')
+  assert.equal(remoteNodeEn.name, en('config.model.target.antigravity'))
+  assert.ok(remoteNodeEn.caption.includes('Antigravity'))
+  assert.equal(remoteNodeEn.caption.includes('Codex'), false)
+  assert.equal(remoteNodeEn.caption.toLowerCase().includes('local'), false)
+})
+
 /* ── Empty and absent ──────────────────────────────────────────────────────────────────────── */
 
 test('a reading with nothing in it draws nothing at all — no head over nothing', () => {

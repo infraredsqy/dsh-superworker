@@ -748,6 +748,10 @@ export const zh = {
   'config.line.row.model.caption': '该管线的会话在本机 DSH 上使用的模型，留空则继承项目配置',
   'config.line.row.model.caption.antigravity': '该管线的会话在本机 Antigravity 上使用的模型，留空则继承项目配置',
   'config.line.row.model.caption.codex': '该管线的会话在本机 Codex 上使用的模型，留空则继承项目配置',
+  'config.line.row.model.caption.remote.dsh': '该管线的会话在 DSH 上使用的模型，留空则继承项目配置',
+  'config.line.row.model.caption.remote.antigravity': '该管线的会话在 Antigravity 上使用的模型，留空则继承项目配置',
+  'config.line.row.model.caption.remote.codex': '该管线的会话在 Codex 上使用的模型，留空则继承项目配置',
+  'config.line.row.model.caption.remote.other': '该管线的会话在目标宿主上使用的模型，留空则继承项目配置',
   'config.line.row.host.name': '指定宿主',
   'config.line.row.host.caption': '该管线默认派发到的执行宿主（如 dsh 或 antigravity），留空则沿用当前驱动宿主',
   /* The route control's one non-route choice: a line inherits the project's route, and the project's
@@ -757,6 +761,11 @@ export const zh = {
   'config.model.host-default': '跟随 DSH 默认模型',
   'config.model.host-default.antigravity': '跟随 Antigravity 默认模型',
   'config.model.host-default.codex': '跟随 Codex 默认模型',
+  /* The name of a host-keyed row whose target is another harness: the platform itself, never "local". */
+  'config.model.target.dsh': 'DSH 模型',
+  'config.model.target.antigravity': 'Antigravity 模型',
+  'config.model.target.codex': 'Codex 模型',
+  'config.model.target.other': '目标宿主模型',
   /* The model + thinking-effort picker: the floating layer's two standing rows, its drill views,
    * and the effort row's own three states — the two states a model with no levels and no model at
    * all say in words, never by hiding the row. */
@@ -806,6 +815,10 @@ export const zh = {
   'config.node.row.model.caption': '该节点的会话在本机 DSH 上使用的模型，留空则继承上级配置',
   'config.node.row.model.caption.antigravity': '该节点的会话在本机 Antigravity 上使用的模型，留空则继承上级配置',
   'config.node.row.model.caption.codex': '该节点的会话在本机 Codex 上使用的模型，留空则继承上级配置',
+  'config.node.row.model.caption.remote.dsh': '该节点的会话在 DSH 上使用的模型，留空则继承上级配置',
+  'config.node.row.model.caption.remote.antigravity': '该节点的会话在 Antigravity 上使用的模型，留空则继承上级配置',
+  'config.node.row.model.caption.remote.codex': '该节点的会话在 Codex 上使用的模型，留空则继承上级配置',
+  'config.node.row.model.caption.remote.other': '该节点的会话在目标宿主上使用的模型，留空则继承上级配置',
   'config.node.row.host.caption': '该节点派发到的执行宿主（如 dsh 或 antigravity），留空则沿用驱动宿主',
   'config.node.row.host.todo': '计划派发',
   'config.node.row.host.next': '下次派发',

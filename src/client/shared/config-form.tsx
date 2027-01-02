@@ -729,13 +729,16 @@ export function ConfigGroups(props: {
   const t = useT()
   const groups = props.page.groups
   if (groups.length === 0) return null
-  const { host, scope } = props.wiring
+  const { entries, host, scope } = props.wiring
   const term = props.query.trim()
   const searching = term.length > 0
   const filtering = searching || props.onlyCustom
   const isCustom = rowIsCustomOf(props.wiring)
   const keep = (row: ConfigRow): boolean =>
-    (!props.onlyCustom || isCustom(row)) && rowMatchesSearch(rowSearchText(t, row, host), term)
+    (!props.onlyCustom || isCustom(row)) && rowMatchesSearch(
+      rowSearchText(t, row, host, row.kind === 'model' ? modelHostOf(entries, scope, host, row.key) : host),
+      term,
+    )
   const visible = groups.map((group) => ({
     group,
     rows: filtering ? group.rows.filter(keep) : group.rows,
@@ -926,7 +929,8 @@ function Row(props: {
     if (help === null) return undefined
     return () => help.closeIf(row.key)
   }, [help, row.key])
-  const words = rowWords(t, row, localHost)
+  const modelHost = row.kind === 'model' ? modelHostOf(props.entries, scope, localHost, row.key) : localHost
+  const words = rowWords(t, row, localHost, modelHost)
   /* The dispatch alias on the node panel says when its host takes effect: a planned cell names
    * the dispatch plan, a delivered one what was dispatched with, and a live cell its next run. */
   const hostAlias = scope === 'node' && row.key === 'host' && props.nodeBucket !== undefined
@@ -936,7 +940,6 @@ function Row(props: {
     : undefined
   const nameText = hostAlias ?? words.name
   const capabilityNote = rowCapabilityNote(row.key, localHost)
-  const modelHost = row.kind === 'model' ? modelHostOf(props.entries, scope, localHost, row.key) : localHost
   const overridden = rowStatedOn(row, props.entries, scope, localHost, props.globalEntry)
   const gate = row.gate
   const disabled = readOnly || gate !== undefined || props.dimmed === true
@@ -976,7 +979,7 @@ function Row(props: {
                 />
               )
               : row.kind === 'model'
-                ? <ModelText row={row} entry={shownEntry} host={modelHost} localHost={localHost} noteId={noteId} overridden={overridden} pending={pending} write={write} />
+                ? <ModelText row={row} label={nameText} entry={shownEntry} host={modelHost} localHost={localHost} noteId={noteId} overridden={overridden} pending={pending} write={write} />
                 : <TextBox row={row} entry={shownEntry} noteId={noteId} revision={props.revision} overridden={overridden} pending={pending} write={write} label={hostAlias} />}
     </React.Fragment>
   )
@@ -1101,6 +1104,8 @@ function Pick(props: {
 
 function ModelText(props: {
   readonly row: ConfigRow
+  /** The row's visible name, so the field is announced with the same target-aware word. */
+  readonly label?: string | undefined
   readonly entry: ConfigEntry | undefined
   readonly host: string
   readonly localHost: PanelHost
@@ -1130,7 +1135,7 @@ function ModelText(props: {
       <input
         type="text"
         className="superworker-textbox"
-        aria-label={rowWords(t, props.row).name}
+        aria-label={props.label ?? rowWords(t, props.row).name}
         aria-describedby={props.noteId}
         aria-disabled={props.pending ? true : undefined}
         aria-busy={props.pending ? true : undefined}

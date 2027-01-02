@@ -684,6 +684,10 @@ export const en: Readonly<Record<WordKey, string>> = {
   'config.line.row.model.caption': 'Model this pipeline’s sessions run on the local DSH; leave blank to inherit the project setting',
   'config.line.row.model.caption.antigravity': 'Model this pipeline’s sessions run on the local Antigravity; leave blank to inherit the project setting',
   'config.line.row.model.caption.codex': 'Model this pipeline’s sessions run on the local Codex; leave blank to inherit the project setting',
+  'config.line.row.model.caption.remote.dsh': 'Model this pipeline’s sessions run on DSH; leave blank to inherit the project setting',
+  'config.line.row.model.caption.remote.antigravity': 'Model this pipeline’s sessions run on Antigravity; leave blank to inherit the project setting',
+  'config.line.row.model.caption.remote.codex': 'Model this pipeline’s sessions run on Codex; leave blank to inherit the project setting',
+  'config.line.row.model.caption.remote.other': 'Model this pipeline’s sessions run on the target host; leave blank to inherit the project setting',
   'config.line.row.host.name': 'Pipeline host',
   'config.line.row.host.caption': 'Execution harness for this pipeline (such as dsh or antigravity); leave blank to use the driving host',
   'config.model.inherit': 'Inherit the project setting',
@@ -691,6 +695,11 @@ export const en: Readonly<Record<WordKey, string>> = {
   'config.model.host-default': 'Use DSH’s own default model',
   'config.model.host-default.antigravity': 'Use Antigravity’s own default model',
   'config.model.host-default.codex': 'Use Codex’s own default model',
+  /* The name of a host-keyed row whose target is another harness: the platform itself, never "local". */
+  'config.model.target.dsh': 'DSH model',
+  'config.model.target.antigravity': 'Antigravity model',
+  'config.model.target.codex': 'Codex model',
+  'config.model.target.other': 'Target-host model',
   /* The model + thinking-effort picker: the floating layer's two standing rows, its drill views,
    * and the effort row's own three states — the two states a model with no levels and no model at
    * all say in words, never by hiding the row. */
@@ -740,6 +749,10 @@ export const en: Readonly<Record<WordKey, string>> = {
   'config.node.row.model.caption': 'Model this node\u2019s sessions run on the local DSH; leave blank to inherit the parent setting',
   'config.node.row.model.caption.antigravity': 'Model this node\u2019s sessions run on the local Antigravity; leave blank to inherit the parent setting',
   'config.node.row.model.caption.codex': 'Model this node\u2019s sessions run on the local Codex; leave blank to inherit the parent setting',
+  'config.node.row.model.caption.remote.dsh': 'Model this node\u2019s sessions run on DSH; leave blank to inherit the parent setting',
+  'config.node.row.model.caption.remote.antigravity': 'Model this node\u2019s sessions run on Antigravity; leave blank to inherit the parent setting',
+  'config.node.row.model.caption.remote.codex': 'Model this node\u2019s sessions run on Codex; leave blank to inherit the parent setting',
+  'config.node.row.model.caption.remote.other': 'Model this node\u2019s sessions run on the target host; leave blank to inherit the parent setting',
   'config.node.row.host.caption': 'Execution harness for this node (such as dsh or antigravity); leave blank to use the driving host',
   'config.node.row.host.todo': 'Planned dispatch',
   'config.node.row.host.next': 'Next dispatch',
