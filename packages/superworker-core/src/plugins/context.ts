@@ -103,8 +103,8 @@ export function maintenanceSpecText(words: PluginMaintenanceWords, specPath: str
     + 'plugins on the side, no refactoring on the side, no cleanup unrelated to this metric.\n'
     + "- another metric crossing its line, or other work in the graph being more urgent, is outside "
     + "this node's scope -- whoever crosses comes in for a pass of their own.\n"
-    + '- the size of the change follows the criterion: keep going while it fails, stop when it '
-    + 'passes.\n'
+    + '- the size of the change follows this metric: keep going while it fails, and once passing '
+    + 'continue pulling this same metric down to a sensible minimum without expanding scope.\n'
     + '\n'
     + '## How to do it\n'
     + '\n'

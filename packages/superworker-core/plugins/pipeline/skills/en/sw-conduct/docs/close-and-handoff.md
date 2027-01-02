@@ -20,7 +20,7 @@ settle <node> --json
 
 - **Follow the exact shape printed by `handoff --form <cycle>`**. Standard keys are `deliverable`, `acceptance`, `touched`, plus `reading` when configured. Use forward slashes in paths (avoids backslash escaping inside PowerShell single quotes).
 - The tool stores the JSON as-is without validating missing keys—verify completeness yourself. Write 1–3 `acceptance` items at the level of "what would be missing if this node had not run."
-- **`reading` fields**: report only slots printed by `--form` (e.g., measured full-suite seconds from Close Step 4). **Delete any unmeasured reading key entirely—never fill `0`** (missing = unknown; `0` falsely reports debt as cleared). Readings computed from external sources never appear on `--form` (check `doctor` for plugins and reading sources).
+- **`reading` fields**: report only slots printed by `--form` (e.g., for `test_seconds`, report the measured seconds of the **default single-round verification command**—fast lane if split, reporting full-suite runtime separately; hitting the exact threshold also counts as over the line). **Delete any unmeasured reading key entirely—never fill `0`** (missing = unknown; `0` falsely reports debt as cleared). Readings computed from external sources never appear on `--form` (check `doctor` for plugins and reading sources).
 
 ## 2. Advancing the Pipeline (Close Step 9)
 
