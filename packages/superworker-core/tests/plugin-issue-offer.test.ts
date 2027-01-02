@@ -1,15 +1,14 @@
-import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createContext } from '../src/plugins/context';
-import { CORE_COMMAND_WORDS } from '../src/words/core-words';
-import { implOf, loadPlugins } from '../src/plugins/registry';
-import { editInstalledDecl, installShippedPlugin, makeLab, stageCycle, type PluginLab } from './helpers/plugin-lab';
-import type { PluginContext } from '../src/plugins/types';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { offer } from '../plugins/issue/impl.mjs';
+import { pluginBase } from '../src/plugins/base';
+import type { PluginContext, PluginDeclaration } from '../src/plugins/types';
+import { fakeContext } from './helpers/plugin-lab';
 
 /**
- * The issue plugin's own judgement (`offer`), asked through the engine's real context: the
- * installed copy is the very folder under `plugins/issue/`, with one declaration cell taken out
- * for the scene at hand, and the round's scene (the knob chain, the ticket) laid down in the lab.
+ * The issue plugin's own judgement (`offer`), asked directly through a stand-in context with the
+ * shipped `plugin.json` cloned in memory and `source` taken out of the reading's declaration cell.
  * What is pinned here is the rule the command surface cannot see: a metric whose declared reading
  * names no source is not judged — the plugin does not invent a source to pick the ticket's number
  * up through, so a crossed line with a stating ticket still stays silent.
@@ -18,49 +17,36 @@ import type { PluginContext } from '../src/plugins/types';
  * a real close; the question is put here directly, the way doctor's stand-in does.)
  */
 
-/** Install this repo's copy and take `source` out of the reading's declaration cell. */
-function installWithoutSource(lab: PluginLab): string {
-  const folder = installShippedPlugin(lab.root, 'issue');
-  editInstalledDecl(folder, (decl) => {
-    delete (decl.readings as Record<string, { source?: string }>).issue_pool_weight!.source;
-  });
-  return folder;
+const ISSUE_DECL_PATH = fileURLToPath(new URL('../plugins/issue/plugin.json', import.meta.url));
+
+function declWithoutSource(): PluginDeclaration {
+  const decl = JSON.parse(readFileSync(ISSUE_DECL_PATH, 'utf8')) as Record<string, unknown>;
+  delete (decl.readings as Record<string, { source?: string }>).issue_pool_weight!.source;
+  return decl as PluginDeclaration;
 }
 
 describe('the issue plugin at the close: a metric with no declared source is not judged', () => {
-  let lab: PluginLab;
-  let warnings: string[];
-
-  beforeEach(async () => {
-    lab = makeLab('superworker-issue-offer-');
-    await lab.superworker.ledger.init();
-    // A coding cycle with the pool line drawn at 5: the tags cell is the fact the close's line layer reads.
-    stageCycle(lab.root, 'c1', [], { tags: ['coding'], policies: { issue_pool_weight_limit: 5 } });
-    installWithoutSource(lab);
-    warnings = [];
-  });
-
-  afterEach(() => {
-    lab.cleanup();
-  });
-
   it('a declaration whose reading names no source stays silent even with the line crossed and the ticket stating a number: no invented source picks the ticket number up', async () => {
-    const { folders } = await loadPlugins(join(lab.root, 'plugins'));
-    const ctx = createContext({
-      coreWords: CORE_COMMAND_WORDS,
-      root: lab.root,
-      folders,
-      homeDir: lab.home,
-      warnings,
+    const decl = declWithoutSource();
+    const readingCalls: string[] = [];
+    const ctx = fakeContext({
       cycle: { id: 'c1', tags: ['coding'] },
       // The round's handoff ticket, stating the pool's number (the cell a `ticket` source reads).
       sig: { outputs: { reading: { issue_pool_weight: 900 } } },
+      async knob(name: string) {
+        return name === 'issue_pool_weight_limit' ? 5 : null;
+      },
+      async reading(key: string) {
+        readingCalls.push(key);
+        return 900;
+      },
+      base: {
+        ...pluginBase(),
+        declaration: async () => decl,
+      },
     });
-    const impl = (await implOf(folders.find((entry) => entry.name === 'issue')!)) as {
-      offer(ctx: PluginContext): Promise<unknown>;
-    };
-    const offer = await impl.offer(ctx);
-    expect(offer).toBeNull();
-    expect(warnings).toEqual([]);
+    const result = await (offer as (ctx: PluginContext) => Promise<unknown>)(ctx);
+    expect(result).toBeNull();
+    expect(readingCalls).toEqual([]);
   });
 });

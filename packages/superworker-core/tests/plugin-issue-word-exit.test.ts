@@ -1,7 +1,7 @@
 import { cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { EOL } from '../src/jsonio';
 import { SimulatedExecutor } from '../src/executor';
 import { open, type Pf } from '../src/open';
@@ -28,7 +28,7 @@ let root: string;
 let superworker: Pf;
 let io: WordsIO;
 
-beforeEach(async () => {
+beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'superworker-issue-word-'));
   superworker = open(root);
   await superworker.ledger.init();
@@ -36,7 +36,7 @@ beforeEach(async () => {
   io = { root, homeDir: join(root, '_home'), executor: new SimulatedExecutor(), openerAvailable: true };
 });
 
-afterEach(() => {
+afterAll(() => {
   rmSync(root, { recursive: true, force: true });
 });
 

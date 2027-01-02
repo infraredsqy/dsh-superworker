@@ -295,20 +295,18 @@ describe('the visibility matrix: scope x binding state x position', () => {
    * hand — the verb no longer issues that scope word — and they sit first, so every id issued
    * after them proves a retired row still counts as an issued number.
    *
-   * The scene is planted once and reused: later rows copy the record tree the first row left
-   * behind. Each row still starts from a record tree of its own, so a row that closes a line
-   * cannot reach the next one.
+   * The scene is planted once into `sceneRoot`. Read-only matrix rows read `sceneRoot` directly
+   * with zero copies; only mutating rows copy `sceneTree` into the case's own `root`, so a row
+   * that closes a line or removes an entry cannot reach the next one.
    */
+  let sceneRoot: string | undefined;
   let sceneTree: string | undefined;
   let sceneIds: Record<string, string> | undefined;
   let sceneNodes: { a: string; b: string } | undefined;
 
-  async function plantScenario(): Promise<{ ids: Record<string, string>; nodeA: string; nodeB: string }> {
-    if (sceneTree !== undefined && sceneIds !== undefined && sceneNodes !== undefined) {
-      rmSync(join(root, '.superworker'), { recursive: true, force: true });
-      cpSync(sceneTree, join(root, '.superworker'), { recursive: true });
-      superworker = open(root);
-      return { ids: { ...sceneIds }, nodeA: sceneNodes.a, nodeB: sceneNodes.b };
+  async function ensureScenario(): Promise<{ dir: string; ids: Record<string, string>; nodeA: string; nodeB: string }> {
+    if (sceneRoot !== undefined && sceneTree !== undefined && sceneIds !== undefined && sceneNodes !== undefined) {
+      return { dir: sceneRoot, ids: { ...sceneIds }, nodeA: sceneNodes.a, nodeB: sceneNodes.b };
     }
     const nodeA = (await superworker.ledger.dag.add({ title: 'A' })).id;
     const nodeB = (await superworker.ledger.dag.add({ title: 'B' })).id;
@@ -354,11 +352,24 @@ describe('the visibility matrix: scope x binding state x position', () => {
     await out(['rm', ids.g2!]);
     // The holder is registered with the file's temp roots, so the scene tree goes away with the
     // file's own cleanup instead of leaking its holder directory into the machine's temp.
-    sceneTree = join(extras.make('superworker-ins-matrix-'), 'record');
+    sceneRoot = extras.make('superworker-ins-matrix-');
+    sceneTree = join(sceneRoot, '.superworker');
     cpSync(join(root, '.superworker'), sceneTree, { recursive: true });
     sceneIds = { ...ids };
     sceneNodes = { a: nodeA, b: nodeB };
-    return { ids, nodeA, nodeB };
+    return { dir: sceneRoot, ids: { ...ids }, nodeA, nodeB };
+  }
+
+  async function plantScenario(): Promise<{ ids: Record<string, string>; nodeA: string; nodeB: string }> {
+    const built = await ensureScenario();
+    rmSync(join(root, '.superworker'), { recursive: true, force: true });
+    cpSync(sceneTree!, join(root, '.superworker'), { recursive: true });
+    superworker = open(root);
+    return { ids: built.ids, nodeA: built.nodeA, nodeB: built.nodeB };
+  }
+
+  async function idsAt(dir: string, argv: string[]): Promise<string[]> {
+    return (JSON.parse(String(await runIn(dir, argv))) as InstructionRecord[]).map((row) => row.id);
   }
 
   type ReadSpot = 'default' | 'on node B' | 'after the line leaves service' | 'full book';
@@ -398,16 +409,22 @@ describe('the visibility matrix: scope x binding state x position', () => {
       title: `${row.key} (${row.scope}/${row.binding}/${row.target}) from ${row.spot}: ${row.seen ? 'seen' : 'not seen'}`,
     })),
   )('$title', async ({ key, spot, seen }) => {
-    const { ids, nodeA, nodeB } = await plantScenario();
     let rows: string[];
-    if (spot === 'on node B') rows = await idsOf(['list', '--json', '--node', nodeB]);
-    else if (spot === 'after the line leaves service') {
-      await superworker.ledger.dag.setStatus(nodeA, 'completed');
-      await superworker.ledger.cycles.close('one', { node: nodeA, result: 'completed' });
-      await superworker.ledger.cycles.close('one', { node: nodeB, result: 'completed' });
+    let ids: Record<string, string>;
+    if (spot === 'after the line leaves service') {
+      const built = await plantScenario();
+      ids = built.ids;
+      await superworker.ledger.dag.setStatus(built.nodeA, 'completed');
+      await superworker.ledger.cycles.close('one', { node: built.nodeA, result: 'completed' });
+      await superworker.ledger.cycles.close('one', { node: built.nodeB, result: 'completed' });
       rows = await idsOf(['list', '--json']);
-    } else if (spot === 'full book') rows = await idsOf(['list', '--all', '--json']);
-    else rows = await idsOf(['list', '--json']);
+    } else {
+      const shared = await ensureScenario();
+      ids = shared.ids;
+      if (spot === 'on node B') rows = await idsAt(shared.dir, ['list', '--json', '--node', shared.nodeB]);
+      else if (spot === 'full book') rows = await idsAt(shared.dir, ['list', '--all', '--json']);
+      else rows = await idsAt(shared.dir, ['list', '--json']);
+    }
     expect(rows.includes(ids[key]!)).toBe(seen);
   });
 

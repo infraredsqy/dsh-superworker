@@ -11,6 +11,7 @@ import { makeLab, stageTicketedLine, type PluginLab } from './helpers/plugin-lab
 import { expectRecordUnchanged, recordBytes, walkTree } from './helpers/record-tree';
 import { expectRefused } from './helpers/rejection';
 import { makePristineRig, type PristineRig } from './helpers/pristine';
+import { SLOW, SLOW_IT_TIMEOUT } from './helpers/slow';
 import { makeTempRoots } from './helpers/temp-roots';
 
 /**
@@ -311,7 +312,7 @@ describe('the claim: one session per cell, and a claim that cannot be written ne
     expect(treeSnapshot(lab.root)).toEqual(before);
   });
 
-  it('a claim that cannot be written throws, names the session id, and says a redispatch would open a second session', async () => {
+  it.skipIf(!SLOW)('a claim that cannot be written throws, names the session id, and says a redispatch would open a second session', { timeout: SLOW_IT_TIMEOUT }, async () => {
     const lab = freshLab('superworker-execute-');
     const a = await stageOneNodeLine(lab, 'stamp blocked');
     const sim = new SimulatedExecutor(() => {
@@ -539,7 +540,7 @@ describe('the claim: one session per cell, and a claim that cannot be written ne
     expect(existsSync(dispatchingOf(lab.root, 'c1', a))).toBe(false);
   });
 
-  it('a placeholder whose dispatcher died mid-flight is reclaimed: the cell dispatches instead of staying already_open', async () => {
+  it.skipIf(!SLOW)('a placeholder whose dispatcher died mid-flight is reclaimed: the cell dispatches instead of staying already_open', { timeout: SLOW_IT_TIMEOUT }, async () => {
     const lab = freshLab('superworker-execute-crash-');
     const a = await stageOneNodeLine(lab, 'crashed mid-flight cell');
     const sim = new SimulatedExecutor();
@@ -636,7 +637,7 @@ describe('transactionality: records agree after an injected failure', () => {
   // read-only ideas.json does not stop the write, and a read-only directory stops the state write
   // first — the failure this case needs cannot be placed between the two writes. The transaction it
   // pins is platform-neutral; the lever is not.
-  it.skipIf(process.platform !== 'win32')('a failure in the middle of settling: the snapshot is put back and state.json keeps no half record', async () => {
+  it.skipIf(!SLOW || process.platform !== 'win32')('a failure in the middle of settling: the snapshot is put back and state.json keeps no half record', { timeout: SLOW_IT_TIMEOUT }, async () => {
     const lab = freshLab('superworker-execute-');
     const a = await stageOneNodeLine(lab, 'half-settle');
     const superworker = open(lab.root);

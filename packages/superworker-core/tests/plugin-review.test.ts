@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -47,6 +48,8 @@ const ROUND_ENDED_AT = '2020-01-01T00:00:03Z';
  * only what a case varies is written after the copy.
  */
 let pristine: PristineRig;
+let pristineCode: PristineRig;
+let pristineBare: PristineRig;
 
 beforeAll(async () => {
   pristine = await makePristineRig('sw-review-pristine-', {
@@ -61,10 +64,19 @@ beforeAll(async () => {
       installShippedPlugin(root, 'review');
     },
   });
+  pristineCode = await makePristineRig('sw-review-code-tpl-', {
+    preset: 'code',
+    build: (root) => {
+      writeFileSync(join(root, '.superworker', 'config.json'), JSON.stringify({ review_auto: 'on' }, null, 2), 'utf8');
+    },
+  });
+  pristineBare = await makePristineRig('sw-review-bare-tpl-');
 });
 
 afterAll(() => {
   pristine.cleanup();
+  pristineCode.cleanup();
+  pristineBare.cleanup();
 });
 
 function walkedPath(walked: readonly string[]) {
@@ -75,6 +87,40 @@ async function putReviewNode(lab: PluginLab, title: string, completed: boolean):
   const added = await lab.superworker.ledger.dag.add({ title, inserted_by: IDENTITY });
   if (completed) await lab.superworker.ledger.dag.setStatus(added.id, 'completed');
   return added.id;
+}
+
+/** Seed completed review + follow-up pairs directly into ideas.json in one write. */
+function seedRounds(root: string, count: number): string[] {
+  if (count === 0) return [];
+  const ideasPath = join(root, '.superworker', 'ideas.json');
+  const ideas = JSON.parse(readFileSync(ideasPath, 'utf8')) as { nodes: Record<string, Record<string, unknown>> };
+  const walked: string[] = [];
+  for (let round = 1; round <= count; round += 1) {
+    const reviewId = randomUUID();
+    const fixId = randomUUID();
+    ideas.nodes[reviewId] = {
+      title: `Review round ${round}: cycle c1`,
+      status: 'completed',
+      mode: 'auto',
+      dependencies: [],
+      inserted_by: IDENTITY,
+      created_at: ROUND_ENDED_AT,
+      updated_at: ROUND_ENDED_AT,
+      completed_at: ROUND_ENDED_AT,
+    };
+    ideas.nodes[fixId] = {
+      title: `the follow-up ${round}`,
+      status: 'completed',
+      mode: 'auto',
+      dependencies: [],
+      created_at: ROUND_ENDED_AT,
+      updated_at: ROUND_ENDED_AT,
+      completed_at: ROUND_ENDED_AT,
+    };
+    walked.push(reviewId, fixId);
+  }
+  writeFileSync(ideasPath, JSON.stringify(ideas, null, 2), 'utf8');
+  return walked;
 }
 
 /** Lay out a drained scene: the pristine copy, then the rounds and grounds this case varies. */
@@ -93,27 +139,25 @@ async function seeded(
   const work = (await lab.superworker.ledger.dag.list()).find((row) => row.title === 'the work')!.id;
   // The line's real shape below the ceiling: each review round is followed by the follow-up work it
   // added; the cell in hand is the ordinary work the drain judges last.
-  const walked: string[] = [];
-  for (let round = 1; round <= (options.rounds ?? 0); round += 1) {
-    const review = await putReviewNode(lab, `Review round ${round}: cycle c1`, true);
-    const fix = (await lab.superworker.ledger.dag.add({ title: `the follow-up ${round}` })).id;
-    await lab.superworker.ledger.dag.setStatus(fix, 'completed');
-    walked.push(review, fix);
+  const walked = seedRounds(lab.root, options.rounds ?? 0);
+  if (walked.length > 0) {
+    // The close settles the cell in hand; the drain seam is asked on that state.
+    stageCycle(lab.root, 'c1', [work], {
+      since: SCENE_SINCE,
+      nodes: [...walked, work],
+      path: walkedPath(walked),
+    });
   }
-  await lab.superworker.ledger.dag.setStatus(work, 'completed');
-  putSignal(lab.root, 'c1', work);
-  // The close settles the cell in hand; the drain seam is asked on that state.
-  stageCycle(lab.root, 'c1', [work], {
-    since: SCENE_SINCE,
-    nodes: [...walked, work],
-    path: walkedPath(walked),
-  });
-  writeFileSync(
-    join(lab.root, '.superworker', 'config.json'),
-    JSON.stringify({ review_auto: 'on', ...(options.projectKnobs ?? {}) }, null, 2),
-    'utf8',
-  );
-  putForkGrounds(lab.root, 'c1', { fork: options.fork, anchor: options.anchor });
+  if (options.projectKnobs !== undefined) {
+    writeFileSync(
+      join(lab.root, '.superworker', 'config.json'),
+      JSON.stringify({ review_auto: 'on', ...options.projectKnobs }, null, 2),
+      'utf8',
+    );
+  }
+  if (options.fork !== undefined || options.anchor !== undefined) {
+    putForkGrounds(lab.root, 'c1', { fork: options.fork, anchor: options.anchor });
+  }
   // The template carries the default anchor; a case that states none lays none, so the copied file goes.
   if (options.anchor === false) rmSync(join(lab.root, '.superworker', 'meta', 'routes', 'c1.json'), { force: true });
   return { lab, work, reviewIds: walked.filter((_, i) => i % 2 === 0) };
@@ -206,8 +250,7 @@ describe('the drain inserts an acceptance round', () => {
   it('a drained line hangs the round behind every sink of its subgraph, not behind one step', async () => {
     const lab = makeLab('sw-review-sinks-');
     try {
-      await lab.superworker.ledger.init({ preset: 'code' });
-      writeFileSync(join(lab.root, '.superworker', 'config.json'), JSON.stringify({ review_auto: 'on' }, null, 2), 'utf8');
+      pristineCode.copyInto(lab.root);
       const head = (await lab.superworker.ledger.dag.add({ title: 'the head' })).id;
       const tail = (await lab.superworker.ledger.dag.add({ title: 'the tail' })).id;
       const side = (await lab.superworker.ledger.dag.add({ title: 'the side branch' })).id;
@@ -299,8 +342,7 @@ describe('a passed round archives: the drain without a new insert is the archive
   it('the last walked node being a review node inserts nothing, whatever the grounds say', async () => {
     const lab = makeLab('sw-review-passed-');
     try {
-      await lab.superworker.ledger.init({ preset: 'code' });
-      writeFileSync(join(lab.root, '.superworker', 'config.json'), JSON.stringify({ review_auto: 'on' }, null, 2), 'utf8');
+      pristineCode.copyInto(lab.root);
       const work = (await lab.superworker.ledger.dag.add({ title: 'the work' })).id;
       const round = await putReviewNode(lab, 'Review round 1: cycle c1', true);
       await lab.superworker.ledger.dag.setStatus(work, 'completed');
@@ -396,8 +438,7 @@ describe('the ceiling', () => {
   it('the chain carries the count contract: factory 1, a floor of 1, unlimited in force, a stored 0 reads as unstated', async () => {
     const lab = makeLab('sw-review-chain-');
     try {
-      await lab.superworker.ledger.init({ preset: 'code' });
-      writeFileSync(join(lab.root, '.superworker', 'config.json'), JSON.stringify({ review_auto: 'on' }, null, 2), 'utf8');
+      pristineCode.copyInto(lab.root);
       installShippedPlugin(lab.root, 'review');
       // The factory default reads off the chain with its source saying nobody stated it.
       expect(await lab.superworker.config.get('max_review_rounds')).toEqual({ value: 1, source: 'builtin' });
@@ -468,8 +509,8 @@ describe('the route-session anchor record', () => {
     const first = makeLab('sw-review-origin-');
     const second = makeLab('sw-review-other-');
     try {
-      await first.superworker.ledger.init();
-      await second.superworker.ledger.init();
+      pristineBare.copyInto(first.root);
+      pristineBare.copyInto(second.root);
       const node = await first.superworker.ledger.dag.add({ title: 'First node' });
       const other = await second.superworker.ledger.dag.add({ title: 'Other node' });
       await second.superworker.ledger.cycles.create({ id: 'c2' });
@@ -493,8 +534,7 @@ describe('the route-session anchor record', () => {
   it('first write wins: a later claimant changes nothing, and the answer says so', async () => {
     const lab = makeLab('sw-review-anchor-');
     try {
-      await lab.superworker.ledger.init({ preset: 'code' });
-      writeFileSync(join(lab.root, '.superworker', 'config.json'), JSON.stringify({ review_auto: 'on' }, null, 2), 'utf8');
+      pristineCode.copyInto(lab.root);
       expect(await recordRouteSession(lab.root, 'c1', 'session-first', 'codex')).toBe(true);
       expect(await recordRouteSession(lab.root, 'c1', 'session-second')).toBe(false);
       expect(await readRouteSession(lab.root, 'c1')).toBe('session-first');
@@ -507,8 +547,7 @@ describe('the route-session anchor record', () => {
   it('an anchor that was never recorded reads as none, and an unreadable file is an absence', async () => {
     const lab = makeLab('sw-review-anchor-none-');
     try {
-      await lab.superworker.ledger.init({ preset: 'code' });
-      writeFileSync(join(lab.root, '.superworker', 'config.json'), JSON.stringify({ review_auto: 'on' }, null, 2), 'utf8');
+      pristineCode.copyInto(lab.root);
       expect(await readRouteSession(lab.root, 'c1')).toBeNull();
       const path = join(lab.root, '.superworker', 'meta', 'routes', 'c1.json');
       mkdirSync(dirname(path), { recursive: true });
@@ -525,8 +564,7 @@ describe('the route-session anchor record', () => {
   it('a line with no session identity never records an anchor', async () => {
     const lab = makeLab('sw-review-anchor-cli-');
     try {
-      await lab.superworker.ledger.init({ preset: 'code' });
-      writeFileSync(join(lab.root, '.superworker', 'config.json'), JSON.stringify({ review_auto: 'on' }, null, 2), 'utf8');
+      pristineCode.copyInto(lab.root);
       await expect(recordRouteSession(lab.root, 'c1', '')).rejects.toThrow(/session id/);
       expect(existsSync(join(lab.root, '.superworker', 'meta', 'routes'))).toBe(false);
     } finally {

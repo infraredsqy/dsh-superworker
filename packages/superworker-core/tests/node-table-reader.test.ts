@@ -1,7 +1,6 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createConfigNamespace, type KnobSpec } from '../src/config';
 import { createCyclesNamespace } from '../src/cycles';
 import { isRecordError } from '../src/errors';
@@ -11,6 +10,7 @@ import { readNodeTable } from '../src/graph';
 import { recordPaths } from '../src/paths';
 import { answer } from '../src/words/router';
 import { createSessionsNamespace } from '../src/sessions';
+import { makePristineRig, type PristineRig } from './helpers/pristine';
 
 /**
  * The `nodes` table of `ideas.json` has one reading in the engine (`graph.readNodeTable`), and every
@@ -40,19 +40,29 @@ const DECLARED: Record<string, KnobSpec> = {
   proj_depth: { kind: 'number', default: 6, summary: 'a knob walking the whole chain' },
 };
 
+let pristine: PristineRig;
 let root: string;
 let home: string;
 
-beforeEach(async () => {
-  root = mkdtempSync(join(tmpdir(), 'superworker-node-table-'));
-  home = join(root, '_home');
-  mkdirSync(home, { recursive: true });
-  await open(root).ledger.init();
+beforeAll(async () => {
+  pristine = await makePristineRig('superworker-node-table-pristine-');
 });
 
-afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
+afterAll(() => {
+  pristine.cleanup();
 });
+
+function useFreshRoot(): void {
+  beforeEach(() => {
+    root = pristine.fresh('superworker-node-table-');
+    home = join(root, '_home');
+    mkdirSync(home, { recursive: true });
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+}
 
 function ideasPath(): string {
   return join(root, '.superworker', 'ideas.json');
@@ -121,17 +131,29 @@ function graphVerbs(): Array<[string, () => Promise<unknown>]> {
 }
 
 describe('a bad document is one refusal, wherever the graph is read', () => {
+  // Share one initialized root across the 4 non-object JSON shapes: each iteration only overwrites
+  // `ideas.json` and verifies no verb touches or repairs it.
+  beforeAll(() => {
+    root = pristine.fresh('superworker-node-table-bad-');
+    home = join(root, '_home');
+    mkdirSync(home, { recursive: true });
+    // One session note is required, not decoration: with none planted, the listing answers `[]`
+    // off an empty notes directory and never reaches the table at all.
+    mkdirSync(join(root, '.superworker', 'meta', 'sessions'), { recursive: true });
+    writeFileSync(
+      join(root, '.superworker', 'meta', 'sessions', 'a.json'),
+      JSON.stringify({ v: 1, discussion: [{ session: 's', host: 'dsh', at: null }], run: [] }),
+      'utf8',
+    );
+  });
+
+  afterAll(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
   it.each(['[]', '"x"', '123', 'null'])(
     'ideas.json is valid JSON but not an object (%s): every verb refuses with the same code',
     async (body) => {
-      // One session note is required, not decoration: with none planted, the listing answers `[]`
-      // off an empty notes directory and never reaches the table at all.
-      mkdirSync(join(root, '.superworker', 'meta', 'sessions'), { recursive: true });
-      writeFileSync(
-        join(root, '.superworker', 'meta', 'sessions', 'a.json'),
-        JSON.stringify({ v: 1, discussion: [{ session: 's', host: 'dsh', at: null }], run: [] }),
-        'utf8',
-      );
       plantDocument(body);
       // The writers refuse *before* touching the document: a bad shape is not repaired into an
       // empty graph and written back.
@@ -153,6 +175,7 @@ describe('a bad document is one refusal, wherever the graph is read', () => {
 });
 
 describe('what a missing key reads as: one table, so every verb sees the same graph', () => {
+  useFreshRoot();
   it('an absent nodes table is an empty graph to every verb, never a crash', async () => {
     plantDocument('{"some_other_section": {"kept": true}}');
 
@@ -198,6 +221,7 @@ describe('what a missing key reads as: one table, so every verb sees the same gr
 });
 
 describe('the table owns its keys: an inherited name is no node', () => {
+  useFreshRoot();
   it.each(['toString', 'constructor', '__proto__'])(
     'a spelling that only names an inherited key (%s) is no node on any verb',
     async (name) => {

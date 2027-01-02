@@ -1,11 +1,12 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createConductorNamespace } from '../src/conductor';
 import { SimulatedExecutor } from '../src/executor';
 import { answer } from '../src/words/router';
 import type { WordsIO } from '../src/words/types';
 import { closeInsertDecl, dispatchBlockDecl, makeLab, stageTicketedLine } from './helpers/plugin-lab';
+import { makePristineRig, type PristineRig } from './helpers/pristine';
 import { expectRecordUnchanged, recordBytes } from './helpers/record-tree';
 import { makeTempRoots } from './helpers/temp-roots';
 import { expectOkCall as call, makeWordsProject } from './helpers/words';
@@ -20,6 +21,15 @@ import { expectOkCall as call, makeWordsProject } from './helpers/words';
  */
 
 const roots = makeTempRoots();
+let pristine: PristineRig;
+
+beforeAll(async () => {
+  pristine = await makePristineRig('superworker-dry-run-tpl-');
+});
+
+afterAll(() => {
+  pristine.cleanup();
+});
 
 afterEach(() => {
   roots.cleanup();
@@ -28,12 +38,12 @@ afterEach(() => {
 function project(): { root: string; io: WordsIO; executor: SimulatedExecutor } {
   const executor = new SimulatedExecutor();
   const { root, io } = makeWordsProject('superworker-dry-run-', { executor, openerAvailable: true });
+  pristine.copyInto(root);
   return { root, io, executor };
 }
 
 /** A line holding one of two ready nodes, with the layout in place; the held node's id comes back. */
 async function station(io: WordsIO): Promise<string> {
-  await call(io, ['init']);
   await call(io, ['dag', 'add', 'the first node']);
   await call(io, ['dag', 'add', 'the second node']);
   const ids = graphIds(io.root);
@@ -120,6 +130,7 @@ describe('the plugin obligation: a timing owes its rehearsal', () => {
   /** A lab plus one line holding a node that has already handed in a ticket. */
   async function settledScene() {
     const lab = makeLab('superworker-dry-run-plugin-');
+    pristine.copyInto(lab.root);
     roots.keep(lab.root);
     const node = (await stageTicketedLine(lab, { titles: ['the node in hand'], ticket: 'done' })).ids[0]!;
     const conductor = createConductorNamespace(lab.root, new SimulatedExecutor(), { homeDir: lab.home });
@@ -157,6 +168,7 @@ describe('the plugin obligation: a timing owes its rehearsal', () => {
 
   it('a dispatch-time gate is rehearsed the same way: the block is reported, not thrown', async () => {
     const lab = makeLab('superworker-dry-run-gate-');
+    pristine.copyInto(lab.root);
     roots.keep(lab.root);
     const node = (await stageTicketedLine(lab, { titles: ['the cell'] })).ids[0]!;
     const conductor = createConductorNamespace(lab.root, new SimulatedExecutor(), { homeDir: lab.home });

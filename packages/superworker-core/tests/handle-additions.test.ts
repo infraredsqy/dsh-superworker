@@ -1,9 +1,26 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { makeLab, stageTicketedLine } from './helpers/plugin-lab';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { makeLab, stageTicketedLine, type PluginLab } from './helpers/plugin-lab';
+import { makePristineRig, type PristineRig } from './helpers/pristine';
 import { open } from '../src/open';
 import { SimulatedExecutor } from '../src/executor';
+
+let pristine: PristineRig;
+
+beforeAll(async () => {
+  pristine = await makePristineRig('superworker-add-tpl-');
+});
+
+afterAll(() => {
+  pristine.cleanup();
+});
+
+function freshLab(prefix: string): PluginLab {
+  const lab = makeLab(prefix);
+  pristine.copyInto(lab.root);
+  return lab;
+}
 
 /**
  * The handle's additive surface: the actions the transport layer reads through.
@@ -51,9 +68,8 @@ const TALKER_IMPL = [
 
 describe('ledger.cleanTemp: one cell, and a listing run writes nothing', () => {
   it('lists the nodes\' temp dirs without touching them, then removes only those it listed', async () => {
-    const lab = makeLab('superworker-add-clean-');
+    const lab = freshLab('superworker-add-clean-');
     try {
-      await lab.superworker.ledger.init();
       const node = await lab.superworker.ledger.dag.add({ title: NODE_TITLE });
       const tempDir = join(lab.root, '.superworker', 'nodes', node.id, 'temp');
       mkdirSync(tempDir, { recursive: true });
@@ -73,9 +89,8 @@ describe('ledger.cleanTemp: one cell, and a listing run writes nothing', () => {
   });
 
   it('a node a line holds right now is skipped, and force is what clears it', async () => {
-    const lab = makeLab('superworker-add-clean-held-');
+    const lab = freshLab('superworker-add-clean-held-');
     try {
-      await lab.superworker.ledger.init();
       const node = await lab.superworker.ledger.dag.add({ title: NODE_TITLE });
       lab.cycle('c1', [node.id]);
       const tempDir = join(lab.root, '.superworker', 'nodes', node.id, 'temp');
@@ -97,9 +112,8 @@ describe('ledger.cleanTemp: one cell, and a listing run writes nothing', () => {
 
 describe('ledger.cycles: the two readings the words print', () => {
   it('policies answers the effective set: the defaults, then what the line states', async () => {
-    const lab = makeLab('superworker-add-policies-');
+    const lab = freshLab('superworker-add-policies-');
     try {
-      await lab.superworker.ledger.init();
       await lab.superworker.ledger.cycles.create({ id: 'c1', title: 'One' });
       const defaults = await lab.superworker.ledger.cycles.policies('c1');
       expect(defaults).toMatchObject({ when_shelved: 'stop', parallel: 1 });
@@ -114,9 +128,8 @@ describe('ledger.cycles: the two readings the words print', () => {
   });
 
   it('standing tells held-now, walked-before and nothing apart, and reads the ticket beside it', async () => {
-    const lab = makeLab('superworker-add-standing-');
+    const lab = freshLab('superworker-add-standing-');
     try {
-      await lab.superworker.ledger.init();
       const node = await lab.superworker.ledger.dag.add({ title: NODE_TITLE });
       const other = await lab.superworker.ledger.dag.add({ title: 'Node B' });
       await lab.superworker.ledger.cycles.create({ id: 'c1', title: 'One' });
@@ -158,7 +171,7 @@ describe('conductor: the closing answers, the plugin words and the ticket shape'
   }
 
   it('settle records one end and stops nothing: the verdict lands, the hand is released', async () => {
-    const lab = makeLab('superworker-add-settle-');
+    const lab = freshLab('superworker-add-settle-');
     try {
       const node = await heldWithTicket(lab);
       // The closing rehearsal (`after:`) says where the line would go; it writes nothing.
@@ -174,7 +187,7 @@ describe('conductor: the closing answers, the plugin words and the ticket shape'
   });
 
   it('close is settle plus the applier: nothing is left to run, so nothing new is pinned', async () => {
-    const lab = makeLab('superworker-add-close-');
+    const lab = freshLab('superworker-add-close-');
     try {
       const node = await heldWithTicket(lab);
       const closed = await lab.superworker.conductor.close({ cycle: 'c1', node });
@@ -186,7 +199,7 @@ describe('conductor: the closing answers, the plugin words and the ticket shape'
   });
 
   it('advance on an exhausted line pins nothing and opens no session', async () => {
-    const lab = makeLab('superworker-add-advance-park-');
+    const lab = freshLab('superworker-add-advance-park-');
     try {
       const node = await heldWithTicket(lab);
       const sim = new SimulatedExecutor();
@@ -205,9 +218,8 @@ describe('conductor: the closing answers, the plugin words and the ticket shape'
   });
 
   it('pluginCommand runs a declared word in this process and refuses a word nobody claims', async () => {
-    const lab = makeLab('superworker-add-plugin-');
+    const lab = freshLab('superworker-add-plugin-');
     try {
-      await lab.superworker.ledger.init();
       const missing = await lab.superworker.conductor.pluginCommand({ word: 'talker', argv: ['x'] });
       expect(missing).toMatchObject({ word: 'talker', plugin: null, ran: false, text: null });
 
@@ -231,9 +243,8 @@ describe('conductor: the closing answers, the plugin words and the ticket shape'
   });
 
   it('handoffForm names the reading slots in force, and writes nothing', async () => {
-    const lab = makeLab('superworker-add-form-');
+    const lab = freshLab('superworker-add-form-');
     try {
-      await lab.superworker.ledger.init();
       await lab.superworker.ledger.cycles.create({ id: 'c1', title: 'One' });
       // Before the declaration, the project layer refuses the write as an unknown key: a setting
       // nobody stated is not a setting.
@@ -265,9 +276,8 @@ describe('conductor: the closing answers, the plugin words and the ticket shape'
   });
 
   it('a when_knob reading off is out of force like an unset one: the slot is not asked', async () => {
-    const lab = makeLab('superworker-add-form-off-');
+    const lab = freshLab('superworker-add-form-off-');
     try {
-      await lab.superworker.ledger.init();
       await lab.superworker.ledger.cycles.create({ id: 'c1', title: 'One' });
       lab.plugin('talker', TALKER_DECL, { 'impl.mjs': TALKER_IMPL });
       // One in-force rule serves every when_knob gate: `off` silences the slot like the guides' gate.
@@ -283,7 +293,7 @@ describe('conductor: the closing answers, the plugin words and the ticket shape'
 
 describe('conductor.prepare: one dispatch material landed, and no session opened', () => {
   it('lands the prompt and the run doc for the node in hand, and no `started` claim', async () => {
-    const lab = makeLab('superworker-add-prepare-');
+    const lab = freshLab('superworker-add-prepare-');
     try {
       const node = (await stageTicketedLine(lab, { titles: [NODE_TITLE] })).ids[0]!;
 
@@ -302,9 +312,8 @@ describe('conductor.prepare: one dispatch material landed, and no session opened
   });
 
   it('only a dispatch plan has material: a line holding nothing is refused with nothing written', async () => {
-    const lab = makeLab('superworker-add-prepare-refused-');
+    const lab = freshLab('superworker-add-prepare-refused-');
     try {
-      await lab.superworker.ledger.init();
       await lab.superworker.ledger.cycles.create({ id: 'c1', title: 'One' });
       await expect(lab.superworker.conductor.prepare({ cycle: 'c1' })).rejects.toThrow(
         /only accepts a dispatch plan/u,
@@ -316,7 +325,7 @@ describe('conductor.prepare: one dispatch material landed, and no session opened
   });
 
   it('a dispatch over a prompt the pinning step landed opens the session and leaves that prompt alone', async () => {
-    const lab = makeLab('superworker-add-prepare-dispatch-');
+    const lab = freshLab('superworker-add-prepare-dispatch-');
     try {
       const node = (await stageTicketedLine(lab, { titles: [NODE_TITLE] })).ids[0]!;
       // The gate is the pair of disk facts: the prompt is there, `started` is not; the ticket an

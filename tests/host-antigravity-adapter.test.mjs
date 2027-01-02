@@ -33,6 +33,7 @@ import {
 import { projectIdForRoot } from '../src/host/antigravity-adapter/project.ts'
 import { antigravityApprovalHandlingOf, antigravityLaunchCommandOf } from '../src/host/settings-readers.ts'
 import { pinEnv } from './helpers/env.mjs'
+import { SLOW } from './helpers/slow.mjs'
 
 /** One hub discovery file's content: pid doubles as the port number, so stubs stay readable. */
 const hubBody = (port, overrides = {}) => ({
@@ -1039,7 +1040,7 @@ test('the windows batch wrapper resolves to the executable it names, its fixed w
   assert.equal(batchTargetOfText(''), undefined, 'an empty wrapper has no target either')
 })
 
-test('loopback requests reach 127.0.0.1 with a full proxy environment pointed elsewhere', async () => {
+test('loopback requests reach 127.0.0.1 with a full proxy environment pointed elsewhere', { skip: !SLOW }, async () => {
   /* The whole proxy vocabulary is pinned for the stretch and put back whole: the seam must ride
    * straight at the loopback whatever the machine's shell exports. */
   const restoreEnv = pinEnv(

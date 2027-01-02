@@ -1,7 +1,7 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { prepareDispatch } from '../src/prepare';
 import { open } from '../src/open';
 import { main as instruction } from '../plugins/instruction/tools/commands.mjs';
@@ -10,6 +10,7 @@ import { projectRootOf } from '../src/words/out';
 import { hashDirectory } from './helpers/hash-dir.ts';
 import { walkTree } from './helpers/record-tree';
 import { stageTicketedLine } from './helpers/plugin-lab';
+import { makePristineRig, type PristineRig } from './helpers/pristine';
 import { makeTempRoots } from './helpers/temp-roots';
 
 /** The shipped plugin set: the run doc's `test_tier` reading is a code-kit knob (the kit declares it). */
@@ -26,20 +27,41 @@ const SHIPPED = fileURLToPath(new URL('../plugins', import.meta.url));
  */
 
 const roots = makeTempRoots();
+let codeRig: PristineRig;
+let dispatchableRig: PristineRig;
+let dispatchableNodeId: string;
 
-function freshRoot(): string {
-  return roots.make('superworker-prepare-');
+beforeAll(async () => {
+  codeRig = await makePristineRig('superworker-prepare-code-pristine-', { preset: 'code' });
+  dispatchableRig = await makePristineRig('superworker-prepare-disp-pristine-', {
+    preset: 'code',
+    build: async (_root, superworker) => {
+      dispatchableNodeId = (await stageTicketedLine({ superworker }, { init: { preset: 'code' }, claim: 'held', titles: ['prepare the round'] })).ids[0]!;
+    },
+  });
+});
+
+function freshCodeRoot(): string {
+  const root = codeRig.fresh('superworker-prepare-');
+  roots.keep(root);
+  return root;
 }
 
 afterEach(() => {
   roots.cleanup();
 });
 
+afterAll(() => {
+  dispatchableRig.cleanup();
+  codeRig.cleanup();
+});
+
 /** Stage a scene that can be dispatched: init → one active cycle → one pinned node. */
-async function stageDispatchable(root: string): Promise<{ superworker: ReturnType<typeof open>; node: { id: string } }> {
+function stageDispatchable(): { root: string; superworker: ReturnType<typeof open>; node: { id: string } } {
+  const root = dispatchableRig.fresh('superworker-prepare-');
+  roots.keep(root);
   const superworker = open(root);
-  const node = (await stageTicketedLine({ superworker }, { init: { preset: 'code' }, claim: 'held', titles: ['prepare the round'] })).ids[0]!;
-  return { superworker, node: { id: node } };
+  return { root, superworker, node: { id: dispatchableNodeId } };
 }
 
 /** The file list relative to the project root (forward slashes, sorted). */
@@ -53,8 +75,7 @@ function walkRel(root: string): string[] {
 
 describe('dispatch preparation: landing spots and idempotence', () => {
   it('there are only two products: the prompt lands in the dispatch folder, the run doc in the node directory', async () => {
-    const root = freshRoot();
-    const { node } = await stageDispatchable(root);
+    const { root, node } = stageDispatchable();
     const before = new Set(walkRel(root));
     const prepared = await prepareDispatch(root, { cycle: 'c1' }, { homeDir: join(root, '_home') });
     const added = walkRel(root).filter((rel) => !before.has(rel));
@@ -66,8 +87,7 @@ describe('dispatch preparation: landing spots and idempotence', () => {
   });
 
   it('repeated preparation is idempotent: after a third pass the record tree has not moved a byte', async () => {
-    const root = freshRoot();
-    await stageDispatchable(root);
+    const { root } = stageDispatchable();
     await prepareDispatch(root, { cycle: 'c1' }, { homeDir: join(root, '_home') });
     const afterFirst = hashDirectory(join(root, '.superworker'));
     await prepareDispatch(root, { cycle: 'c1' }, { homeDir: join(root, '_home') });
@@ -76,8 +96,7 @@ describe('dispatch preparation: landing spots and idempotence', () => {
   });
 
   it('a written run doc is left alone: what the session wrote into it is not overwritten by the next preparation', async () => {
-    const root = freshRoot();
-    const { node } = await stageDispatchable(root);
+    const { root, node } = stageDispatchable();
     await prepareDispatch(root, { cycle: 'c1' }, { homeDir: join(root, '_home') });
     const runDoc = join(root, '.superworker', 'nodes', node.id, 'run.md');
     writeFileSync(runDoc, '## What I did\n\nwrote something.\n', 'utf8');
@@ -89,8 +108,7 @@ describe('dispatch preparation: landing spots and idempotence', () => {
   });
 
   it('two preparations, one run doc: the bytes on disk are the first preparation\'s, and the second lands nothing of its own', async () => {
-    const root = freshRoot();
-    const { superworker, node } = await stageDispatchable(root);
+    const { root, superworker, node } = stageDispatchable();
     const runDoc = join(root, '.superworker', 'nodes', node.id, 'run.md');
     await prepareDispatch(root, { cycle: 'c1' }, { homeDir: join(root, '_home') });
     const first = readFileSync(runDoc, 'utf8');
@@ -106,8 +124,7 @@ describe('dispatch preparation: landing spots and idempotence', () => {
   });
 
   it('the checked facts in the run doc come from record readings: mode, weight and cycle policy', async () => {
-    const root = freshRoot();
-    const { superworker, node } = await stageDispatchable(root);
+    const { root, superworker, node } = stageDispatchable();
     await superworker.ledger.dag.update(node.id, { mode: 'checkpoint' });
     await superworker.ledger.cycles.setPolicy('c1', 'parallel', 2);
     const prepared = await prepareDispatch(root, { cycle: 'c1' }, {
@@ -128,8 +145,7 @@ describe('dispatch preparation: landing spots and idempotence', () => {
   });
 
   it('the run doc carries no user-instruction cell: the account is on disk elsewhere and the material does not list it', async () => {
-    const root = freshRoot();
-    await stageDispatchable(root);
+    const { root } = stageDispatchable();
     // The account is the instruction plugin's own record, and it is there; the run doc still gains
     // no cell for it.
     await instruction(['add', '--text', 'changes land only in the assigned files', '--scope', 'global'], {
@@ -147,22 +163,24 @@ describe('dispatch preparation: landing spots and idempotence', () => {
 
 describe('dispatch preparation: the code items follow the kit switch', () => {
   /**
-   * The dispatchable scene with the code kit installed by copy (the shape a real workspace carries):
+   * The dispatchable scene wired to the shipped plugin set (the shape a real workspace carries):
    * the kit's declaration is what makes `code` / `test_tier` nameable and the test-audit reading a
    * ticket slot, so the switch's word decides whether any of it is asked.
    */
-  async function stageKitScene(): Promise<{ root: string; superworker: ReturnType<typeof open>; node: { id: string } }> {
-    const root = freshRoot();
-    const staged = await stageDispatchable(root);
-    cpSync(join(SHIPPED, 'code'), join(root, 'plugins', 'code'), { recursive: true });
-    return { root, superworker: staged.superworker, node: staged.node };
+  function stageKitScene(): { root: string; superworker: ReturnType<typeof open>; node: { id: string } } {
+    const staged = stageDispatchable();
+    return {
+      root: staged.root,
+      superworker: open(staged.root, { homeDir: join(staged.root, '_home'), pluginsDir: SHIPPED }),
+      node: staged.node,
+    };
   }
 
   const prepare = (root: string) =>
     prepareDispatch(root, { cycle: 'c1' }, { homeDir: join(root, '_home'), pluginsDir: SHIPPED });
 
   it('code = off: the handoff template asks for no reading', async () => {
-    const { root, superworker } = await stageKitScene();
+    const { root, superworker } = stageKitScene();
     await superworker.config.set('code', 'off', { project: true });
     await superworker.config.set('node_review_rounds', 0, { project: true });
     const prepared = await prepare(root);
@@ -178,7 +196,7 @@ describe('dispatch preparation: the code items follow the kit switch', () => {
   });
 
   it('code = on: the template asks for the kit reading', async () => {
-    const { root } = await stageKitScene();
+    const { root } = stageKitScene();
     const prepared = await prepare(root);
     const doc = readFileSync(prepared.nodes[0]!.run_doc, 'utf8');
     expect(doc).not.toContain('test_tier=');
@@ -186,7 +204,7 @@ describe('dispatch preparation: the code items follow the kit switch', () => {
   });
 
   it('node layer override: the template follows a node-level kit switch', async () => {
-    const { root, superworker, node } = await stageKitScene();
+    const { root, superworker, node } = stageKitScene();
     await superworker.config.set('code', 'off', { node: node.id });
     await superworker.config.set('node_review_rounds', 0, { node: node.id });
     const prepared = await prepare(root);
@@ -200,9 +218,8 @@ describe('dispatch preparation: the code items follow the kit switch', () => {
 
 describe('dispatch preparation of three held slots: one prepared node per slot, in the order the line holds them', () => {
   it('preparing three held slots answers one prepared node per slot, in the order the line holds them', async () => {
-    const root = freshRoot();
+    const root = freshCodeRoot();
     const superworker = open(root);
-    await superworker.ledger.init({ preset: 'code' });
     const ids: string[] = [];
     for (const title of ['slot a', 'slot b', 'slot c']) {
       ids.push((await superworker.ledger.dag.add({ title })).id);
@@ -219,9 +236,8 @@ describe('dispatch preparation of three held slots: one prepared node per slot, 
 
 describe('dispatch preparation: only plans that dispatch', () => {
   it('the cycle holds no node (planning answers open_node): there is no material to prepare, said on the spot', async () => {
-    const root = freshRoot();
+    const root = freshCodeRoot();
     const superworker = open(root);
-    await superworker.ledger.init({ preset: 'code' });
     const node = await superworker.ledger.dag.add({ title: 'not pinned yet' });
     await superworker.ledger.cycles.create({ id: 'c1' });
     await superworker.ledger.cycles.attach('c1', node.id);
@@ -231,8 +247,7 @@ describe('dispatch preparation: only plans that dispatch', () => {
   });
 
   it('the session is already open (planning answers wait): no second set of material is prepared', async () => {
-    const root = freshRoot();
-    const { node } = await stageDispatchable(root);
+    const { root, node } = stageDispatchable();
     const marker = join(root, '.superworker', 'meta', 'launch', 'c1', node.id, 'started');
     mkdirSync(join(marker, '..'), { recursive: true });
     writeFileSync(marker, '4242 started 2026-01-01T00:00:00Z\n', 'utf8');
@@ -242,9 +257,8 @@ describe('dispatch preparation: only plans that dispatch', () => {
   });
 
   it('a named node that is not on the dispatch list: it says so on the spot instead of quietly dispatching another', async () => {
-    const root = freshRoot();
+    const root = freshCodeRoot();
     const superworker = open(root);
-    await superworker.ledger.init({ preset: 'code' });
     const a = await superworker.ledger.dag.add({ title: 'slot a' });
     const b = await superworker.ledger.dag.add({ title: 'slot b' });
     await superworker.ledger.cycles.create({ id: 'c1' });

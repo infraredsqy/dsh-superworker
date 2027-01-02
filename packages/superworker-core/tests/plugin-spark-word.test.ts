@@ -1,12 +1,13 @@
 import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { SimulatedExecutor } from '../src/executor';
 import { open, type Pf } from '../src/open';
 import { answer } from '../src/words/router';
 import type { WordsIO } from '../src/words/types';
 import { EOL } from '../src/jsonio';
+import { makePristineRig, type PristineRig } from './helpers/pristine';
 
 /**
  * How one `spark …` line ends, at the words layer: the plugin's word reaches this plugin and nowhere
@@ -20,20 +21,40 @@ import { EOL } from '../src/jsonio';
 
 const REPO_PLUGIN = new URL('../plugins/spark', import.meta.url);
 
+let pristine: PristineRig;
+let sparkPluginsDir: string;
+let emptyPluginsDir: string;
 let root: string;
 let superworker: Pf;
 let io: WordsIO;
 
-beforeEach(async () => {
-  root = mkdtempSync(join(tmpdir(), 'superworker-spark-word-'));
-  superworker = open(root);
-  await superworker.ledger.init();
-  cpSync(REPO_PLUGIN, join(root, 'plugins', 'spark'), { recursive: true });
-  io = { root, homeDir: join(root, '_home'), executor: new SimulatedExecutor(), openerAvailable: true };
+beforeAll(async () => {
+  pristine = await makePristineRig('superworker-spark-word-pristine-');
+  sparkPluginsDir = mkdtempSync(join(tmpdir(), 'superworker-spark-only-'));
+  cpSync(REPO_PLUGIN, join(sparkPluginsDir, 'spark'), { recursive: true });
+  emptyPluginsDir = mkdtempSync(join(tmpdir(), 'superworker-spark-empty-'));
+});
+
+beforeEach(() => {
+  root = pristine.fresh('superworker-spark-word-');
+  superworker = open(root, { pluginsDir: sparkPluginsDir });
+  io = {
+    root,
+    homeDir: join(root, '_home'),
+    pluginsDir: sparkPluginsDir,
+    executor: new SimulatedExecutor(),
+    openerAvailable: true,
+  };
 });
 
 afterEach(() => {
   rmSync(root, { recursive: true, force: true });
+});
+
+afterAll(() => {
+  rmSync(sparkPluginsDir, { recursive: true, force: true });
+  rmSync(emptyPluginsDir, { recursive: true, force: true });
+  pristine.cleanup();
 });
 
 describe('how one spark line ends: the line was wrong, or the pool said no', () => {
@@ -82,8 +103,7 @@ describe('how one spark line ends: the line was wrong, or the pool said no', () 
   });
 
   it('without the plugin installed the word is not in the table at all', async () => {
-    rmSync(join(root, 'plugins', 'spark'), { recursive: true, force: true });
-    const missing = await answer(['spark', 'list'], io);
+    const missing = await answer(['spark', 'list'], { ...io, pluginsDir: emptyPluginsDir });
     expect(missing.code).toBe(2);
     expect(missing.stderr).toContain('no word `spark` in this table');
   });

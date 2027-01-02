@@ -10,19 +10,55 @@ import { defineConfig } from 'vitest/config';
  * The fast lane keeps the 5 second default: there a case that reaches it is a hang, and a tight
  * budget is the point.
  *
- * The fork cap is half the machine, not the core count. Three lanes run at once (this suite beside
- * the plugin suite's two), and `node --test` already takes `availableParallelism() - 1` per lane, so
- * a cap equal to the core count oversubscribes the box four times over: measured on a 16-core
- * machine, 32 forks was no faster than 8 and was the difference between a green suite and a suite
- * that ran its slow cases past their budget.
+ * Nearly every file runs in `threads` for fast worker startup; the few files that call
+ * `process.chdir()` or mutate process-wide env vars stay in `forks` for full process isolation.
+ *
+ * The cap sits at `halfCores + 4` (12 on a 16-core box) rather than `halfCores`: thread workers
+ * spend most of their time waiting on temp-dir filesystem IO, so a slightly higher ceiling cuts
+ * engine wall time (~2s faster) while keeping the overlapped plugin suite (`node --test`, capped
+ * at `halfCores`) under 10s. Vitest 5 requires matching `maxWorkers` across projects that share
+ * `sequence.groupOrder`, so both projects use `workers`.
  */
 const SLOW = process.env.SW_SLOW === '1';
 
+/** Files that call `process.chdir()` or mutate process-wide env vars; kept in `forks` for isolation. */
+const FORK_FILES = [
+  'tests/ledger-merge.test.ts',
+  'tests/env-switches.test.ts',
+  'tests/preflight-unselected.test.ts',
+  'tests/handle-plugins-dir.test.ts',
+  'tests/handle-home.test.ts',
+  'tests/hosts-and-node-model.test.ts',
+  'tests/conductor-settle-rollback.test.ts',
+];
+
+const halfCores = Math.max(2, Math.floor(availableParallelism() / 2));
+const workers = Math.max(4, Math.min(availableParallelism(), halfCores + 4));
+
 export default defineConfig({
   test: {
-    include: ['tests/**/*.test.ts'],
     globalSetup: ['./tests/global-setup.ts'],
     ...(SLOW ? { testTimeout: 20_000 } : {}),
-    poolOptions: { forks: { maxForks: Math.max(2, Math.floor(availableParallelism() / 2)) } },
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'threads',
+          include: ['tests/**/*.test.ts'],
+          exclude: FORK_FILES,
+          pool: 'threads',
+          maxWorkers: workers,
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'forks',
+          include: FORK_FILES,
+          pool: 'forks',
+          maxWorkers: workers,
+        },
+      },
+    ],
   },
 });

@@ -19,12 +19,10 @@ import { idOn } from './helpers/words';
  */
 
 const SHIPPED = fileURLToPath(new URL('../plugins', import.meta.url));
-/** The shipped set this suite installs: the kit and its children, plus the pipeline text carrier. */
-const KIT = ['code', 'pipeline', 'file-split', 'issue', 'test-audit'] as const;
 
 const roots = makeTempRoots();
 
-/** The pristine template, built once for the whole file: one init-ed project carrying the shipped kit (`makePristineRig`). */
+/** The pristine template, built once for the whole file: one init-ed project (cases read SHIPPED in place unless they install a custom plugin). */
 let template: PristineRig;
 
 beforeAll(async () => {
@@ -32,7 +30,7 @@ beforeAll(async () => {
     home: true,
     preset: 'code',
     build: (root) => {
-      for (const name of KIT) cpSync(join(SHIPPED, name), join(root, 'plugins', name), { recursive: true });
+      cpSync(join(SHIPPED, 'code'), join(root, 'plugins', 'code'), { recursive: true });
     },
   });
 });
@@ -47,11 +45,11 @@ afterEach(() => {
 
 /**
  * One project per case: the template's record tree copied in small, and the shipped kit read in
- * place from the package. Only a case that lays its own plugin folder into `plugins/` (the guide
- * carriers below) gets the kit copied beside it, so the folder holds both.
+ * place from the package. Only the single guide case gated on `code` copies the 7-file `code`
+ * plugin beside its fixture `guidey` plugin instead of copying the whole shipped kit.
  */
-async function kitProject(ownPlugins = false): Promise<{ root: string; home: string }> {
-  const root = template.fresh('superworker-config-describe-', { plugins: ownPlugins });
+async function kitProject(options: { readonly withCodePlugin?: boolean } = {}): Promise<{ root: string; home: string }> {
+  const root = template.fresh('superworker-config-describe-', { plugins: options.withCodePlugin === true });
   roots.keep(root);
   const home = join(root, '_home');
   mkdirSync(home, { recursive: true });
@@ -335,7 +333,7 @@ describe('the guides block', () => {
   });
 
   it('the {lang} path resolves wanted language first, falling back to what is on disk', async () => {
-    const { root, home } = await kitProject(true);
+    const { root, home } = await kitProject();
     guidePlugin(root, 'guidey', { 'docs/en/intro.md': '# intro (en)\n' });
     // The host's wanted language ('zh' here) names nothing on disk: the fallback answers.
     const wanted = (await askDescribe(root, home, [], { language: 'zh' })).stdout;
@@ -346,7 +344,7 @@ describe('the guides block', () => {
   });
 
   it('the wanted language is preferred when its file is on disk', async () => {
-    const { root, home } = await kitProject(true);
+    const { root, home } = await kitProject();
     guidePlugin(root, 'guidey', {
       'docs/zh/intro.md': '# intro (zh)\n',
       'docs/en/intro.md': '# intro (en)\n',
@@ -357,7 +355,7 @@ describe('the guides block', () => {
   });
 
   it('a when_knob on the guide itself gates it against the asked scope', async () => {
-    const { root, home } = await kitProject(true);
+    const { root, home } = await kitProject({ withCodePlugin: true });
     guidePlugin(root, 'guidey', { 'docs/zh/intro.md': '# intro\n' }, 'code');
     const on = (await askDescribe(root, home)).stdout;
     expect(on).toContain('guidey/docs/zh/intro.md');

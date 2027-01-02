@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { cycleHost } from '../src/cycles';
 import { warningsOf } from '../src/conductor';
 import { open, type Superworker } from '../src/open';
@@ -10,6 +10,7 @@ import type { HostPreflightProbe } from '../src/preflight';
 import { routeKnobsOf } from '../src/plugins/routing';
 import type { PluginDeclaration, PluginFolder } from '../src/plugins/types';
 import { installShippedPlugin, makeLab, ROUTED_INSERT_IMPL, SCENE_SINCE, stageCycle, trioDecl, type PluginLab } from './helpers/plugin-lab';
+import { makePristineRig, type PristineRig } from './helpers/pristine';
 
 /**
  * The route of a plugin-inserted node: the `*_host` / `*_model` / `*_on_offline` trio a declaration
@@ -43,19 +44,41 @@ interface Scene {
   readonly closed: string;
 }
 
+let sceneTemplate: PristineRig;
+let sceneTemplateClosed: string;
+let kitTemplate: PristineRig;
+
+beforeAll(async () => {
+  sceneTemplate = await makePristineRig('superworker-route-tpl-', {
+    build: async (root, superworker) => {
+      sceneTemplateClosed = (await superworker.ledger.dag.add({ title: 'the closed node' })).id;
+      stageCycle(root, 'c1', [sceneTemplateClosed], { since: SCENE_SINCE });
+      await superworker.conductor.handoff({ cycle: 'c1', node: sceneTemplateClosed, status: 'completed', summary: 'done', outputs: {} });
+    },
+  });
+  kitTemplate = await makePristineRig('superworker-route-kit-tpl-', {
+    preset: 'code',
+    build: (root) => {
+      for (const name of ['file-split', 'test-audit', 'issue'] as const) installShippedPlugin(root, name);
+    },
+  });
+});
+
+afterAll(() => {
+  sceneTemplate.cleanup();
+  kitTemplate.cleanup();
+});
+
 /** One init-ed project with a routed-insert plugin installed and one ticketed line ready to close. */
 async function scene(prefix: string, decl: Record<string, unknown>, probe?: HostPreflightProbe): Promise<Scene> {
   const lab = makeLab(prefix);
-  await lab.superworker.ledger.init();
+  sceneTemplate.copyInto(lab.root);
   lab.plugin('router', decl, { 'impl.mjs': ROUTED_INSERT_IMPL });
-  const closed = (await lab.superworker.ledger.dag.add({ title: 'the closed node' })).id;
-  stageCycle(lab.root, 'c1', [closed], { since: SCENE_SINCE });
-  await lab.superworker.conductor.handoff({ cycle: 'c1', node: closed, status: 'completed', summary: 'done', outputs: {} });
   const superworker = open(lab.root, {
     drivingHost: 'dsh',
     ...(probe === undefined ? {} : { preflightHost: probe }),
   });
-  return { lab, superworker, closed };
+  return { lab, superworker, closed: sceneTemplateClosed };
 }
 
 /** Merge cells into the project's own config.json (the preset's seed stays). */
@@ -411,9 +434,7 @@ describe('the shipped plugins carry the trio with the factory readings', () => {
   async function kitScene(prefix: string): Promise<Superworker> {
     const lab = makeLab(prefix);
     scenes.push({ lab });
-    await lab.superworker.ledger.init({ preset: 'code' });
-    // Each shipped child hangs off `requires: ["code"]`: the kit is installed beside it by the same hand.
-    for (const name of NAMES) installShippedPlugin(lab.root, name);
+    kitTemplate.copyInto(lab.root, { plugins: true });
     return open(lab.root);
   }
 

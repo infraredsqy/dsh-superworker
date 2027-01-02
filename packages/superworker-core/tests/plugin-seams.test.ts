@@ -1,12 +1,13 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { isRecordError } from '../src/errors';
 import { SimulatedExecutor } from '../src/executor';
 import { open } from '../src/open';
 import { recordPaths } from '../src/paths';
 import { declarationProblems, loadPlugins, usable } from '../src/plugins/registry';
-import { closeInsertDecl, dispatchBlockDecl, makeLab, putSignal } from './helpers/plugin-lab';
+import { closeInsertDecl, dispatchBlockDecl, makeLab, putSignal, stageCycle } from './helpers/plugin-lab';
+import { makePristineRig, type PristineRig } from './helpers/pristine';
 
 /**
  * End to end on two actions: close — the settlement (the verdict goes into path, the hold is
@@ -34,15 +35,29 @@ function greeterFiles(spec: string): Record<string, string> {
   };
 }
 
+let pristine: PristineRig;
+let templateNodeId: string;
+
+beforeAll(async () => {
+  pristine = await makePristineRig('superworker-plugin-seam-tpl-', {
+    build: async (root, superworker) => {
+      templateNodeId = (await superworker.ledger.dag.add({ title: 'held node' })).id;
+      stageCycle(root, 'c1', [templateNodeId]);
+    },
+  });
+});
+
+afterAll(() => {
+  pristine.cleanup();
+});
+
 async function seededLab(prefix: string, options: { readonly ticket?: boolean } = {}) {
   const lab = makeLab(prefix);
-  await lab.superworker.ledger.init();
-  const nodeId = (await lab.superworker.ledger.dag.add({ title: 'held node' })).id;
-  lab.cycle('c1', [nodeId]);
+  pristine.copyInto(lab.root);
   // Closing settles against a ticket that has said its result; the dispatch faces (blocked, green)
   // want a node that has not reported yet.
-  if (options.ticket !== false) putSignal(lab.root, 'c1', nodeId, { summary: 'done', outputs: {} });
-  return { lab, nodeId };
+  if (options.ticket !== false) putSignal(lab.root, 'c1', templateNodeId, { summary: 'done', outputs: {} });
+  return { lab, nodeId: templateNodeId };
 }
 
 describe('close: settlement and the insertion seam each land their own part', () => {

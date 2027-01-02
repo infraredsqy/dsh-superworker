@@ -39,6 +39,7 @@
 // Run this file alone and it builds everything it needs first — no prior build is required.
 import { spawn } from 'node:child_process'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { availableParallelism } from 'node:os'
 import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -49,9 +50,8 @@ const coreLog = join(logDir, 'build-core.log')
 const restLog = join(logDir, 'build-rest.log')
 
 // The package-manager names: on Windows their entries are `.cmd` shims node will not spawn directly,
-// so every child carrying one goes through the shell with a whole command line.
+// so a fallback child carrying one goes through the shell with a whole command line.
 const pnpm = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm'
-const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm'
 
 mkdirSync(logDir, { recursive: true })
 
@@ -77,11 +77,17 @@ function testFilesUnder(dir) {
  * `.cmd` shim node will not spawn directly). Nothing is passed separately there, so nothing has to
  * be escaped.
  */
-function runChild(command, args, cwd, logPath, shell = false) {
+function runChild(command, args, cwd, logPath, shell = false, extraEnv = {}) {
   return new Promise((resolve) => {
     const fd = openSync(logPath, 'w')
     const started = process.hrtime.bigint()
-    const child = spawn(command, args, { cwd, stdio: ['ignore', fd, fd], windowsHide: true, shell })
+    const child = spawn(command, args, {
+      cwd,
+      stdio: ['ignore', fd, fd],
+      windowsHide: true,
+      shell,
+      env: { ...process.env, ...extraEnv },
+    })
     let spawnError
     child.on('error', (error) => {
       spawnError = error
@@ -140,6 +146,50 @@ const SLOW_SUFFIX = '.slow.test.mjs'
 
 /** Whether this run is the full tier: the same switch the engine package's own suite reads. */
 const slowTier = process.env.SW_SLOW === '1'
+/** Fast lane skips per-write NTFS fsync in test fixtures; slow tier exercises real durability. */
+const suiteEnv = slowTier ? {} : { SW_SKIP_FSYNC: '1' }
+/** Split cores evenly across the overlapped engine and plugin runners so neither starves the other. */
+const halfCores = Math.max(2, Math.floor(availableParallelism() / 2))
+
+const tscBin = join(root, 'node_modules', 'typescript', 'bin', 'tsc')
+const tsdownBin = join(root, 'node_modules', 'tsdown', 'dist', 'run.mjs')
+
+/** Run the plugin build steps directly under node, overlapping the three independent bundle targets after types. */
+async function buildRestPhase() {
+  const started = process.hrtime.bigint()
+  const genLog = join(logDir, 'build-rest-gen.log')
+  const tscLog = join(logDir, 'build-rest-tsc.log')
+  const pruneLog = join(logDir, 'build-rest-prune.log')
+  const hostLog = join(logDir, 'build-rest-host.log')
+  const clientLog = join(logDir, 'build-rest-client.log')
+  const standaloneLog = join(logDir, 'build-rest-standalone.log')
+  const written = []
+  const step = (cmd, args, log) => {
+    written.push(log)
+    return runChild(cmd, args, root, log)
+  }
+  const finish = (code) => {
+    const parts = written
+      .filter((p) => existsSync(p))
+      .map((p) => readFileSync(p, 'utf8'))
+      .filter((t) => t.trim().length > 0)
+    writeFileSync(restLog, parts.join('\n'))
+    return { code, seconds: Number(process.hrtime.bigint() - started) / 1e9 }
+  }
+  const gen = await step(process.execPath, ['tools/gen-instruction-scope-types.mjs'], genLog)
+  if (gen.code !== 0) return finish(gen.code)
+  const tsc = await step(process.execPath, [tscBin, '-b', 'tsconfig.host.json'], tscLog)
+  if (tsc.code !== 0) return finish(tsc.code)
+  const prune = await step(process.execPath, ['tools/prune-type-only-emits.mjs'], pruneLog)
+  if (prune.code !== 0) return finish(prune.code)
+  const bundles = await Promise.all([
+    step(process.execPath, [tsdownBin], hostLog),
+    step(process.execPath, ['tools/build-client.mjs'], clientLog),
+    step(process.execPath, ['tools/build-standalone-ui.mjs'], standaloneLog),
+  ])
+  const failed = bundles.find((b) => b.code !== 0)
+  return finish(failed === undefined ? 0 : failed.code)
+}
 
 const total = { files: 0, cases: 0 }
 const failures = []
@@ -237,8 +287,8 @@ const engineScript = engineTestScript()
 // Every lane announces itself first, then the pipeline starts: the engine build first — the spawn
 // every other lane chains from — and each suite the moment the build it stands on has settled. The
 // run's clock starts with that first spawn and stops when the last lane settles.
-announce('build core', 'pnpm --filter superworker-core build', coreLog)
-announce('build rest', 'npm run types && bundle && bundle:client && bundle:standalone-ui', restLog)
+announce('build core', 'superworker-core build', coreLog)
+announce('build rest', 'types && parallel(bundle, client, standalone)', restLog)
 announce('plugin suite', 'node --test (fast tests/*.test.mjs)', pluginLog)
 if (slowTier) announce('plugin slow', 'node --test (slow tests/*.slow.test.mjs)', slowLog)
 else {
@@ -246,14 +296,21 @@ else {
     `${'held out'.padEnd(13)} ${`${slowPluginFiles.length} slow test file(s): tests/*${SLOW_SUFFIX}`.padEnd(42)} SW_SLOW=1 npm test runs them`,
   )
 }
-announce('engine suite', 'pnpm --filter superworker-core test', engineLog)
+announce('engine suite', 'vitest run (superworker-core)', engineLog)
 const phaseStart = process.hrtime.bigint()
 
 // The engine's product: the one artifact the engine suite reads from disk (`dist/merge-ledger.mjs`)
 // and the half the host will import. A red engine build holds everything back — the lanes it gates
 // report green only because nothing of them ran, and this line's red is what the verdict carries.
-const coreFinished = runChild(`${pnpm} --filter superworker-core build`, [], root, coreLog, true).then((child) => {
-  reportBuild('build core', 'pnpm --filter superworker-core build', coreLog, child)
+const coreTsdownBin = join(engineDir, 'node_modules', 'tsdown', 'dist', 'run.mjs')
+const coreVitestBin = join(engineDir, 'node_modules', 'vitest', 'vitest.mjs')
+
+const coreFinished = (
+  existsSync(coreTsdownBin)
+    ? runChild(process.execPath, [coreTsdownBin], engineDir, coreLog)
+    : runChild(`${pnpm} --filter superworker-core build`, [], root, coreLog, true)
+).then((child) => {
+  reportBuild('build core', 'superworker-core build', coreLog, child)
   return child.code
 })
 
@@ -261,8 +318,8 @@ const coreFinished = runChild(`${pnpm} --filter superworker-core build`, [], roo
 // engine build, as one child so a failing step's own message lands in the log the tail echoes.
 const restFinished = coreFinished.then((coreCode) =>
   coreCode === 0
-    ? runChild(`${npm} run types && ${npm} run bundle && ${npm} run bundle:client && ${npm} run bundle:standalone-ui`, [], root, restLog, true).then((child) => {
-        reportBuild('build rest', 'npm run types && bundle && bundle:client && bundle:standalone-ui', restLog, child)
+    ? buildRestPhase().then((child) => {
+        reportBuild('build rest', 'types && parallel(bundle, client, standalone)', restLog, child)
         return child.code
       })
     : Promise.resolve(holdNotStarted('build rest', restLog, 'the engine build went red: the plugin half builds nothing')),
@@ -283,9 +340,11 @@ const pluginFinished = restFinished.then((restCode) => {
       )
     : runChild(
         process.execPath,
-        ['--test', '--test-reporter=tap', ...pluginFiles],
+        ['--test', `--test-concurrency=${halfCores}`, '--test-reporter=tap', ...pluginFiles],
         root,
         pluginLog,
+        false,
+        suiteEnv,
       ).then((child) =>
         finishSuite('plugin suite', 'node --test (fast tests/*.test.mjs)', pluginLog, child, () => ({
           files: pluginFiles.length,
@@ -333,6 +392,7 @@ if (engineScript.reason !== undefined) {
     finishSuite('engine suite', 'pnpm --filter superworker-core test', engineLog, { code: 1, seconds: 0 }, () => ({ files: 0, cases: 0 })),
   )
 } else {
+  const directVitest = engineScript.script.trim() === 'vitest run' && existsSync(coreVitestBin)
   const engineCommand = [
     pnpm,
     '--filter', 'superworker-core', 'test',
@@ -342,7 +402,17 @@ if (engineScript.reason !== undefined) {
   ].join(' ')
   engineFinished = coreFinished.then((coreCode) =>
     coreCode === 0
-      ? runChild(engineCommand, [], root, engineLog, true).then((child) =>
+      ? (directVitest
+          ? runChild(
+              process.execPath,
+              [coreVitestBin, 'run', '--reporter=default', '--reporter=json', `--outputFile.json=${engineJsonArg}`],
+              engineDir,
+              engineLog,
+              false,
+              suiteEnv,
+            )
+          : runChild(engineCommand, [], root, engineLog, true, suiteEnv)
+        ).then((child) =>
           finishSuite('engine suite', 'pnpm --filter superworker-core test', engineLog, child, () => {
             const json = existsSync(engineJson) ? JSON.parse(readFileSync(engineJson, 'utf8')) : undefined
             return {

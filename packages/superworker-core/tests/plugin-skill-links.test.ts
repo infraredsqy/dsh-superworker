@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
  * Markdown links inside the bundled plugins' tree. A plugin folder ships whole — shared sheets
  * live beside skills/ inside the plugin, and the plugins travel together under one root — so every
- * relative link must resolve inside the tree itself. Both shapes are pinned here — the repo tree,
- * and the same tree copied to a bare root.
+ * relative link must resolve inside the tree itself. Checking both existence and containment inside
+ * `pluginsRoot` proves the tree stays self-contained when moved to any bare root.
  */
 
 const pluginsRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../plugins');
@@ -23,9 +22,10 @@ function* markdownFiles(root: string): Generator<string> {
   }
 }
 
-/** Every relative link target in the tree's .md files that does not resolve to an existing file. */
-function brokenRelativeLinks(skillsRoot: string): string[] {
+/** Every relative link target in the tree's .md files that is broken or escapes `skillsRoot`. */
+function relativeLinkIssues(skillsRoot: string): { broken: string[]; escaped: string[] } {
   const broken: string[] = [];
+  const escaped: string[] = [];
   for (const file of markdownFiles(skillsRoot)) {
     const text = readFileSync(file, 'utf8');
     for (const match of text.matchAll(LINK_PATTERN)) {
@@ -33,26 +33,25 @@ function brokenRelativeLinks(skillsRoot: string): string[] {
       const path = target.split('#')[0] ?? '';
       // Pure anchors, other schemes (https:, mailto:, …) and absolute paths are outside this invariant.
       if (path === '' || /^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith('/')) continue;
-      if (!existsSync(join(dirname(file), path))) {
+      const resolved = resolve(dirname(file), path);
+      const rel = relative(skillsRoot, resolved);
+      if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+        escaped.push(`${relative(skillsRoot, file).replaceAll('\\', '/')} -> ${target}`);
+      }
+      if (!existsSync(resolved)) {
         broken.push(`${relative(skillsRoot, file).replaceAll('\\', '/')} -> ${target}`);
       }
     }
   }
-  return broken;
+  return { broken, escaped };
 }
 
 describe('bundled plugins carry every file their skills link to', () => {
   it('every relative link in a plugin skills tree resolves to a file in the repo tree', () => {
-    expect(brokenRelativeLinks(pluginsRoot)).toEqual([]);
+    expect(relativeLinkIssues(pluginsRoot).broken).toEqual([]);
   });
 
-  it('the plugins tree keeps resolving when moved to a bare root, the shape it installs as', () => {
-    const bare = mkdtempSync(join(tmpdir(), 'sw-skill-links-'));
-    try {
-      cpSync(pluginsRoot, join(bare, 'plugins'), { recursive: true });
-      expect(brokenRelativeLinks(join(bare, 'plugins'))).toEqual([]);
-    } finally {
-      rmSync(bare, { recursive: true, force: true });
-    }
+  it('every relative link stays contained inside the plugins root, so moving the tree to a bare root keeps resolving', () => {
+    expect(relativeLinkIssues(pluginsRoot).escaped).toEqual([]);
   });
 });

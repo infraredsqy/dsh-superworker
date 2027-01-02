@@ -1,16 +1,38 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { warningsOf } from '../src/conductor';
 import { SimulatedExecutor } from '../src/executor';
 import { open } from '../src/open';
 import { makeLab, stageCycle, stageTicketedLine } from './helpers/plugin-lab';
+import { makePristineRig, type PristineRig } from './helpers/pristine';
 import { expectRefused } from './helpers/rejection';
 import { makeTempRoots } from './helpers/temp-roots';
 
 const roots = makeTempRoots();
+let pristine: PristineRig;
+
+beforeAll(async () => {
+  pristine = await makePristineRig('superworker-drain-pristine-');
+});
 
 afterEach(() => {
   roots.cleanup();
 });
+
+afterAll(() => {
+  pristine.cleanup();
+});
+
+function freshLab(prefix: string): ReturnType<typeof makeLab> {
+  const lab = makeLab(prefix);
+  pristine.copyInto(lab.root);
+  return lab;
+}
+
+function freshStateRoot(): string {
+  const root = pristine.fresh('superworker-drain-states-');
+  roots.keep(root);
+  return root;
+}
 
 /**
  * The four-step settle timing and the derived states it feeds: the close seam under the lock, the
@@ -29,7 +51,7 @@ async function titlesOf(lab: ReturnType<typeof makeLab>): Promise<string[]> {
 
 describe('the settle four steps: close inserts first, the drain seam behind them, the archive last', () => {
   it('a close insert re-opens the subgraph: the drain seam is not asked this round, and the line is not archived', async () => {
-    const lab = makeLab('superworker-drain-');
+    const lab = freshLab('superworker-drain-');
     try {
       const node = (await stageTicketedLine(lab, { claim: 'started', ticket: 'done', titles: ['the only work'] })).ids[0]!;
       // A new-shape line: the subgraph is explicit.
@@ -71,7 +93,7 @@ describe('the settle four steps: close inserts first, the drain seam behind them
   });
 
   it('an insertion that lands on the graph and fails right after still ends the round: the drain seam is not asked', async () => {
-    const lab = makeLab('superworker-half-insert-');
+    const lab = freshLab('superworker-half-insert-');
     try {
       const node = (await stageTicketedLine(lab, { claim: 'started', ticket: 'done', titles: ['the only work'] })).ids[0]!;
       // The close seam's `spec_of` explodes on its second call — after `dag.add` has landed the
@@ -126,7 +148,7 @@ describe('the settle four steps: close inserts first, the drain seam behind them
   });
 
   it('a drain insertion that lands on the graph and fails right after still colors into the line: the line keeps the work and does not read archived', async () => {
-    const lab = makeLab('superworker-drain-half-');
+    const lab = freshLab('superworker-drain-half-');
     try {
       const node = (await stageTicketedLine(lab, { claim: 'started', ticket: 'done', titles: ['the last work'] })).ids[0]!;
       // The drain seam's `spec_of` explodes on its second call — after `dag.add` has landed the
@@ -172,7 +194,7 @@ describe('the settle four steps: close inserts first, the drain seam behind them
   });
 
   it('a drained line reaches the drain seam; a drain insertion keeps it open, silence archives it', async () => {
-    const lab = makeLab('superworker-drain-archive-');
+    const lab = freshLab('superworker-drain-archive-');
     try {
       const node = (await stageTicketedLine(lab, { claim: 'started', ticket: 'done', titles: ['the last work'] })).ids[0]!;
       lab.plugin('drain', {
@@ -222,7 +244,7 @@ describe('the settle four steps: close inserts first, the drain seam behind them
   });
 
   it('an archived line picks nothing until work is colored back in; coloring (by cycle add or by a claim) is the explicit un-archive', async () => {
-    const lab = makeLab('superworker-archive-gate-');
+    const lab = freshLab('superworker-archive-gate-');
     try {
       const { ids } = await stageTicketedLine(lab, {
         claim: 'started',
@@ -250,7 +272,7 @@ describe('the settle four steps: close inserts first, the drain seam behind them
   });
 
   it('a direct dispatch on an archived line refuses before any material work or session; the rehearsal refuses the same way', async () => {
-    const lab = makeLab('superworker-archive-dispatch-');
+    const lab = freshLab('superworker-archive-dispatch-');
     try {
       const node = (await stageTicketedLine(lab, { claim: 'started', titles: ['the last work'] })).ids[0]!;
       // The prompt lands while the line still reads as running (the material half of a dispatch);
@@ -279,10 +301,9 @@ describe('the settle four steps: close inserts first, the drain seam behind them
   });
 
   it('a paused line refuses a direct dispatch too, naming resume', async () => {
-    const root = roots.make('superworker-drain-states-');
+    const root = freshStateRoot();
     const sim = new SimulatedExecutor('open');
     const superworker = open(root, { executor: sim });
-    await superworker.ledger.init();
     const node = (await superworker.ledger.dag.add({ title: 'work' })).id;
     await superworker.ledger.cycles.start({ id: 'c1', nodes: [node] });
     await superworker.ledger.cycles.pause('c1');
@@ -292,9 +313,8 @@ describe('the settle four steps: close inserts first, the drain seam behind them
   });
 
   it('the pause bit stops the picking and the plan names resume; resume takes it off', async () => {
-    const root = roots.make('superworker-drain-states-');
+    const root = freshStateRoot();
     const superworker = open(root);
-    await superworker.ledger.init();
     const node = (await superworker.ledger.dag.add({ title: 'work' })).id;
     const unheld = (await superworker.ledger.dag.add({ title: 'waiting work' })).id;
     await superworker.ledger.cycles.start({ id: 'c1', nodes: [node, unheld] });
@@ -319,7 +339,7 @@ describe('the settle four steps: close inserts first, the drain seam behind them
 
 describe('the drain seam on a settling round: it is asked, and the node it offers lands', () => {
   it('the drain seam is asked on the settling round, and the node it offers lands on the graph', async () => {
-    const lab = makeLab('superworker-drain-scan-');
+    const lab = freshLab('superworker-drain-scan-');
     try {
       const node = (await stageTicketedLine(lab, { claim: 'started', ticket: 'done', titles: ['the last work'] })).ids[0]!;
       lab.plugin('drain', {
@@ -341,9 +361,8 @@ describe('the drain seam on a settling round: it is asked, and the node it offer
 
 describe('the old ledger reads smooth: no nodes key, legacy status and tags', () => {
   it('a nodes-less line whose path is fully delivered reads as archived and never drains', async () => {
-    const root = roots.make('superworker-drain-states-');
+    const root = freshStateRoot();
     const superworker = open(root);
-    await superworker.ledger.init();
     const node = (await superworker.ledger.dag.add({ title: 'old work' })).id;
     // The old line really finished its work: the delivery is on the graph too.
     await superworker.ledger.dag.setStatus(node, 'completed');
@@ -371,9 +390,8 @@ describe('the old ledger reads smooth: no nodes key, legacy status and tags', ()
      * too: the line's one evidence of work goes with the node. So a nodes-less line whose whole walk was
      * that node reads as a line with nothing finished to archive afterwards — the deliberate reading,
      * pinned here rather than left to the coincidence of an empty path. */
-    const root = roots.make('superworker-drain-states-');
+    const root = freshStateRoot();
     const superworker = open(root);
-    await superworker.ledger.init();
     const node = (await superworker.ledger.dag.add({ title: 'the one walked node' })).id;
     await superworker.ledger.dag.setStatus(node, 'completed');
     stageCycle(root, 'walked', [], {
@@ -394,9 +412,8 @@ describe('the old ledger reads smooth: no nodes key, legacy status and tags', ()
   });
 
   it('a nodes-less line with an unfinished walk does not read as archived, and an empty fresh line reads idle', async () => {
-    const root = roots.make('superworker-drain-states-');
+    const root = freshStateRoot();
     const superworker = open(root);
-    await superworker.ledger.init();
     const node = (await superworker.ledger.dag.add({ title: 'unfinished work' })).id;
     stageCycle(root, 'mid', [], {
       path: [{ node, started_at: '2020-01-01T00:00:00Z', ended_at: '2020-01-01T00:00:01Z', result: 'failed' }],

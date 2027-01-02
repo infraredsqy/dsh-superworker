@@ -71,9 +71,12 @@ interface LlmRegistryPort {
  * list, which the panel draws as "no candidates": the row still shows the route in force and still
  * takes a typed one, so nothing becomes unreachable.
  */
-export async function modelRoutesOf(ctx: unknown, options: { readonly timeoutMs?: number } = {}): Promise<readonly ModelRoute[]> {
+export async function modelRoutesOf(
+  ctx: unknown,
+  options: { readonly timeoutMs?: number; readonly resolveTimeoutMs?: number } = {},
+): Promise<readonly ModelRoute[]> {
   const timeoutMs = options.timeoutMs ?? MODELS_TOTAL_TIMEOUT_MS
-  return (await scanUnderDeadline(ctx, timeoutMs)).routes
+  return (await scanUnderDeadline(ctx, timeoutMs, options.resolveTimeoutMs ?? MODEL_RESOLVE_TIMEOUT_MS)).routes
 }
 
 /**
@@ -82,8 +85,12 @@ export async function modelRoutesOf(ctx: unknown, options: { readonly timeoutMs?
  * scan itself is never cancelled — its slots keep filling for anyone still holding it — so a slow
  * answer is late rather than lost, while every caller of this helper is bounded now.
  */
-async function scanUnderDeadline(ctx: unknown, timeoutMs: number): Promise<{ routes: readonly ModelRoute[]; complete: boolean }> {
-  const scan = startRouteScan(ctx)
+async function scanUnderDeadline(
+  ctx: unknown,
+  timeoutMs: number,
+  resolveTimeoutMs: number,
+): Promise<{ routes: readonly ModelRoute[]; complete: boolean }> {
+  const scan = startRouteScan(ctx, resolveTimeoutMs)
   let timedOut = false
   let timer: ReturnType<typeof setTimeout> | undefined
   await Promise.race([
@@ -119,7 +126,7 @@ interface RouteScan {
  * in its slot the moment its list answers, the resolves filling the levels in place afterwards, so
  * the scan reads whole at any instant of the budget.
  */
-function startRouteScan(ctx: unknown): RouteScan {
+function startRouteScan(ctx: unknown, resolveTimeoutMs: number): RouteScan {
   const held = serviceOf(ctx, 'llm') as LlmRegistryPort | undefined
   const listProviders = held?.listProviders
   const listModels = held?.listModels
@@ -163,7 +170,7 @@ function startRouteScan(ctx: unknown): RouteScan {
       .filter((route): route is ModelRoute => route !== undefined)
     slots[index] = out
     await Promise.all(out.map(async (route, at) => {
-      out[at] = { ...route, ...await reasoningLevelsOf(held, provider, route.model) }
+      out[at] = { ...route, ...await reasoningLevelsOf(held, provider, route.model, resolveTimeoutMs) }
     }))
   })
   return {
@@ -187,6 +194,7 @@ async function reasoningLevelsOf(
   held: LlmRegistryPort,
   provider: string,
   model: string,
+  resolveTimeoutMs: number,
 ): Promise<{ efforts?: readonly string[]; defaultEffort?: string }> {
   const resolve = held.resolveModelInfo
   if (typeof resolve !== 'function') return {}
@@ -200,7 +208,7 @@ async function reasoningLevelsOf(
         leash = setTimeout(() => {
           controller.abort()
           resolveAtDeadline()
-        }, MODEL_RESOLVE_TIMEOUT_MS)
+        }, resolveTimeoutMs)
         const handle = leash as unknown as { unref?: () => void }
         if (typeof handle.unref === 'function') handle.unref()
       }),
@@ -279,10 +287,10 @@ export interface ModelCatalog {
  */
 export async function modelCatalogOf(
   ctx: Context,
-  options: { readonly timeoutMs?: number } = {},
+  options: { readonly timeoutMs?: number; readonly resolveTimeoutMs?: number } = {},
 ): Promise<ModelCatalog> {
   const timeoutMs = options.timeoutMs ?? MODELS_TOTAL_TIMEOUT_MS
-  const { routes, complete } = await scanUnderDeadline(ctx, timeoutMs)
+  const { routes, complete } = await scanUnderDeadline(ctx, timeoutMs, options.resolveTimeoutMs ?? MODEL_RESOLVE_TIMEOUT_MS)
   const models: ModelCatalogEntry[] = routes.map((route) => ({
     id: `${route.provider}/${route.model}`,
     label: route.name,

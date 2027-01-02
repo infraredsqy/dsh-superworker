@@ -1,7 +1,6 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { SimulatedExecutor } from '../src/executor';
 import { open } from '../src/open';
 import { readRouteSession } from '../src/sessions';
@@ -11,6 +10,7 @@ import { CORE_SELF_VERBS } from '../src/words/core-words';
 import { answer } from '../src/words/router';
 import { COMMAND_ROWS, GROUP_ROWS, TABLE_TOP } from '../src/words/table';
 import type { WordsIO } from '../src/words/types';
+import { makePristineRig, type PristineRig } from './helpers/pristine';
 
 /**
  * The flow's words, at the words layer: one operation each, and the standard order spelled out.
@@ -21,17 +21,43 @@ import type { WordsIO } from '../src/words/types';
  */
 
 const dirs: string[] = [];
+let rawRig: PristineRig;
+let stationRig: PristineRig;
+let stationNodeId: string;
+
+beforeAll(async () => {
+  rawRig = await makePristineRig('superworker-words-flow-raw-pristine-');
+  stationRig = await makePristineRig('superworker-words-flow-station-pristine-', {
+    build: async (_root, superworker) => {
+      const first = (await superworker.ledger.dag.add({ title: 'the first node' })).id;
+      const second = (await superworker.ledger.dag.add({ title: 'the second node' })).id;
+      await superworker.ledger.cycles.start({ id: 'c1', nodes: [first, second] });
+      const started = JSON.parse(readFileSync(join(_root, '.superworker', 'state.json'), 'utf8'))
+        .cycles.find((cycle: { id: string }) => cycle.id === 'c1');
+      stationNodeId = started.holding[0].id;
+    },
+  });
+});
 
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-function project(): { root: string; io: WordsIO; executor: SimulatedExecutor } {
-  const root = mkdtempSync(join(tmpdir(), 'superworker-words-flow-'));
+afterAll(() => {
+  stationRig.cleanup();
+  rawRig.cleanup();
+});
+
+function projectFrom(rig: PristineRig): { root: string; io: WordsIO; executor: SimulatedExecutor } {
+  const root = rig.fresh('superworker-words-flow-');
   dirs.push(root);
   const executor = new SimulatedExecutor();
   const io: WordsIO = { root, homeDir: join(root, '_home'), executor, openerAvailable: true };
   return { root, io, executor };
+}
+
+function project(): { root: string; io: WordsIO; executor: SimulatedExecutor } {
+  return projectFrom(rawRig);
 }
 
 async function call(io: WordsIO, argv: readonly string[]): Promise<{ code: number; stdout: string }> {
@@ -41,14 +67,8 @@ async function call(io: WordsIO, argv: readonly string[]): Promise<{ code: numbe
 }
 
 /** A line holding one of two ready nodes, with the layout in place; the held node's id comes back. */
-async function station(io: WordsIO): Promise<string> {
-  await call(io, ['init']);
-  await call(io, ['dag', 'add', 'the first node']);
-  await call(io, ['dag', 'add', 'the second node']);
-  const ids = graphIds(io);
-  // The start colors both in and pins the ready head (the cap defaults to one).
-  await call(io, ['cycle', 'start', 'c1', '--nodes', ids.join(',')]);
-  return ids[0]!;
+function stationProject(): { root: string; io: WordsIO; executor: SimulatedExecutor; node: string } {
+  return { ...projectFrom(stationRig), node: stationNodeId };
 }
 
 function state(io: WordsIO) {
@@ -64,7 +84,6 @@ function graphIds(io: WordsIO): string[] {
 describe('hold: the claim step, a verb of its own', () => {
   it('claims a batch in one write, keeps the hand in order, and repeats an id without writing it twice', async () => {
     const { io } = project();
-    await call(io, ['init']);
     for (const title of ['a', 'b', 'c']) await call(io, ['dag', 'add', title]);
     const [a, b] = graphIds(io);
     await call(io, ['cycle', 'create', 'c1']);
@@ -79,7 +98,6 @@ describe('hold: the claim step, a verb of its own', () => {
 
   it('refuses the whole batch when another line owns one of its nodes, writing nothing', async () => {
     const { io } = project();
-    await call(io, ['init']);
     for (const title of ['a', 'b']) await call(io, ['dag', 'add', title]);
     const [a, b] = graphIds(io);
     await call(io, ['cycle', 'create', 'c1']);
@@ -96,7 +114,6 @@ describe('hold: the claim step, a verb of its own', () => {
 
   it('takes the single active line without --cycle, and names the missing line when there is none', async () => {
     const { io } = project();
-    await call(io, ['init']);
     await call(io, ['dag', 'add', 'solo']);
     const [only] = graphIds(io);
     const noLine = await answer(['hold', only!], io);
@@ -110,8 +127,7 @@ describe('hold: the claim step, a verb of its own', () => {
 
 describe('plan: the reading word', () => {
   it('answers where the line goes and writes not one byte', async () => {
-    const { root, io } = project();
-    const node = await station(io);
+    const { root, io, node } = stationProject();
     const before = readFileSync(join(root, '.superworker', 'state.json'));
     const plan = await call(io, ['plan', '--cycle', 'c1', '--json']);
     expect(JSON.parse(plan.stdout).action).toBe('dispatch');
@@ -122,8 +138,7 @@ describe('plan: the reading word', () => {
 
 describe('settle: the closing word, and nothing past it', () => {
   it('records the end, claims nothing and opens nothing; the plan asks for the next claim', async () => {
-    const { root, io } = project();
-    const node = await station(io);
+    const { root, io, node } = stationProject();
     await call(io, ['handoff', 'c1', node, 'completed', '-s', 'done']);
     const receipt = JSON.parse((await call(io, ['settle', node, '--cycle', 'c1', '--json'])).stdout);
     expect(receipt.action).toBe('settle');
@@ -137,8 +152,7 @@ describe('settle: the closing word, and nothing past it', () => {
 
 describe('the standard flow: plan, hold, dispatch', () => {
   it('claims the pick, lands its material and opens its session', async () => {
-    const { root, io, executor } = project();
-    const node = await station(io);
+    const { root, io, executor, node } = stationProject();
     await call(io, ['handoff', 'c1', node, 'completed', '-s', 'done']);
     await call(io, ['settle', node, '--cycle', 'c1']);
     const plan = JSON.parse((await call(io, ['plan', '--cycle', 'c1', '--json'])).stdout);
@@ -157,8 +171,7 @@ describe('the standard flow: plan, hold, dispatch', () => {
 
 describe('advance: the composed word', () => {
   it('claims the free slot, lands the material and opens the session, with the same marks as the three words', async () => {
-    const { root, io, executor } = project();
-    const node = await station(io);
+    const { root, io, executor, node } = stationProject();
     await call(io, ['handoff', 'c1', node, 'completed', '-s', 'done']);
     await call(io, ['settle', node, '--cycle', 'c1']);
     const receipt = JSON.parse((await call(io, ['advance', '--cycle', 'c1', '--json'])).stdout);
@@ -175,8 +188,7 @@ describe('advance: the composed word', () => {
 
 describe('a process without an opener', () => {
   it('dispatch writes nothing and names the panel; advance pins but claims no session', async () => {
-    const { root, io } = project();
-    const node = await station(io);
+    const { root, io, node } = stationProject();
     const closed: WordsIO = { ...io, openerAvailable: false };
     const refused = await answer(['dispatch', 'c1'], closed);
     expect(refused.code).toBe(2);
@@ -197,7 +209,6 @@ describe('a process without an opener', () => {
 describe('a record that cannot be read: every word answers its own tier', () => {
   it('plan, settle and advance refuse with 2 and dispatch with 3, writing not one byte', async () => {
     const { root, io } = project();
-    await call(io, ['init']);
     const broken = '{ this record does not parse';
     writeFileSync(join(root, '.superworker', 'state.json'), broken);
     const plan = await answer(['plan', '--cycle', 'c1'], io);
@@ -217,7 +228,6 @@ describe('a record that cannot be read: every word answers its own tier', () => 
 describe('dag update: the word that names no change', () => {
   it('answers the refusal code with its own sentence on stderr, and writes not one byte', async () => {
     const { root, io } = project();
-    await call(io, ['init']);
     await call(io, ['dag', 'add', 'the first node']);
     const [id] = graphIds(io);
     const before = readFileSync(join(root, '.superworker', 'ideas.json'), 'utf8');
@@ -231,7 +241,6 @@ describe('dag update: the word that names no change', () => {
 
   it('the refusal names exactly the options the row still carries: a retired flag cannot come back in the sentence', async () => {
     const { io } = project();
-    await call(io, ['init']);
     await call(io, ['dag', 'add', 'the first node']);
     const [id] = graphIds(io);
     const refused = await answer(['dag', 'update', id!], io);
@@ -251,7 +260,6 @@ describe('dag update: the word that names no change', () => {
 describe('cycle add: taking an unassigned node in', () => {
   it('colors the named nodes into the line without claiming them; an unknown id refuses with nothing changed', async () => {
     const { io } = project();
-    await call(io, ['init']);
     for (const title of ['a', 'b']) await call(io, ['dag', 'add', title]);
     const [a, b] = graphIds(io);
     await call(io, ['cycle', 'create', 'c1']);
@@ -277,21 +285,18 @@ describe("the caller's session anchors the line", () => {
   it('a call that hands its session identity in anchors `cycle create`, and the anchor reads back', async () => {
     const { root, io } = project();
     const anchored: WordsIO = { ...io, callerSession: 'session-caller' };
-    await call(anchored, ['init']);
     await call(anchored, ['cycle', 'create', 'c1']);
     expect(await readRouteSession(root, 'c1')).toBe('session-caller');
   });
 
   it('a caller with no session identity (the CLI) records nothing at all', async () => {
     const { root, io } = project();
-    await call(io, ['init']);
     await call(io, ['cycle', 'create', 'c1']);
     expect(existsSync(join(root, '.superworker', 'meta', 'routes'))).toBe(false);
   });
 
   it('an anchor that cannot land changes no answer: the word still speaks for its own work', async () => {
     const { root, io } = project();
-    await call(io, ['init']);
     // The anchor's folder taken by a file: the note cannot land, and the word's own answer is
     // exactly what it says with the note landing.
     writeFileSync(join(root, '.superworker', 'meta', 'routes'), '', 'utf8');
@@ -303,8 +308,7 @@ describe("the caller's session anchors the line", () => {
 
 describe('the engine and the words agree', () => {
   it('the claim the words write is the claim the engine reads', async () => {
-    const { root, io } = project();
-    const node = await station(io);
+    const { root, io, node } = stationProject();
     await call(io, ['handoff', 'c1', node, 'completed', '-s', 'done']);
     await call(io, ['settle', node, '--cycle', 'c1']);
     const plan = JSON.parse((await call(io, ['plan', '--cycle', 'c1', '--json'])).stdout);

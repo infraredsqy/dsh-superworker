@@ -1,13 +1,14 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { SimulatedExecutor } from '../src/executor';
 import { open, type Superworker } from '../src/open';
 import { preflightCycle, type HostPreflightProbe } from '../src/preflight';
 import { answer } from '../src/words/router';
 import type { HostsProbe, ProbedHost } from '../src/hosts/types';
 import { stageTicketedLine } from './helpers/plugin-lab';
+import { makePristineRig, type PristineRig } from './helpers/pristine';
 
 /**
  * The bound selection travels: whatever model + thinking effort the chain resolves for a node's own
@@ -27,19 +28,30 @@ interface Scene {
   readonly cleanup: () => void;
 }
 
-async function makeScene(prefix: string): Promise<Scene> {
-  const root = mkdtempSync(join(tmpdir(), prefix));
+let pristine: PristineRig;
+let stagedNodeId: string;
+
+beforeAll(async () => {
+  pristine = await makePristineRig('superworker-effort-pristine-', {
+    build: async (_root, sw) => {
+      const { ids } = await stageTicketedLine({ superworker: sw }, { cycle: 'c1', claim: 'held' });
+      stagedNodeId = ids[0]!;
+    },
+  });
+});
+
+function makeScene(prefix: string): Scene {
+  const root = pristine.fresh(prefix);
   const home = join(root, '_home');
   mkdirSync(home, { recursive: true });
   const sw = open(root);
   const sim = new SimulatedExecutor();
-  const { ids } = await stageTicketedLine({ superworker: sw }, { cycle: 'c1', claim: 'held' });
   return {
     root,
     home,
     sw,
     sim,
-    node: ids[0]!,
+    node: stagedNodeId,
     cleanup: () => rmSync(root, { recursive: true, force: true, maxRetries: 3 }),
   };
 }
@@ -50,7 +62,11 @@ afterEach(() => {
   for (const scene of scenes.splice(0)) scene.cleanup();
 });
 
-async function keep(scene: Scene): Promise<Scene> {
+afterAll(() => {
+  pristine.cleanup();
+});
+
+function keep(scene: Scene): Scene {
   scenes.push(scene);
   return scene;
 }
@@ -62,7 +78,7 @@ function driving(scene: Scene): Superworker {
 
 describe('the dispatch payload carries the bound selection', () => {
   it('model and its effort reach the request and the rehearsal, and only while bound', async () => {
-    const scene = await keep(await makeScene('superworker-effort-payload-'));
+    const scene = keep(makeScene('superworker-effort-payload-'));
     const sw = driving(scene);
     await sw.config.set('model', { dsh: { model: 'zhipu/glm-5.3-flash', effort: 'high' } }, { project: true });
     const preview = await sw.conductor.dispatchPreview({ cycle: 'c1', node: scene.node });
@@ -75,7 +91,7 @@ describe('the dispatch payload carries the bound selection', () => {
   });
 
   it('a model restated on the line without an effort resets it — the request carries no stale effort', async () => {
-    const scene = await keep(await makeScene('superworker-effort-reset-'));
+    const scene = keep(makeScene('superworker-effort-reset-'));
     const sw = driving(scene);
     await sw.config.set('model', { dsh: { model: 'cheap/model', effort: 'high' } }, { project: true });
     await sw.ledger.cycles.setPolicy('c1', 'model', { dsh: 'expensive/model' });
@@ -91,7 +107,7 @@ describe('the dispatch payload carries the bound selection', () => {
   });
 
   it('the call\'s own names win: an effort only ever rides beside the model it is named with', async () => {
-    const scene = await keep(await makeScene('superworker-effort-named-'));
+    const scene = keep(makeScene('superworker-effort-named-'));
     const sw = driving(scene);
     await sw.config.set('model', { dsh: { model: 'cheap/model', effort: 'high' } }, { project: true });
     const both = await sw.conductor.dispatchPreview({ cycle: 'c1', node: scene.node, model: 'named/model', effort: 'minimal' });
@@ -105,7 +121,7 @@ describe('the dispatch payload carries the bound selection', () => {
   });
 
   it('advance hands the same names down to every session it opens', async () => {
-    const scene = await keep(await makeScene('superworker-effort-advance-'));
+    const scene = keep(makeScene('superworker-effort-advance-'));
     const sw = driving(scene);
     await sw.ledger.cycles.setPolicy('c1', 'model', { dsh: { model: 'policy/model', effort: 'low' } });
     await sw.conductor.advance({ cycle: 'c1' });
@@ -115,7 +131,7 @@ describe('the dispatch payload carries the bound selection', () => {
   });
 
   it('the run doc\'s Policy line spells the model and its bound effort beside the width', async () => {
-    const scene = await keep(await makeScene('superworker-effort-rundoc-'));
+    const scene = keep(makeScene('superworker-effort-rundoc-'));
     const sw = driving(scene);
     await sw.config.set('model', { dsh: { model: 'zhipu/glm-5.3-flash', effort: 'high' } }, { project: true });
     const prepared = await sw.conductor.prepare({ cycle: 'c1' });
@@ -136,7 +152,7 @@ describe('the preflight carries the selections and judges them only where the ca
   }
 
   it('the probe input names the models and the bound selections behind them', async () => {
-    const scene = await keep(await makeScene('superworker-effort-preflight-'));
+    const scene = keep(makeScene('superworker-effort-preflight-'));
     const sw = open(scene.root, { homeDir: scene.home, drivingHost: 'dsh' });
     await sw.config.set('model', { dsh: { model: 'zhipu/glm-5.3-flash', effort: 'high' } }, { project: true });
     const seen: Array<{ models: readonly string[]; selections?: unknown }> = [];
@@ -151,7 +167,7 @@ describe('the preflight carries the selections and judges them only where the ca
   });
 
   it('a catalog that lists efforts warns on an unknown one, and stays silent wherever it cannot judge', async () => {
-    const scene = await keep(await makeScene('superworker-effort-catalog-'));
+    const scene = keep(makeScene('superworker-effort-catalog-'));
     const sw = open(scene.root, { homeDir: scene.home, drivingHost: 'dsh' });
     await sw.config.set('model', { dsh: { model: 'zhipu/glm-5.3-flash', effort: 'high' } }, { project: true });
     const line = await sw.ledger.cycles.show('c1');
@@ -197,7 +213,7 @@ describe('the preflight carries the selections and judges them only where the ca
   });
 
   it('wires modelsCatalog through open().conductor.preflight() and derives it from hostsProbe in cycle preflight', async () => {
-    const scene = await keep(await makeScene('superworker-effort-preflight-wire-'));
+    const scene = keep(makeScene('superworker-effort-preflight-wire-'));
     await open(scene.root, { homeDir: scene.home, drivingHost: 'dsh' }).config.set(
       'model',
       { dsh: { model: 'zhipu/glm-5.3-flash', effort: 'high' } },
@@ -316,7 +332,7 @@ describe('the preflight carries the selections and judges them only where the ca
   });
 
   it('refuses orphan or whitespace-only effort on dispatch, dispatchPreview, and advance, and trims effort', async () => {
-    const scene = await keep(await makeScene('superworker-effort-validate-'));
+    const scene = keep(makeScene('superworker-effort-validate-'));
     const sw = driving(scene);
 
     await expect(sw.conductor.dispatchPreview({ cycle: 'c1', node: scene.node, effort: 'high' })).rejects.toThrow(/requires a model/);
@@ -334,7 +350,7 @@ describe('the preflight carries the selections and judges them only where the ca
   });
 
   it('shows bound effort in dispatch --dry-run text output when present', async () => {
-    const scene = await keep(await makeScene('superworker-effort-dry-run-text-'));
+    const scene = keep(makeScene('superworker-effort-dry-run-text-'));
     const sw = driving(scene);
     await sw.config.set('model', { dsh: { model: 'zhipu/glm-5.3-flash', effort: 'high' } }, { project: true });
     const withEffort = await answer(['dispatch', 'c1', '--dry-run'], {
@@ -392,7 +408,7 @@ describe('hosts --models judges a configured effort against the served catalog',
   };
 
   it('warns when the project states an effort the catalog does not list, and stays silent otherwise', async () => {
-    const scene = await keep(await makeScene('superworker-effort-hosts-'));
+    const scene = keep(makeScene('superworker-effort-hosts-'));
     const io = { root: scene.root, homeDir: scene.home, drivingHost: 'dsh' as const };
     await scene.sw.config.set('model', { 'seam-host': { model: 'a/b', effort: 'high' } }, { project: true });
     const warned = await answer(['hosts', '--models', 'seam-host'], { ...io, hostsProbe: probeOf(reading) });
@@ -424,7 +440,7 @@ describe('hosts --models judges a configured effort against the served catalog',
   });
 
   it('the JSON answer carries effort_warnings only when one exists', async () => {
-    const scene = await keep(await makeScene('superworker-effort-hosts-json-'));
+    const scene = keep(makeScene('superworker-effort-hosts-json-'));
     const io = { root: scene.root, homeDir: scene.home, drivingHost: 'dsh' as const };
     const clean = await answer(['hosts', '--models', 'seam-host', '--json'], { ...io, hostsProbe: probeOf(reading) });
     expect(JSON.parse(clean.stdout)).toEqual({ hosts: [SYNTHETIC.capability], models: reading });

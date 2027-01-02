@@ -15,6 +15,7 @@ import { runMergeDriver, type MergeDriverRequest } from '../src/ledgermerge/driv
 import { open } from '../src/open';
 import { ledgerLockPath, recordPaths } from '../src/paths';
 import { LEDGER_MERGE_CASES } from './ledger-merge-cases';
+import { makePristineRig, type PristineRig } from './helpers/pristine';
 import { SLOW } from './helpers/slow';
 
 /**
@@ -988,12 +989,19 @@ describe('the tables: one reading of a list-or-mapping shape', () => {
  * landing spot.
  */
 describe('the writing half of the driver: the record lock and the default landing spot', () => {
-  // These cases write into the record tree itself (the lock, a nested init), so each lays a root
-  // of its own over the shared one — init-ed, or the write gate stops the driver before the lock.
+  // These cases write into the record tree itself (the lock, a nested init), so each lays a copy
+  // of one pristine template over the shared root — init-ed, or the write gate stops the driver
+  // before the lock.
+  let pristine: PristineRig;
   let ownRoot: string;
-  beforeEach(async () => {
-    ownRoot = mkdtempSync(join(tmpdir(), 'superworker-merge-write-'));
-    await open(ownRoot).ledger.init();
+  beforeAll(async () => {
+    pristine = await makePristineRig('superworker-merge-write-pristine-');
+  });
+  afterAll(() => {
+    pristine.cleanup();
+  });
+  beforeEach(() => {
+    ownRoot = pristine.fresh('superworker-merge-write-');
     root = ownRoot;
   });
   afterEach(() => {
@@ -1075,7 +1083,7 @@ describe('the writing half of the driver: the record lock and the default landin
     // below it, with its own record tree.
     const project = join(root, 'packages', 'app');
     mkdirSync(project, { recursive: true });
-    await open(project).ledger.init();
+    pristine.copyInto(project);
     const oursText = ideasSide(nodeA, 'new node on the A side');
     const paths = laySides(root, {
       base: JSON.stringify({ nodes: {} }, null, 2),
@@ -1102,7 +1110,6 @@ describe('the writing half of the driver: the record lock and the default landin
   it('no root and no %P passed: the walk up from the working directory finds the init-ed record tree and merges', async () => {
     // No %P comes in and the process stands one directory below the record tree, so only the
     // walk up can place it -- the branch the "nothing found" case below does not reach.
-    await open(root).ledger.init();
     const oursText = ideasSide(nodeA, 'new node on the A side');
     const paths = laySides(root, {
       base: JSON.stringify({ nodes: {} }, null, 2),

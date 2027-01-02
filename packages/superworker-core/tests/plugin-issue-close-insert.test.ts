@@ -1,7 +1,6 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { warningsOf } from '../src/conductor';
 import { open, type Superworker } from '../src/open';
 import { recordPaths } from '../src/paths';
@@ -15,6 +14,7 @@ import {
   SCENE_SINCE,
   stageCycle,
 } from './helpers/plugin-lab';
+import { makePristineRig, type PristineRig } from './helpers/pristine';
 
 /**
  * The issue-pool plugin's close-time insert: it inserts only past the line, and right on the line
@@ -28,24 +28,22 @@ import {
  * factory), so a case that wants the round to happen states the switch on and its own line.
  */
 
-interface Lab {
-  root: string;
-  superworker: Superworker;
-}
-
+let pristine: PristineRig;
 let root: string;
 let superworker: Superworker;
 
-beforeEach(async () => {
-  root = mkdtempSync(join(tmpdir(), 'superworker-issue-close-'));
-  superworker = open(root);
-  await superworker.ledger.init({ preset: 'code' });
-  // The shipped child hangs off `requires: ["code"]`: the kit is installed beside it by the same hand.
-  installShippedPlugin(root, 'issue');
+beforeAll(async () => {
+  pristine = await makePristineRig('superworker-issue-close-tpl-', {
+    preset: 'code',
+    build: (tplRoot) => {
+      // The shipped child hangs off `requires: ["code"]`: the kit is installed beside it by the same hand.
+      installShippedPlugin(tplRoot, 'issue');
+    },
+  });
 });
 
-afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
+afterAll(() => {
+  pristine.cleanup();
 });
 
 function poolPath(): string {
@@ -89,6 +87,15 @@ async function graph(): Promise<Array<Record<string, unknown>>> {
 const MAINTENANCE_TITLE = "Maintenance: the issue pool's weighted sum = 6, over the line 4";
 
 describe("the issue pool's close-time insert", () => {
+  beforeEach(() => {
+    root = pristine.fresh('superworker-issue-close-', { plugins: true });
+    superworker = open(root);
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
   it('weight past the line: close inserts one maintenance node, hung after the node that was closed, and its spec lands on disk', async () => {
     const closed = await addHeldNode('the closed node');
     stageCycle(root, 'c1', [closed], { since: SCENE_SINCE });
@@ -157,6 +164,7 @@ describe("the issue pool's close-time insert", () => {
     const docs = await addHeldNode('docs line');
     stageCycle(root, 'c3', [docs], { since: SCENE_SINCE });
     putSignal(root, 'c3', docs);
+    setConfig({ code: 'off', issue_pool: 'on', issue_pool_weight_limit: 4 });
     const returnedDocs = await superworker.conductor.close({ cycle: 'c3', node: docs });
     expect(warningsOf(returnedDocs as object)).toEqual([]);
     expect((await graph()).some((rowNode) => String(rowNode.title).startsWith('Maintenance:'))).toBe(false);
@@ -221,7 +229,9 @@ describe("the issue pool's close-time insert", () => {
     expect(warningsOf(returned as object)).toEqual([]);
     expect((await graph()).some((rowNode) => String(rowNode.title).startsWith('Maintenance:'))).toBe(false);
   });
+});
 
+describe('the issue plugin offer door directly', () => {
   it("the switch is the host's gate alone: this door hands its offer back even when the switch reads off, and asks no knob for the switch at all", async () => {
     const asked: string[] = [];
     const shown = await (offer as (ctx: unknown) => Promise<Record<string, unknown> | null>)(fakeContext({

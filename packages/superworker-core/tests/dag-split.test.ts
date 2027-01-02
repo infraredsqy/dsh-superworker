@@ -1,13 +1,13 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { open } from '../src/open';
 import { answer } from '../src/words/router';
 import type { WordsIO } from '../src/words/types';
+import { makePristineRig, type PristineRig } from './helpers/pristine';
 import { expectRecordUnchanged, nodeDirs, recordBytes } from './helpers/record-tree';
 import { expectRefused } from './helpers/rejection';
-import { idOn, makeWordsProject } from './helpers/words';
+import { idOn } from './helpers/words';
 
 /**
  * `dag split`: replacing one node that has not started with a whole subgraph. Only invariants are
@@ -17,19 +17,27 @@ import { idOn, makeWordsProject } from './helpers/words';
  * place, and that a one-row subgraph lands the shape a single add lands.
  */
 
+let pristine: PristineRig;
 let root: string;
 let superworker: ReturnType<typeof open>;
 
-beforeEach(async () => {
-  root = mkdtempSync(join(tmpdir(), 'superworker-dag-split-'));
+beforeAll(async () => {
+  pristine = await makePristineRig('superworker-dag-split-pristine-');
+});
+
+beforeEach(() => {
+  root = pristine.fresh('superworker-dag-split-');
   superworker = open(root);
-  await superworker.ledger.init();
 });
 
 afterEach(() => {
   rmSync(root, { recursive: true, force: true });
   root = undefined!;
   superworker = undefined!;
+});
+
+afterAll(() => {
+  pristine.cleanup();
 });
 
 function ideasFile(): string {
@@ -344,9 +352,9 @@ describe('dag split at the words layer', () => {
   });
 
   function project(): { root: string; io: WordsIO } {
-    const made = makeWordsProject('superworker-dag-split-words-');
-    dirs.push(made.root);
-    return made;
+    const projectRoot = pristine.fresh('superworker-dag-split-words-');
+    dirs.push(projectRoot);
+    return { root: projectRoot, io: { root: projectRoot, homeDir: join(projectRoot, '_home') } };
   }
 
   it('the word table prints and routes it: dag help lists the split verb, and its own page carries --from-file', async () => {
@@ -360,7 +368,6 @@ describe('dag split at the words layer', () => {
 
   it('--from-file replaces the node and answers one created line per row plus what crossed the seam', async () => {
     const { root: projectRoot, io } = project();
-    await answer(['init'], io);
     const old = idOn((await answer(['dag', 'add', 'a coarse node'], io)).stdout);
     const after = idOn((await answer(['dag', 'add', 'the work after', '--depends-on', old], io)).stdout);
 
@@ -400,7 +407,6 @@ describe('dag split at the words layer', () => {
 
   it('no --from-file is a usage refusal (exit 2) and nothing is written', async () => {
     const { root: projectRoot, io } = project();
-    await answer(['init'], io);
     const old = idOn((await answer(['dag', 'add', 'a coarse node'], io)).stdout);
     const before = readFileSync(join(projectRoot, '.superworker', 'ideas.json'));
 
@@ -412,7 +418,6 @@ describe('dag split at the words layer', () => {
 
   it('a started node answers its own code (2), the engine sentence, and not one byte moves', async () => {
     const { root: projectRoot, io } = project();
-    await answer(['init'], io);
     const old = idOn((await answer(['dag', 'add', 'already delivered'], io)).stdout);
     await answer(['dag', 'status', old, 'completed'], io);
     const before = readFileSync(join(projectRoot, '.superworker', 'ideas.json'));

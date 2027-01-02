@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { atomicWriteJson, jsonOptionsForRecord } from '../src/jsonio';
 import { open } from '../src/open';
 import { makePristineRig, type PristineRig } from './helpers/pristine';
 
@@ -362,7 +363,6 @@ describe('get / specPath: single-node reads', () => {
         updated_at: '2026-01-01T00:00:00.000000Z',
       };
     }
-    const { atomicWriteJson, jsonOptionsForRecord } = await import('../src/jsonio');
     await atomicWriteJson(ideasJson, ideas, jsonOptionsForRecord('ideas'));
     await expect(superworker.ledger.dag.get('dddddddd')).rejects.toThrow('matches multiple nodes');
     // The full spelling still answers, next to its planted twins.
@@ -391,7 +391,6 @@ describe('whole-file read-modify-write of ideas.json: other top-level keys stay 
     const ideasJson = join(root, '.superworker', 'ideas.json');
     const data = JSON.parse(readFileSync(ideasJson, 'utf8')) as Record<string, unknown>;
     data.hand_merged = { keep: 'me', nested: { v: 1 } };
-    const { atomicWriteJson, jsonOptionsForRecord } = await import('../src/jsonio');
     await atomicWriteJson(ideasJson, data, jsonOptionsForRecord('ideas'));
   }
 
@@ -418,7 +417,6 @@ describe('whole-file read-modify-write of ideas.json: other top-level keys stay 
     const ideasJson = join(root, '.superworker', 'ideas.json');
     const data = JSON.parse(readFileSync(ideasJson, 'utf8')) as Record<string, unknown>;
     delete data.nodes;
-    const { atomicWriteJson, jsonOptionsForRecord } = await import('../src/jsonio');
     await atomicWriteJson(ideasJson, data, jsonOptionsForRecord('ideas'));
     await superworker.ledger.dag.add({ title: 'C' });
     const after = readIdeasFile();

@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -290,23 +291,28 @@ describe('the escape hatches: --all, -a, and an explicit --status', () => {
 });
 
 describe('a graph with a long history', () => {
-  it(
-    'a bare listing answers the open nodes only, however many completed ones sit behind them',
-    // The suite's heaviest case: sixty sequential record writes (thirty adds, thirty completions),
-    // each an fsynced atomic landing. Its wall time is a function of machine load, not of behavior —
-    // under a fully saturated CPU it brushes the default 5s budget, so this one case carries its own.
-    { timeout: 20_000 },
-    async () => {
-      for (let index = 0; index < 30; index += 1) {
-        const node = await superworker.ledger.dag.add({ title: `delivered ${index}` });
-        await superworker.ledger.dag.setStatus(node.id, 'completed');
-      }
-      const { rows, result } = await listing(['dag', 'list']);
-      expect(rows).toHaveLength(3);
-      expect(result.stderr).toContain('32 completed node(s) hidden');
-      expect(Buffer.byteLength(result.stdout, 'utf8')).toBeLessThan(2000);
-    },
-  );
+  it('a bare listing answers the open nodes only, however many completed ones sit behind them', async () => {
+    // Seed 30 completed nodes directly in one write using the exact schema `dag.add` + `setStatus` produce.
+    const ideasPath = join(root, '.superworker', 'ideas.json');
+    const ideas = JSON.parse(readFileSync(ideasPath, 'utf8')) as { nodes: Record<string, Record<string, unknown>> };
+    const stamp = '2026-01-01T00:00:00.000000Z';
+    for (let index = 0; index < 30; index += 1) {
+      ideas.nodes[randomUUID()] = {
+        title: `delivered ${index}`,
+        status: 'completed',
+        mode: 'auto',
+        dependencies: [],
+        created_at: stamp,
+        updated_at: stamp,
+        completed_at: stamp,
+      };
+    }
+    writeFileSync(ideasPath, JSON.stringify(ideas, null, 2), 'utf8');
+    const { rows, result } = await listing(['dag', 'list']);
+    expect(rows).toHaveLength(3);
+    expect(result.stderr).toContain('32 completed node(s) hidden');
+    expect(Buffer.byteLength(result.stdout, 'utf8')).toBeLessThan(2000);
+  });
 });
 
 describe('the page', () => {

@@ -21,9 +21,9 @@
  *
  *   node --test tests/
  */
-import { after, test } from 'node:test'
+import { after, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { answer, open, starterPresetStanding } from 'superworker-core'
 import {
@@ -494,91 +494,75 @@ test('the plugin rewords its listing: the injection still carries — judged by 
 
 /* ---- the preset notice: one fixed sentence, carried only when the standing says a difference ---- */
 
+/** One pinned machine home for this file: avoids reading or being steered by the developer's own home, and cleared before each case so preset-notice tests see a clean layer. */
+const home = pinHome(['SUPERWORKER_HOME_DIR'], 'superworker-instruction-home-')
+after(home.restore)
+beforeEach(() => {
+  rmSync(join(home.home, '.superworker'), { recursive: true, force: true })
+})
+
 /** The machine layer's starter word, written the way a person writes it (the pinned home's own config). */
-function machineStarter(home, preset) {
-  mkdirSync(join(home, '.superworker'), { recursive: true })
-  writeFileSync(join(home, '.superworker', 'config.json'), JSON.stringify({ starter_preset: preset }), 'utf8')
+function machineStarter(homeDir, preset) {
+  mkdirSync(join(homeDir, '.superworker'), { recursive: true })
+  writeFileSync(join(homeDir, '.superworker', 'config.json'), JSON.stringify({ starter_preset: preset }), 'utf8')
 }
 
 test('a differing project carries the sentence; the same fact answers the pure judgment', async () => {
-  /* The pin comes before the fixture: `ledger.init` lands the machine layer's starter preset into the
-   * newborn project config, so a project created against the developer's own home would be born on
-   * whatever that home names and the difference this case is about would not be the one on the page. */
-  const home = pinHome(['SUPERWORKER_HOME_DIR'], 'superworker-instruction-home-')
-  try {
-    await withStage(await throwaway('superworker-instruction-context-'), async (stage) => {
-      /* The project was born on the code preset; the machine layer now names general — the difference
-       * the notice exists for, judged by the engine's own standing read. */
-      machineStarter(home.home, 'code')
-      const standing = await starterPresetStanding(stage.root)
-      assert.equal(standing.differsFromGlobal, true, 'the fixture really stands in the differing shape')
+  await withStage(await throwaway('superworker-instruction-context-'), async (stage) => {
+    /* The project was born on the code preset; the machine layer now names general — the difference
+     * the notice exists for, judged by the engine's own standing read. */
+    machineStarter(home.home, 'code')
+    const standing = await starterPresetStanding(stage.root)
+    assert.equal(standing.differsFromGlobal, true, 'the fixture really stands in the differing shape')
 
-      assert.equal(await presetNoticeTextOf(stage.root), PRESET_DIFFERENCE_NOTICE, 'the read carries the sentence whole')
-      assert.equal(presetNoticeOf(standing), PRESET_DIFFERENCE_NOTICE, 'the judgment is the same sentence from the same fact')
-    })
-  } finally {
-    home.restore()
-  }
+    assert.equal(await presetNoticeTextOf(stage.root), PRESET_DIFFERENCE_NOTICE, 'the read carries the sentence whole')
+    assert.equal(presetNoticeOf(standing), PRESET_DIFFERENCE_NOTICE, 'the judgment is the same sentence from the same fact')
+  })
 })
 
 test('a matching project carries no notice: no difference, not one byte', async () => {
-  const home = pinHome(['SUPERWORKER_HOME_DIR'], 'superworker-instruction-home-')
-  try {
-    await withStage(await throwaway('superworker-instruction-context-'), async (stage) => {
-      /* No machine config at all: the factory starter is in force, and the project states that same
-       * preset whole — the ordinary newborn workspace. */
-      assert.equal(await presetNoticeTextOf(stage.root), '')
-    })
-  } finally {
-    home.restore()
-  }
+  await withStage(await throwaway('superworker-instruction-context-'), async (stage) => {
+    /* No machine config at all: the factory starter is in force, and the project states that same
+     * preset whole — the ordinary newborn workspace. */
+    assert.equal(await presetNoticeTextOf(stage.root), '')
+  })
 })
 
 test('the notice rides its own contribution: a disabled listing plugin silences the listing, never the notice', async () => {
-  const home = pinHome(['SUPERWORKER_HOME_DIR'], 'superworker-instruction-home-')
-  try {
-    await withStage(await throwaway('superworker-instruction-context-'), async (stage) => {
-      machineStarter(home.home, 'code')
-      const { ctx, registered, assemble } = contextWithPrompt(stage.root)
-      const off = installInstructionContext(ctx, {
-        [PANEL_PREF_FIELDS.injectInstructions]: true,
-        [PANEL_PREF_FIELDS.disabledPlugins]: ['instruction'],
-      })
-    try {
-        const patched = await assemble(freshAssembly())
-        assert.equal(patched.contexts[0].text, '', 'the listing is the plugin\'s word: a disabled plugin silences it')
-        assert.equal(patched.contexts[1].text, PRESET_DIFFERENCE_NOTICE, 'the notice is this workspace\'s own fact: it rides anyway')
-        const notice = registered.find((one) => one.name === PRESET_CONTEXT_NAME)
-        assert.equal(notice.text({ agent: { id: 's1' } }), PRESET_DIFFERENCE_NOTICE, 'admission re-reads the same sentence')
-    } finally {
-        off()
-    }
+  await withStage(await throwaway('superworker-instruction-context-'), async (stage) => {
+    machineStarter(home.home, 'code')
+    const { ctx, registered, assemble } = contextWithPrompt(stage.root)
+    const off = installInstructionContext(ctx, {
+      [PANEL_PREF_FIELDS.injectInstructions]: true,
+      [PANEL_PREF_FIELDS.disabledPlugins]: ['instruction'],
     })
-  } finally {
-    home.restore()
-  }
+    try {
+      const patched = await assemble(freshAssembly())
+      assert.equal(patched.contexts[0].text, '', 'the listing is the plugin\'s word: a disabled plugin silences it')
+      assert.equal(patched.contexts[1].text, PRESET_DIFFERENCE_NOTICE, 'the notice is this workspace\'s own fact: it rides anyway')
+      const notice = registered.find((one) => one.name === PRESET_CONTEXT_NAME)
+      assert.equal(notice.text({ agent: { id: 's1' } }), PRESET_DIFFERENCE_NOTICE, 'admission re-reads the same sentence')
+    } finally {
+      off()
+    }
+  })
 })
 
 test('legacy injectInstructions: false no longer silences instruction listing or preset notice', async () => {
-  const home = pinHome(['SUPERWORKER_HOME_DIR'], 'superworker-instruction-home-')
-  try {
-    await withStage(await throwaway('superworker-instruction-context-'), async (stage) => {
-      await say(stage, 'a constraint still carried when legacy flag is false')
-      markSuperworkerVerbRun('s1')
-      machineStarter(home.home, 'code')
-      const { ctx, assemble } = contextWithPrompt(stage.root)
-      const off = installInstructionContext(ctx, { [PANEL_PREF_FIELDS.injectInstructions]: false })
-      try {
-        const patched = await assemble(freshAssembly())
-        assert.ok(patched.contexts[0].text.length > 0, 'instruction listing is governed by plugin enable, not legacy toggle')
-        assert.equal(patched.contexts[1].text, PRESET_DIFFERENCE_NOTICE, 'preset notice stays active')
-      } finally {
-        off()
-      }
-    })
-  } finally {
-    home.restore()
-  }
+  await withStage(await throwaway('superworker-instruction-context-'), async (stage) => {
+    await say(stage, 'a constraint still carried when legacy flag is false')
+    markSuperworkerVerbRun('s1')
+    machineStarter(home.home, 'code')
+    const { ctx, assemble } = contextWithPrompt(stage.root)
+    const off = installInstructionContext(ctx, { [PANEL_PREF_FIELDS.injectInstructions]: false })
+    try {
+      const patched = await assemble(freshAssembly())
+      assert.ok(patched.contexts[0].text.length > 0, 'instruction listing is governed by plugin enable, not legacy toggle')
+      assert.equal(patched.contexts[1].text, PRESET_DIFFERENCE_NOTICE, 'preset notice stays active')
+    } finally {
+      off()
+    }
+  })
 })
 
 test('patching by name touches only its own contribution', () => {

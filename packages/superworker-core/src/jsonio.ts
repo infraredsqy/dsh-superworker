@@ -280,7 +280,7 @@ export async function readJsonFile(
  * on failure it is cleared away and the original error is handed out.
  */
 export async function atomicWriteBytes(path: string, payload: Uint8Array): Promise<void> {
-  await landTemp(path, payload, (tmp) => renameWithRetry(tmp, path));
+  await landTemp(path, payload, (tmp) => renameWithRetry(tmp, path), false);
 }
 
 export async function atomicWriteJson(
@@ -439,6 +439,7 @@ async function landTemp(
   path: string,
   payload: Uint8Array,
   place: (tmp: string) => Promise<void>,
+  cleanupAfterPlace = true,
 ): Promise<void> {
   const dir = dirname(path);
   await mkdir(dir, { recursive: true });
@@ -447,7 +448,8 @@ async function landTemp(
   try {
     handle = await open(tmp, 'wx');
     await handle.writeFile(payload);
-    await handle.sync();
+    // Test-only opt-out for fast-lane fixtures (`tools/test-all.mjs`); production and SW_SLOW=1 always fsync.
+    if (process.env.SW_SKIP_FSYNC !== '1') await handle.sync();
     await handle.close();
     handle = undefined;
     await place(tmp);
@@ -463,7 +465,7 @@ async function landTemp(
     await discardTemp(tmp);
     throw error;
   }
-  await discardTemp(tmp);
+  if (cleanupAfterPlace) await discardTemp(tmp);
 }
 
 let tempSequence = 0;

@@ -117,9 +117,9 @@ test('One model whose resolve never answers is cut at its leash; the query keeps
   }
   const { ctx } = fakeContext({ root: tempRoot('superworker-model-catalog-'), services: { llm } })
   const started = Date.now()
-  const routes = await modelRoutesOf(ctx, { timeoutMs: 5_000 })
+  const routes = await modelRoutesOf(ctx, { timeoutMs: 5_000, resolveTimeoutMs: 30 })
   const elapsed = Date.now() - started
-  assert.ok(elapsed < 3_000, `the answer came at the resolve's own leash, not the total budget (${elapsed}ms)`)
+  assert.ok(elapsed < 1_000, `the answer came at the resolve's own leash, not the total budget (${elapsed}ms)`)
   assert.equal(routes.length, 2, 'the hung resolve took no route down')
   assert.deepEqual(routes.find((route) => route.model === 'hung'), {
     provider: 'zai', model: 'hung', name: 'Hung', providerName: 'Z.ai',
@@ -132,11 +132,11 @@ test('Resolves that lag past the total budget cost only their levels: every list
     listProviders: () => [{ id: 'zai', name: 'Z.ai' }],
     listModels: async () => [{ id: 'm1', name: 'One' }, { id: 'm2', name: 'Two' }, { id: 'm3', name: 'Three' }],
     resolveModelInfo: async () => {
-      /* Each resolve is slow but short of its own leash (250ms < 2s), so three serial resolves run
-       * well past the query's total budget — the shape of an aggregate provider listing many models
+      /* Each resolve is slow but short of its own leash (150ms < 500ms), so resolves run well past
+       * the query's total budget (35ms) — the shape of an aggregate provider listing many models
        * through a slow resolve, the accumulation the budget has to survive with its listing whole. */
       await new Promise((resolve) => {
-        const timer = setTimeout(resolve, 250)
+        const timer = setTimeout(resolve, 150)
         if (typeof timer.unref === 'function') timer.unref()
       })
       return { reasoning: { efforts: [{ id: 'high', name: 'High' }], defaultEffort: 'high' } }
@@ -145,7 +145,7 @@ test('Resolves that lag past the total budget cost only their levels: every list
   const agentDefaultModel = { currentSelection: () => ({ provider: 'zai', model: 'm1' }) }
   const { ctx } = fakeContext({ root: tempRoot('superworker-model-catalog-'), services: { llm, agentDefaultModel } })
   const started = Date.now()
-  const catalog = await modelCatalogOf(ctx, { timeoutMs: 50 })
+  const catalog = await modelCatalogOf(ctx, { timeoutMs: 35, resolveTimeoutMs: 500 })
   const elapsed = Date.now() - started
   assert.ok(elapsed < 1_000, `the answer came at the total budget, not when the resolves settled (${elapsed}ms)`)
   assert.equal(catalog.complete, false, 'a budget overrun marks the answer incomplete')
@@ -217,7 +217,7 @@ test('A hanging sibling model does not starve a faster sibling\'s reasoning leve
   }
   const { ctx } = fakeContext({ root: tempRoot('superworker-model-catalog-'), services: { llm } })
   const started = Date.now()
-  const routes = await modelRoutesOf(ctx, { timeoutMs: 150 })
+  const routes = await modelRoutesOf(ctx, { timeoutMs: 500, resolveTimeoutMs: 40 })
   const elapsed = Date.now() - started
   assert.ok(elapsed < 1_000, `the read bounded at timeoutMs (${elapsed}ms)`)
   assert.deepEqual(routes.find((route) => route.model === 'slow-first'), {
@@ -249,7 +249,7 @@ test('A resolve that outlives its leash receives an aborted AbortSignal', async 
     },
   }
   const { ctx } = fakeContext({ root: tempRoot('superworker-model-catalog-'), services: { llm } })
-  const routes = await modelRoutesOf(ctx, { timeoutMs: 5_000 })
+  const routes = await modelRoutesOf(ctx, { timeoutMs: 5_000, resolveTimeoutMs: 30 })
   assert.equal(routes.length, 1)
   assert.ok(receivedSignal instanceof AbortSignal, 'resolveModelInfo receives an AbortSignal as its 3rd argument')
   assert.equal(receivedSignal.aborted, true, 'the signal is aborted when the resolve leash fires')

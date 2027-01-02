@@ -21,19 +21,25 @@ export const WAIT_MS = 2000
 /** Yield to the event loop once: pending IO callbacks run, and the loop turns over. */
 const turn = () => new Promise((resolve) => setImmediate(resolve))
 
+/** Pause briefly without busy-spinning a core while parallel test workers share the machine. */
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
 /**
- * Wait until the fact holds, yielding to the event loop between looks; the wait is bounded by wall
- * clock, because the trigger is fire-and-forget and its work crosses real file IO. `notes` is
- * whatever reading makes a timeout call out its own cause (the relay's warnings, say).
+ * Wait until the fact holds, backing off gently between looks so parallel suites are not starved;
+ * the wait is bounded by wall clock, because the trigger is fire-and-forget and its work crosses
+ * real file IO. `notes` is whatever reading makes a timeout call out its own cause (the relay's
+ * warnings, say).
  */
 export async function until(check, what, notes = []) {
   const started = Date.now()
+  let delay = 1
   for (;;) {
     if (check()) return
     if (Date.now() - started > WAIT_MS) {
       throw new Error(`did not arrive: ${what}${notes.length > 0 ? `; reading: ${JSON.stringify(notes)}` : ''}`)
     }
-    await turn()
+    await pause(delay)
+    if (delay < 5) delay = Math.min(5, delay * 2)
   }
 }
 
@@ -44,7 +50,11 @@ export async function until(check, what, notes = []) {
  */
 export async function drainFor(ms = DRAIN_MS) {
   const started = Date.now()
-  while (Date.now() - started < ms) await turn()
+  for (;;) {
+    const remaining = ms - (Date.now() - started)
+    if (remaining <= 0) return
+    await pause(Math.min(remaining, 10))
+  }
 }
 
 /**

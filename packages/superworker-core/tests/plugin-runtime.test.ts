@@ -1,6 +1,6 @@
 import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CORE_COMMAND_WORDS } from '../src/words/core-words';
 import { createContext } from '../src/plugins/context';
 import { DOORS, doorForAction } from '../src/plugins/doors';
@@ -10,8 +10,25 @@ import { applyInsertion } from '../src/plugins/insertion';
 import { readGraphSnapshot } from '../src/graph';
 import { loadPlugins } from '../src/plugins/registry';
 import { recordPaths } from '../src/paths';
-import { closeInsertDecl, dispatchBlockDecl, makeLab } from './helpers/plugin-lab';
+import { closeInsertDecl, dispatchBlockDecl, makeLab, type PluginLab } from './helpers/plugin-lab';
+import { makePristineRig, type PristineRig } from './helpers/pristine';
 import { expectDoctorChecks } from './helpers/doctor';
+
+let pristine: PristineRig;
+
+beforeAll(async () => {
+  pristine = await makePristineRig('superworker-plugin-runtime-tpl-');
+});
+
+afterAll(() => {
+  pristine.cleanup();
+});
+
+function freshLab(prefix: string): PluginLab {
+  const lab = makeLab(prefix);
+  pristine.copyInto(lab.root);
+  return lab;
+}
 
 /**
  * Runtime tolerance for bad plugins, and the strict side of doctor: at runtime a bad plugin degrades
@@ -30,9 +47,8 @@ const GOOD_IMPL = [
 
 describe('runtime tolerance: a bad plugin degrades, the main flow is not burdened', () => {
   it('a plugin whose offer throws only costs itself: one warning, zero offers, and the good one still offers', async () => {
-    const lab = makeLab('superworker-plugin-runtime-');
+    const lab = freshLab('superworker-plugin-runtime-');
     try {
-      await lab.superworker.ledger.init();
       lab.plugin('broken', closeInsertDecl(), { 'impl.mjs': 'export function offer() { throw new Error("boom"); }\n' });
       lab.plugin('good', closeInsertDecl(), { 'impl.mjs': GOOD_IMPL });
       const paths = recordPaths(lab.root);
@@ -56,9 +72,8 @@ describe('runtime tolerance: a bad plugin degrades, the main flow is not burdene
   });
 
   it('an offer of the wrong shape (no title) is stopped before the graph is edited: one warning names the cell', async () => {
-    const lab = makeLab('superworker-plugin-runtime-');
+    const lab = freshLab('superworker-plugin-runtime-');
     try {
-      await lab.superworker.ledger.init();
       lab.plugin('shapeless', closeInsertDecl(), {
         'impl.mjs': 'export function offer() { return { spec_of: () => "x" }; }\n',
       });
@@ -82,9 +97,8 @@ describe('runtime tolerance: a bad plugin degrades, the main flow is not burdene
   });
 
   it('an offer answering {} (an empty object with no own keys) is skipped silently as "none this round", with no false warning', async () => {
-    const lab = makeLab('superworker-plugin-runtime-');
+    const lab = freshLab('superworker-plugin-runtime-');
     try {
-      await lab.superworker.ledger.init();
       lab.plugin('empty', closeInsertDecl(), { 'impl.mjs': 'export function offer() { return {}; }\n' });
       lab.plugin('good', closeInsertDecl(), { 'impl.mjs': GOOD_IMPL });
       const paths = recordPaths(lab.root);
@@ -108,9 +122,8 @@ describe('runtime tolerance: a bad plugin degrades, the main flow is not burdene
   });
 
   it('a check answering {} (an empty object with no own keys) is skipped silently as "none this round": no reasons, no warnings', async () => {
-    const lab = makeLab('superworker-plugin-runtime-');
+    const lab = freshLab('superworker-plugin-runtime-');
     try {
-      await lab.superworker.ledger.init();
       lab.plugin('emptygate', dispatchBlockDecl(), { 'impl.mjs': 'export function check() { return {}; }\n' });
       lab.plugin('speaking', dispatchBlockDecl(), {
         'impl.mjs': 'export function check() { return "not while tests are red"; }\n',
@@ -135,9 +148,8 @@ describe('runtime tolerance: a bad plugin degrades, the main flow is not burdene
   });
 
   it('a plugin with a broken declaration takes no part this round (no gate is asked), while an implementation without offer only earns a warning', async () => {
-    const lab = makeLab('superworker-plugin-runtime-');
+    const lab = freshLab('superworker-plugin-runtime-');
     try {
-      await lab.superworker.ledger.init();
       lab.plugin('baddecl', closeInsertDecl({ wat: 1 }), { 'impl.mjs': 'export function offer() { return null; }\n' });
       lab.plugin('doorless', closeInsertDecl(), { 'impl.mjs': 'export const nothing = 1;\n' });
       const paths = recordPaths(lab.root);
@@ -164,9 +176,8 @@ describe('runtime tolerance: a bad plugin degrades, the main flow is not burdene
 
 describe('the strict side of doctor: every fault is listed one by one', () => {
   it('zero plugins is a legal state: ok, and it names the scanned directory', async () => {
-    const lab = makeLab('superworker-plugin-doctor-');
+    const lab = freshLab('superworker-plugin-doctor-');
     try {
-      await lab.superworker.ledger.init();
       const report = await lab.superworker.conductor.doctor();
       expect(report.ok).toBe(true);
       const plugins = report.checks.find((check) => check.name === 'plugins')!;
@@ -178,9 +189,8 @@ describe('the strict side of doctor: every fault is listed one by one', () => {
   });
 
   it('healthy plugins: ok, and it says how many are installed', async () => {
-    const lab = makeLab('superworker-plugin-doctor-');
+    const lab = freshLab('superworker-plugin-doctor-');
     try {
-      await lab.superworker.ledger.init();
       lab.plugin('healthy', closeInsertDecl(), { 'impl.mjs': 'export function offer() { return null; }\n' });
       const report = await lab.superworker.conductor.doctor();
       expect(report.ok).toBe(true);
@@ -191,9 +201,8 @@ describe('the strict side of doctor: every fault is listed one by one', () => {
   });
 
   it('faults are listed one by one: a declaration problem, a load failure, a missing gate, a real question blowing up, a source missing its function', async () => {
-    const lab = makeLab('superworker-plugin-doctor-');
+    const lab = freshLab('superworker-plugin-doctor-');
     try {
-      await lab.superworker.ledger.init();
       lab.plugin('baddecl', closeInsertDecl({ wat: 1 }), { 'impl.mjs': 'export function offer() { return null; }\n' });
       lab.plugin('unloadable', closeInsertDecl(), { 'impl.mjs': 'export function({ (broken syntax\n' });
       lab.plugin('doorless', dispatchBlockDecl(), { 'impl.mjs': 'export const nothing = 1;\n' });
@@ -219,9 +228,8 @@ describe('the strict side of doctor: every fault is listed one by one', () => {
   });
 
   it('a real question answered in the wrong shape (check returning a number) is listed as well', async () => {
-    const lab = makeLab('superworker-plugin-doctor-');
+    const lab = freshLab('superworker-plugin-doctor-');
     try {
-      await lab.superworker.ledger.init();
       lab.plugin('numeric', dispatchBlockDecl(), { 'impl.mjs': 'export function check() { return 7; }\n' });
       const report = await lab.superworker.conductor.doctor();
       const detail = report.checks.find((check) => check.name === 'plugins')!.detail ?? '';
@@ -233,9 +241,8 @@ describe('the strict side of doctor: every fault is listed one by one', () => {
   });
 
   it('check answering {} or [] means "none this round" (every falsy answer treated the same way): doctor goes green, no false red', async () => {
-    const lab = makeLab('superworker-plugin-doctor-');
+    const lab = freshLab('superworker-plugin-doctor-');
     try {
-      await lab.superworker.ledger.init();
       lab.plugin('emptygate', dispatchBlockDecl(), { 'impl.mjs': 'export function check() { return {}; }\n' });
       // The second plugin brings its own knob name: two knobs colliding is another fault (the
       // conflicts check reports it), so it is kept out of this case.
@@ -255,9 +262,8 @@ describe('the strict side of doctor: every fault is listed one by one', () => {
   });
 
   it('asynchronous implementations are asked for real too: a plugin whose offer always rejects makes doctor go red, with no under-reporting', async () => {
-    const lab = makeLab('superworker-plugin-doctor-');
+    const lab = freshLab('superworker-plugin-doctor-');
     try {
-      await lab.superworker.ledger.init();
       lab.plugin('asyncrejector', closeInsertDecl(), {
         'impl.mjs': 'export function offer() { return Promise.reject(new Error("async boom")); }\n',
       });
@@ -272,9 +278,8 @@ describe('the strict side of doctor: every fault is listed one by one', () => {
   });
 
   it('an asynchronous check answering with a reason sentence: a runtime-legal answer, so doctor goes green, no false red', async () => {
-    const lab = makeLab('superworker-plugin-doctor-');
+    const lab = freshLab('superworker-plugin-doctor-');
     try {
-      await lab.superworker.ledger.init();
       lab.plugin('asyncgate', dispatchBlockDecl(), {
         'impl.mjs': 'export async function check() { return "tests are red, fix them first"; }\n',
       });
@@ -289,9 +294,8 @@ describe('the strict side of doctor: every fault is listed one by one', () => {
   });
 
   it('a rejected async check reports "raised" rather than a false shape error, and the rejected Promise is caught', async () => {
-    const lab = makeLab('superworker-plugin-doctor-');
+    const lab = freshLab('superworker-plugin-doctor-');
     try {
-      await lab.superworker.ledger.init();
       lab.plugin('asyncgateboom', dispatchBlockDecl(), {
         'impl.mjs': 'export function check() { return Promise.reject(new Error("gate async boom")); }\n',
       });
@@ -307,9 +311,8 @@ describe('the strict side of doctor: every fault is listed one by one', () => {
   });
 
   it('a skill disagreeing in two ways: a named method has no skill of its own, and one skill name is carried by two plugins', async () => {
-    const lab = makeLab('superworker-plugin-doctor-');
+    const lab = freshLab('superworker-plugin-doctor-');
     try {
-      await lab.superworker.ledger.init();
       const decl = closeInsertDecl({
         metrics: { pool_size: { line: 'plugin_on', tag: 'p:pool', method: 'superworker-repair' } },
       });
@@ -334,9 +337,8 @@ describe('the strict side of doctor: every fault is listed one by one', () => {
   });
 
   it('a knob colliding with a built-in setting name: the built-in cell stays in place, and doctor reports that line', async () => {
-    const lab = makeLab('superworker-plugin-doctor-');
+    const lab = freshLab('superworker-plugin-doctor-');
     try {
-      await lab.superworker.ledger.init();
       lab.plugin('shadow', closeInsertDecl({
         knobs: {
           max_agents: { kind: 'integer', default: 2, summary: 'shadowing builtin' },
@@ -368,9 +370,8 @@ describe('the strict side of doctor: every fault is listed one by one', () => {
 
 describe('the listing side of doctor: one block per installed plugin, all of it read off the declaration', () => {
   it('the parents it requires, methods, sources, commands and skills are each on the block by item name, and a plugin declaring none prints none of them', async () => {
-    const lab = makeLab('superworker-plugin-listing-');
+    const lab = freshLab('superworker-plugin-listing-');
     try {
-      await lab.superworker.ledger.init();
       // One plugin carrying every item a declaration can hold, and one carrying nothing but its name: the
       // listing answers "how does this plugin work" without running any of it, so an empty block stays empty.
       lab.plugin('lister', {
@@ -424,9 +425,8 @@ describe('the listing side of doctor: one block per installed plugin, all of it 
 
 describe('the offer contract is the shape the core uses: nothing beside it is carried or interpreted', () => {
   it('an offer carrying extra cells lands unchanged: no stripping, no warning, and the landed insertion has no such cell', async () => {
-    const lab = makeLab('superworker-plugin-runtime-');
+    const lab = freshLab('superworker-plugin-runtime-');
     try {
-      await lab.superworker.ledger.init();
       lab.plugin('talker', closeInsertDecl(), {
         'impl.mjs': [
           'const SPEC = "# talker spec\\n";',
@@ -470,9 +470,8 @@ describe('the offer contract is the shape the core uses: nothing beside it is ca
 
 describe('one tolerance for "none this round": the timing reads what doctor reads', () => {
   it('an offer answering an empty table is silent at the real timing (doctor already reads it as "none")', async () => {
-    const lab = makeLab('superworker-plugin-runtime-');
+    const lab = freshLab('superworker-plugin-runtime-');
     try {
-      await lab.superworker.ledger.init();
       lab.plugin('listy', closeInsertDecl(), { 'impl.mjs': 'export function offer() { return []; }\n' });
       const warnings: string[] = [];
       const folders = (await loadPlugins(join(lab.root, 'plugins'))).folders;
@@ -512,9 +511,8 @@ describe('the door a declaration names is read off the one DOORS table', () => {
 
 describe('one assembly is one picture of the round', () => {
   it('the usable set is worked out once: a round does not re-validate every folder at every door', async () => {
-    const lab = makeLab('superworker-plugin-runtime-');
+    const lab = freshLab('superworker-plugin-runtime-');
     try {
-      await lab.superworker.ledger.init();
       const folder = lab.plugin('healthy', closeInsertDecl({
         files: ['tools/extra.mjs'],
       }), {

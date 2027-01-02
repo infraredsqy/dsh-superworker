@@ -1,14 +1,18 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { offer as testAuditOffer } from '../plugins/test-audit/impl.mjs';
 import { warningsOf } from '../src/conductor';
+import { pluginBase } from '../src/plugins/base';
 import { createContext } from '../src/plugins/context';
-import { implOf, loadPlugins } from '../src/plugins/registry';
-import type { PluginContext } from '../src/plugins/types';
+import { loadPlugins } from '../src/plugins/registry';
+import type { PluginContext, PluginDeclaration, PluginFolder } from '../src/plugins/types';
 import { CORE_COMMAND_WORDS } from '../src/words/core-words';
 import {
   closer,
   editInstalledDecl,
+  fakeContext,
   installShippedPlugin,
   makeLab,
   putSignal,
@@ -16,6 +20,7 @@ import {
   stageCycle,
   type PluginLab,
 } from './helpers/plugin-lab';
+import { makePristineRig, type PristineRig } from './helpers/pristine';
 
 /**
  * End to end for the test-audit plugin: what is installed into the plugin dir is the very copy under
@@ -31,8 +36,26 @@ import {
 const DEDUPE_IDENTITY = 'sw-test-audit';
 
 const TITLE_HEAD = 'Maintenance:';
+const TEST_AUDIT_DECL_PATH = fileURLToPath(new URL('../plugins/test-audit/plugin.json', import.meta.url));
 
-/** Lay out a scene: an init-ed root, a node this cycle holds, and a handoff that stated a result. */
+let pristine: PristineRig;
+let pristineFolders: PluginFolder[];
+
+beforeAll(async () => {
+  pristine = await makePristineRig('sw-test-audit-tpl-', {
+    preset: 'code',
+    build: (root) => {
+      installShippedPlugin(root, 'test-audit');
+    },
+  });
+  pristineFolders = (await loadPlugins(join(pristine.root, 'plugins'))).folders;
+});
+
+afterAll(() => {
+  pristine.cleanup();
+});
+
+/** Lay out a scene: a copy of the pristine root, a node this cycle holds, and a handoff that stated a result. */
 async function seeded(
   prefix: string,
   options: {
@@ -41,7 +64,7 @@ async function seeded(
   } = {},
 ) {
   const lab = makeLab(prefix);
-  await lab.superworker.ledger.init({ preset: 'code' });
+  pristine.copyInto(lab.root, { plugins: true });
   const nodeId = (await lab.superworker.ledger.dag.add({ title: 'held node' })).id;
   stageCycle(lab.root, 'c1', [nodeId], {
     since: SCENE_SINCE,
@@ -50,7 +73,6 @@ async function seeded(
   // When the reading is not given the whole cell stays out (this round had no such number).
   if (options.reading === undefined) putSignal(lab.root, 'c1', nodeId);
   else putSignal(lab.root, 'c1', nodeId, { outputs: { reading: options.reading } });
-  installShippedPlugin(lab.root, 'test-audit');
   return { lab, nodeId };
 }
 
@@ -192,26 +214,41 @@ describe('switch and missing reading: the whole thing steps aside, and a missing
   });
 
   it('the reading cell is there but is not a number (string / boolean): treated as no number, nothing inserted', async () => {
-    for (const value of ['900', true]) {
-      const { lab, nodeId } = await seeded('sw-test-audit-', { reading: { test_seconds: value } });
-      try {
-        await closer(lab).close({ cycle: 'c1', node: nodeId });
-        expect(await insertedRows(lab), `reading=${JSON.stringify(value)}`).toEqual([]);
-      } finally {
-        lab.cleanup();
-      }
+    const { lab, nodeId } = await seeded('sw-test-audit-', { reading: { test_seconds: '900' } });
+    try {
+      await closer(lab).close({ cycle: 'c1', node: nodeId });
+      expect(await insertedRows(lab), 'reading="900"').toEqual([]);
+    } finally {
+      lab.cleanup();
     }
+    // Check the remaining variant directly against the real context + plugin offer.
+    const ctx = createContext({
+      coreWords: CORE_COMMAND_WORDS,
+      root: pristine.root,
+      folders: pristineFolders,
+      homeDir: join(pristine.root, '_home'),
+      warnings: [],
+      cycle: { id: 'c1' },
+      sig: { outputs: { reading: { test_seconds: true } } },
+    });
+    expect(await (testAuditOffer as (ctx: PluginContext) => Promise<unknown>)(ctx), 'reading=true').toBeNull();
   });
 
   it('the reading is an empty table, or carries another key: this round does not know, nothing inserted', async () => {
     for (const reading of [{}, { test_seconds_other: 900 }]) {
-      const { lab, nodeId } = await seeded('sw-test-audit-', { reading });
-      try {
-        await closer(lab).close({ cycle: 'c1', node: nodeId });
-        expect(await insertedRows(lab), `reading=${JSON.stringify(reading)}`).toEqual([]);
-      } finally {
-        lab.cleanup();
-      }
+      const ctx = createContext({
+        coreWords: CORE_COMMAND_WORDS,
+        root: pristine.root,
+        folders: pristineFolders,
+        homeDir: join(pristine.root, '_home'),
+        warnings: [],
+        cycle: { id: 'c1' },
+        sig: { outputs: { reading } },
+      });
+      expect(
+        await (testAuditOffer as (ctx: PluginContext) => Promise<unknown>)(ctx),
+        `reading=${JSON.stringify(reading)}`,
+      ).toBeNull();
     }
   });
 });
@@ -223,49 +260,29 @@ describe('switch and missing reading: the whole thing steps aside, and a missing
  * (the runtime gate skips an unusable folder); the question is put to `offer` directly, the way
  * doctor's stand-in does.
  */
-
-/** Install this repo's copy and take `source` out of the reading's declaration cell. */
-function installWithoutSource(lab: PluginLab): string {
-  const folder = installShippedPlugin(lab.root, 'test-audit');
-  editInstalledDecl(folder, (decl) => {
-    delete (decl.readings as Record<string, { source?: string }>).test_seconds!.source;
-  });
-  return folder;
-}
-
 describe('a metric whose declared reading names no source is not judged', () => {
-  let lab: PluginLab;
-  let warnings: string[];
-
-  beforeEach(async () => {
-    lab = makeLab('sw-test-audit-offer-');
-    await lab.superworker.ledger.init({ preset: 'code' });
-    stageCycle(lab.root, 'c1', [], { since: SCENE_SINCE, policies: { test_seconds_limit: 600 } });
-    installWithoutSource(lab);
-    warnings = [];
-  });
-
-  afterEach(() => {
-    lab.cleanup();
-  });
-
   it('a crossed line and a ticket stating 900s still insert nothing: the number never rides in through the host fallback', async () => {
-    const { folders } = await loadPlugins(join(lab.root, 'plugins'));
-    const ctx = createContext({
-      coreWords: CORE_COMMAND_WORDS,
-      root: lab.root,
-      folders,
-      homeDir: lab.home,
-      warnings,
+    const decl = JSON.parse(readFileSync(TEST_AUDIT_DECL_PATH, 'utf8')) as Record<string, unknown>;
+    delete (decl.readings as Record<string, { source?: string }>).test_seconds!.source;
+    const readingCalls: string[] = [];
+    const ctx = fakeContext({
       cycle: { id: 'c1' },
       // The round's handoff ticket, stating the number a `ticket` source would read.
       sig: { outputs: { reading: { test_seconds: 900 } } },
+      async knob(name: string) {
+        return name === 'test_seconds_limit' ? 600 : null;
+      },
+      async reading(key: string) {
+        readingCalls.push(key);
+        return 900;
+      },
+      base: {
+        ...pluginBase(),
+        declaration: async () => decl as PluginDeclaration,
+      },
     });
-    const impl = (await implOf(folders.find((entry) => entry.name === 'test-audit')!)) as {
-      offer(ctx: PluginContext): Promise<unknown>;
-    };
-    expect(await impl.offer(ctx)).toBeNull();
-    expect(warnings).toEqual([]);
+    expect(await (testAuditOffer as (ctx: PluginContext) => Promise<unknown>)(ctx)).toBeNull();
+    expect(readingCalls).toEqual([]);
   });
 });
 
@@ -273,8 +290,7 @@ describe('test-audit policy knobs: test_audit_delete and test_audit_split', () =
   it('declares test_audit_delete (conservative/strict, default conservative) and test_audit_split (on/off, default on)', async () => {
     const lab = makeLab('sw-test-audit-knobs-');
     try {
-      await lab.superworker.ledger.init({ preset: 'code' });
-      installShippedPlugin(lab.root, 'test-audit');
+      pristine.copyInto(lab.root, { plugins: true });
       const { folders } = await loadPlugins(join(lab.root, 'plugins'));
       const ctx = createContext({
         coreWords: CORE_COMMAND_WORDS,

@@ -1,7 +1,7 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { warningsOf } from '../src/conductor';
 import { open, type Superworker } from '../src/open';
 import { dismissPluginEvent, readPluginEvents, recordPluginEvent } from '../src/plugin-events';
@@ -10,6 +10,7 @@ import type { HostPreflightProbe } from '../src/preflight';
 import { readRelayFaults } from '../src/relay-faults';
 import type { PluginEventInput } from '../src/plugin-events';
 import { makeLab, ROUTED_INSERT_IMPL, SCENE_SINCE, stageCycle, trioDecl, type PluginLab } from './helpers/plugin-lab';
+import { makePristineRig, type PristineRig } from './helpers/pristine';
 import { rejection } from './helpers/rejection';
 
 /**
@@ -38,31 +39,51 @@ interface Scene {
   readonly probe: { up: boolean };
 }
 
+let pristine: PristineRig;
+let templateClosed: string[];
+
+beforeAll(async () => {
+  pristine = await makePristineRig('superworker-plugin-events-tpl-', {
+    build: async (root, superworker) => {
+      const folder = join(root, 'plugins', 'router');
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, 'plugin.json'), JSON.stringify(trioDecl({}, { plugin_on_offline: { default: 'skip' } }), null, 2), 'utf8');
+      writeFileSync(join(folder, 'impl.mjs'), ROUTED_INSERT_IMPL, 'utf8');
+      templateClosed = [
+        (await superworker.ledger.dag.add({ title: 'closed one' })).id,
+        (await superworker.ledger.dag.add({ title: 'closed two' })).id,
+      ];
+      stageCycle(root, 'c1', templateClosed, { since: SCENE_SINCE });
+      for (const id of templateClosed) {
+        await superworker.conductor.handoff({ cycle: 'c1', node: id, status: 'completed', summary: 'done', outputs: {} });
+      }
+      const configPath = join(root, '.superworker', 'config.json');
+      const held = existsSync(configPath) ? JSON.parse(readFileSync(configPath, 'utf8')) as Record<string, unknown> : {};
+      writeFileSync(configPath, JSON.stringify({
+        ...held,
+        plugin_host: 'remote-a',
+        plugin_model: { 'remote-a': 'p/remote-a' },
+      }, null, 2), 'utf8');
+    },
+  });
+});
+
+afterAll(() => {
+  pristine.cleanup();
+});
+
 /** One init-ed project with a routed-insert plugin and two ticketed nodes ready to close in turn. */
 async function scene(prefix: string, policy: 'skip' | 'fallback'): Promise<Scene> {
   const lab = makeLab(prefix);
-  await lab.superworker.ledger.init();
-  // The same routed-insert plugin the routing suite routes on, with the one cell that answers
-  // differently here — the offline policy's factory word — overwritten.
-  lab.plugin('router', trioDecl({}, { plugin_on_offline: { default: policy } }), { 'impl.mjs': ROUTED_INSERT_IMPL });
-  const closed = [
-    (await lab.superworker.ledger.dag.add({ title: 'closed one' })).id,
-    (await lab.superworker.ledger.dag.add({ title: 'closed two' })).id,
-  ];
-  stageCycle(lab.root, 'c1', closed, { since: SCENE_SINCE });
-  for (const id of closed) {
-    await lab.superworker.conductor.handoff({ cycle: 'c1', node: id, status: 'completed', summary: 'done', outputs: {} });
+  pristine.copyInto(lab.root, { plugins: true });
+  if (policy === 'fallback') {
+    const configPath = join(lab.root, '.superworker', 'config.json');
+    const held = JSON.parse(readFileSync(configPath, 'utf8')) as Record<string, unknown>;
+    writeFileSync(configPath, JSON.stringify({ ...held, plugin_on_offline: 'fallback' }, null, 2), 'utf8');
   }
   const probe = { up: false };
   const superworker = open(lab.root, { drivingHost: 'dsh', preflightHost: flippingProbe(probe) });
-  const configPath = join(lab.root, '.superworker', 'config.json');
-  const held = existsSync(configPath) ? JSON.parse(readFileSync(configPath, 'utf8')) as Record<string, unknown> : {};
-  writeFileSync(configPath, JSON.stringify({
-    ...held,
-    plugin_host: 'remote-a',
-    plugin_model: { 'remote-a': 'p/remote-a' },
-  }, null, 2), 'utf8');
-  return { lab, superworker, closed, probe };
+  return { lab, superworker, closed: [...templateClosed], probe };
 }
 
 const tempDirs: string[] = [];

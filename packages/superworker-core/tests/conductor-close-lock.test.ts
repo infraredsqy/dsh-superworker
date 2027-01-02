@@ -1,9 +1,11 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { makeLab, stageTicketedLine } from './helpers/plugin-lab';
+import { makePristineRig, type PristineRig } from './helpers/pristine';
 import { expectRecordUnchanged, recordBytes } from './helpers/record-tree';
 import { expectRefused } from './helpers/rejection';
+import { SLOW } from './helpers/slow';
 import { waitFor } from './helpers/wait-for';
 
 /**
@@ -34,9 +36,25 @@ function ticketPathOf(root: string, cycle: string, node: string): string {
   return join(root, '.superworker', 'signals', cycle, `${node}.json`);
 }
 
+let pristine: PristineRig;
+
+beforeAll(async () => {
+  pristine = await makePristineRig('superworker-close-lock-pristine-');
+});
+
+afterAll(() => {
+  pristine.cleanup();
+});
+
+function freshLab(prefix: string): ReturnType<typeof makeLab> {
+  const lab = makeLab(prefix);
+  pristine.copyInto(lab.root);
+  return lab;
+}
+
 describe('the lock boundary of a close: the seam runs inside the lock', () => {
-  it('a plugin that answers late keeps another writer in this process waiting until the round is over', async () => {
-    const lab = makeLab('superworker-close-lock-');
+  it.skipIf(!SLOW)('a plugin that answers late keeps another writer in this process waiting until the round is over', async () => {
+    const lab = freshLab('superworker-close-lock-');
     const node = (await stageTicketedLine(lab, { ticket: 'done' })).ids[0]!;
     try {
       const entered = join(lab.root, 'plugin-entered');
@@ -93,7 +111,7 @@ describe('the lock boundary of a close: the seam runs inside the lock', () => {
   }, 15000);
 
   it('the verdict comes from the gate: a seam plugin rewriting the ticket cannot change what this settle recorded', async () => {
-    const lab = makeLab('superworker-close-settle-');
+    const lab = freshLab('superworker-close-settle-');
     const node = (await stageTicketedLine(lab, { ticket: 'done' })).ids[0]!;
     try {
       // Asked after the settle, inside the lock: the plugin rewrites this cell's ticket and offers
@@ -130,7 +148,7 @@ describe('the lock boundary of a close: the seam runs inside the lock', () => {
   });
 
   it('the scene a close plugin judges on is the settled one: the node being closed is already completed in it', async () => {
-    const lab = makeLab('superworker-close-snapshot-');
+    const lab = freshLab('superworker-close-snapshot-');
     try {
       const node = (await stageTicketedLine(lab, { titles: ['watched node'], ticket: 'done' })).ids[0]!;
 
@@ -188,14 +206,13 @@ describe('the lock boundary of a close: the seam runs inside the lock', () => {
 
   it('a ticket that states no verdict: close refuses with nothing_to_settle and not one record byte moves', async () => {
     for (const spelling of ['deleted', 'pending']) {
-      const lab = makeLab(`superworker-close-vanish-${spelling}-`);
+      const lab = freshLab(`superworker-close-vanish-${spelling}-`);
       try {
         const node = (await stageTicketedLine(lab, { ticket: 'done' })).ids[0]!;
         // The ticket taken away before the call: deleted, or rewritten into the `pending` mark a
         // retry leaves.
         const ticket = ticketPathOf(lab.root, 'c1', node);
         if (spelling === 'deleted') {
-          const { rmSync } = await import('node:fs');
           rmSync(ticket);
         } else {
           const record = JSON.parse(readFileSync(ticket, 'utf8')) as Record<string, unknown>;

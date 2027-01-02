@@ -55,11 +55,12 @@ const ENDPOINTS = [
   'consultInit',
 ]
 
-const wired = await Promise.all([
-  import('@deepseek-ai/cordis').then(() => true, () => false),
-  import('@deepseek-ai/dsh-api-gateway').then(() => true, () => false),
-  import('@deepseek-ai/dsh-typert-registry').then(() => true, () => false),
-]).then((flags) => flags.every(Boolean))
+const [cordisMod, gatewayMod, registryMod] = await Promise.all([
+  import('@deepseek-ai/cordis').catch(() => null),
+  import('@deepseek-ai/dsh-api-gateway').catch(() => null),
+  import('@deepseek-ai/dsh-typert-registry').catch(() => null),
+])
+const wired = Boolean(cordisMod && gatewayMod && registryMod)
 
 /* The shipped plugins' own declaration table is static for the whole file: read it once. */
 const knobsDeclared = declaredKnobs()
@@ -193,9 +194,9 @@ async function writeRig() {
  * for all three. `agents` hands the opener its registry.
  */
 async function liveGateway(workspace, { records = workspace, sandbox = workspace, agents, port } = {}) {
-  const { Context } = await import('@deepseek-ai/cordis')
-  const { TypertGatewayService } = await import('@deepseek-ai/dsh-api-gateway')
-  const { TypertRegistry } = await import('@deepseek-ai/dsh-typert-registry')
+  const { Context } = cordisMod
+  const { TypertGatewayService } = gatewayMod
+  const { TypertRegistry } = registryMod
 
   const ctx = new Context()
   /* The wiring here is its own: this is a live gateway over a real directory on disk, so `list`

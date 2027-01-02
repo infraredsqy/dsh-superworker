@@ -7,7 +7,8 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { answer, open } from 'superworker-core'
@@ -38,12 +39,17 @@ function toolOver(workspaceRoot) {
   return listed[0]
 }
 
-/** A temp superworker project with the given node titles on the graph. */
+/** A temp superworker project with the given node titles on the graph (written directly to ideas.json for speed). */
 async function projectWith(titles) {
   const root = mkdtempSync(join(tmpdir(), 'superworker-tool-answer-'))
   const superworker = open(root)
   await superworker.ledger.init()
-  for (const title of titles) await superworker.ledger.dag.add({ title })
+  const now = '2026-01-01T00:00:00.000000Z'
+  const nodes = {}
+  for (const title of titles) {
+    nodes[randomUUID()] = { title, status: 'todo', mode: 'auto', dependencies: [], created_at: now, updated_at: now }
+  }
+  writeFileSync(join(root, '.superworker', 'ideas.json'), JSON.stringify({ nodes }))
   return {
     root,
     done() {

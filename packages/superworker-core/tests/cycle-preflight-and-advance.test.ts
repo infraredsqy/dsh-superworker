@@ -1,12 +1,24 @@
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { SimulatedExecutor } from '../src/executor';
 import { open } from '../src/open';
 import { recordRouteSession } from '../src/sessions';
 import { answer } from '../src/words/router';
+import { makePristineRig, type PristineRig } from './helpers/pristine';
 import { makeTempRoots } from './helpers/temp-roots';
 
 const roots = makeTempRoots();
+let pristine: PristineRig;
+
+beforeAll(async () => {
+  pristine = await makePristineRig('sw-preflight-pristine-');
+});
+
+function freshProjectRoot(prefix: string): string {
+  const root = pristine.fresh(prefix);
+  roots.keep(root);
+  return root;
+}
 
 function tempRoot(prefix: string): string {
   return roots.make(prefix);
@@ -16,12 +28,15 @@ afterEach(() => {
   roots.cleanup();
 });
 
+afterAll(() => {
+  pristine.cleanup();
+});
+
 describe('advance per-cell isolation', () => {
   it('continues dispatching ready siblings when one cell throws in a parallel wave', async () => {
-    const root = tempRoot('sw-advance-iso-');
+    const root = freshProjectRoot('sw-advance-iso-');
     const homeDir = tempRoot('sw-home-iso-');
     const setup = open(root, { homeDir });
-    await setup.ledger.init();
     const n1 = await setup.ledger.dag.add({ title: 'Node 1' });
     const n2 = await setup.ledger.dag.add({ title: 'Node 2' });
     const n3 = await setup.ledger.dag.add({ title: 'Node 3' });
@@ -47,10 +62,9 @@ describe('advance per-cell isolation', () => {
   });
 
   it('surfaces failures in advance --json and exits 3 when every cell in the wave fails', async () => {
-    const root = tempRoot('sw-advance-cli-');
+    const root = freshProjectRoot('sw-advance-cli-');
     const homeDir = tempRoot('sw-home-cli-');
     const setup = open(root, { homeDir });
-    await setup.ledger.init();
     const n1 = await setup.ledger.dag.add({ title: 'Only node' });
     await setup.ledger.cycles.start({
       id: 'solo',
@@ -75,10 +89,9 @@ describe('advance per-cell isolation', () => {
 
 describe('cycle preflight', () => {
   it('groups unfinished nodes by resolved host, reads each group the route its own host serves, and runs the injected probe', async () => {
-    const root = tempRoot('sw-preflight-');
+    const root = freshProjectRoot('sw-preflight-');
     const homeDir = tempRoot('sw-home-preflight-');
     const setup = open(root, { homeDir });
-    await setup.ledger.init();
 
     const dshNode = await setup.ledger.dag.add({ title: 'DSH node' });
     const agNode = await setup.ledger.dag.add({ title: 'AG node' });
@@ -146,11 +159,10 @@ describe('cycle preflight', () => {
   });
 
   it('warns when review_auto is on without fork capability, clears when cycle review_auto is off, and passes when fork is supported', async () => {
-    const root = tempRoot('sw-preflight-review-');
+    const root = freshProjectRoot('sw-preflight-review-');
     const homeDir = tempRoot('sw-home-preflight-review-');
     const pluginsDir = fileURLToPath(new URL('../plugins', import.meta.url));
     const setup = open(root, { homeDir, pluginsDir });
-    await setup.ledger.init();
 
     const n1 = await setup.ledger.dag.add({ title: 'Pending work' });
     await setup.ledger.cycles.start({ id: 'rev-warn', title: 'Review preflight', nodes: [n1.id] });

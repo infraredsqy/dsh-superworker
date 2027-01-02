@@ -1,12 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { collectGates, collectOffers } from '../src/plugins/host';
 import { CORE_COMMAND_WORDS } from '../src/words/core-words';
 import { createContext } from '../src/plugins/context';
 import type { PluginContext } from '../src/plugins/types';
 import { loadPlugins } from '../src/plugins/registry';
 import { readGraphSnapshot } from '../src/graph';
+import { recordPaths } from '../src/paths';
 import { join } from 'node:path';
 import { makeLab, type PluginLab } from './helpers/plugin-lab';
+import { makePristineRig, type PristineRig } from './helpers/pristine';
 
 /**
  * The dependency: a declaration's `requires` names parent plugins, and the host gate holds the door
@@ -67,6 +69,22 @@ function kitPlugin(lab: PluginLab, name = 'kit', knob = 'kit_on', value = 'on'):
   }, { 'impl.mjs': '' });
 }
 
+let pristine: PristineRig;
+
+beforeAll(async () => {
+  pristine = await makePristineRig('superworker-requires-pristine-');
+});
+
+afterAll(() => {
+  pristine.cleanup();
+});
+
+function freshLab(prefix: string): PluginLab {
+  const lab = makeLab(prefix);
+  pristine.copyInto(lab.root);
+  return lab;
+}
+
 async function doorsOnRound(
   lab: PluginLab,
   ask: typeof collectOffers,
@@ -80,7 +98,7 @@ async function doorsOnRound(
     homeDir: lab.home,
     warnings,
     cycle: { id: 'c1' },
-    dag: await readGraphSnapshot((await import('../src/paths')).recordPaths(lab.root)),
+    dag: await readGraphSnapshot(recordPaths(lab.root)),
   });
   return doorsWithCtx(folders, ask, ctx, warnings);
 }
@@ -105,9 +123,8 @@ async function doorsWithCtx(
 
 describe('requires: the dependency holds the door', () => {
   it('a child with the parent installed and on fires; with no requires at all it fires on its own merits', async () => {
-    const lab = makeLab('superworker-requires-on-');
+    const lab = freshLab('superworker-requires-on-');
     try {
-      await lab.superworker.ledger.init();
       lab.cycle('c1', []);
       kitPlugin(lab);
       closeInsertPlugin(lab, 'child', ['kit']);
@@ -121,9 +138,8 @@ describe('requires: the dependency holds the door', () => {
   });
 
   it('a parent that is not installed keeps the child silent — no offer, no warning', async () => {
-    const lab = makeLab('superworker-requires-absent-');
+    const lab = freshLab('superworker-requires-absent-');
     try {
-      await lab.superworker.ledger.init();
       lab.cycle('c1', []);
       closeInsertPlugin(lab, 'child', ['kit']);
       const { names, warnings } = await doorsOnRound(lab, collectOffers);
@@ -135,9 +151,8 @@ describe('requires: the dependency holds the door', () => {
   });
 
   it('a parent whose declaration is broken keeps the child silent the same way', async () => {
-    const lab = makeLab('superworker-requires-broken-');
+    const lab = freshLab('superworker-requires-broken-');
     try {
-      await lab.superworker.ledger.init();
       lab.cycle('c1', []);
       // A switch default not of its kind is a broken cell: the plugin is unusable, and an unusable
       // parent is no parent.
@@ -152,9 +167,8 @@ describe('requires: the dependency holds the door', () => {
   });
 
   it('the parent switch is read through the chain: off at the project layer, on again when it is unset', async () => {
-    const lab = makeLab('superworker-requires-narrow-');
+    const lab = freshLab('superworker-requires-narrow-');
     try {
-      await lab.superworker.ledger.init();
       lab.cycle('c1', []);
       kitPlugin(lab);
       closeInsertPlugin(lab, 'child', ['kit']);
@@ -170,9 +184,8 @@ describe('requires: the dependency holds the door', () => {
   });
 
   it('a parent with no enable_knob of its own is always on (its mere presence satisfies the dependency)', async () => {
-    const lab = makeLab('superworker-requires-noswitch-');
+    const lab = freshLab('superworker-requires-noswitch-');
     try {
-      await lab.superworker.ledger.init();
       lab.cycle('c1', []);
       lab.plugin('kit', { name: 'kit', summary: 'no switch here' }, { 'impl.mjs': '' });
       closeInsertPlugin(lab, 'child', ['kit']);
@@ -184,9 +197,8 @@ describe('requires: the dependency holds the door', () => {
   });
 
   it('the block gate is held by the same dependency: no parent, no reason sentence', async () => {
-    const lab = makeLab('superworker-requires-block-');
+    const lab = freshLab('superworker-requires-block-');
     try {
-      await lab.superworker.ledger.init();
       lab.cycle('c1', []);
       dispatchBlockPlugin(lab, 'warden', ['kit']);
       const blocked = await doorsOnRound(lab, collectGates);
@@ -200,9 +212,8 @@ describe('requires: the dependency holds the door', () => {
   });
 
   it('the dependency is transitive: an ancestor whose switch reads off keeps the grandchild silent too', async () => {
-    const lab = makeLab('superworker-requires-multi-off-');
+    const lab = freshLab('superworker-requires-multi-off-');
     try {
-      await lab.superworker.ledger.init();
       lab.cycle('c1', []);
       // leaf → mid → kit: the kit's switch off is the grandparent's doing, and both descendants stay silent.
       kitPlugin(lab);
@@ -218,9 +229,8 @@ describe('requires: the dependency holds the door', () => {
   });
 
   it('the transitive gate follows the chain back on: unset the ancestor and the whole line fires', async () => {
-    const lab = makeLab('superworker-requires-multi-on-');
+    const lab = freshLab('superworker-requires-multi-on-');
     try {
-      await lab.superworker.ledger.init();
       lab.cycle('c1', []);
       kitPlugin(lab);
       closeInsertPlugin(lab, 'mid', ['kit']);
@@ -238,9 +248,8 @@ describe('requires: the dependency holds the door', () => {
   });
 
   it('a grandparent that is not installed keeps the grandchild silent the same way', async () => {
-    const lab = makeLab('superworker-requires-multi-absent-');
+    const lab = freshLab('superworker-requires-multi-absent-');
     try {
-      await lab.superworker.ledger.init();
       lab.cycle('c1', []);
       // mid names a parent no folder carries: mid is silent, and leaf stands behind mid's missing
       // ancestor.
@@ -255,9 +264,8 @@ describe('requires: the dependency holds the door', () => {
   });
 
   it('a mutual requires pair ends the walk after one pass: the round answers, it does not hang', async () => {
-    const lab = makeLab('superworker-requires-cycle-');
+    const lab = freshLab('superworker-requires-cycle-');
     try {
-      await lab.superworker.ledger.init();
       lab.cycle('c1', []);
       // The closed set refuses a self-reference, not a pair, so the walk must keep the round
       // finite; with both switches on, both fire.
@@ -274,8 +282,6 @@ describe('requires: the dependency holds the door', () => {
   it('the parent question is asked first: a closed dependency keeps the child switch from warning', async () => {
     const lab = makeLab('superworker-requires-order-');
     try {
-      await lab.superworker.ledger.init();
-      lab.cycle('c1', []);
       kitPlugin(lab);
       closeInsertPlugin(lab, 'child', ['kit']);
       // The staged context: the parent's switch reads off, the child's own switch cannot be read
@@ -300,8 +306,6 @@ describe('requires: the dependency holds the door', () => {
   it('with the parent holding, an unreadable own switch is the one line, and it names the child', async () => {
     const lab = makeLab('superworker-requires-order-warn-');
     try {
-      await lab.superworker.ledger.init();
-      lab.cycle('c1', []);
       kitPlugin(lab);
       closeInsertPlugin(lab, 'child', ['kit']);
       const ctx = {

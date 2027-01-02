@@ -688,7 +688,7 @@ test('Shared sheets live once per language under a plugin\'s own shared home, an
         const at = `${relative(plugins, doc)} -> ${link}`
         assert.ok(existsSync(target), `${at}: does not resolve on disk`)
         assert.ok(canonical.has(name), `${at}: no canonical ${name} for ${lang} anywhere`)
-        assert.deepEqual(readFileSync(target), readFileSync(canonical.get(name)), `${at}: not the canonical ${name} bytes`)
+        assert.ok(readFileSync(target).equals(readFileSync(canonical.get(name))), `${at}: not the canonical ${name} bytes`)
       }
     }
     assert.ok(judged > 0, `${lang}: the scan found no shared links at all — the scanner, not the disk, would be lying`)

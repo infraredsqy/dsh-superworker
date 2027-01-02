@@ -1,7 +1,6 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { SimulatedExecutor } from '../src/executor';
 import { messageOf } from '../src/fs-helpers';
 import { warningsOf } from '../src/conductor';
@@ -11,6 +10,7 @@ import { promptTextOf } from '../src/planner';
 import { answer } from '../src/words/router';
 import type { HostModelsReading } from '../src/hosts/types';
 import { putSignal, stageTicketedLine } from './helpers/plugin-lab';
+import { makePristineRig, type PristineRig } from './helpers/pristine';
 
 /**
  * The rehearsal (`dispatchPreview`) judges a cell exactly the way the real dispatch does: the same
@@ -33,24 +33,38 @@ interface Scene {
 }
 
 const scenes: Scene[] = [];
+let pristine: PristineRig;
+let stagedNodeId: string;
+
+beforeAll(async () => {
+  pristine = await makePristineRig('sw-readiness-pristine-', {
+    build: async (_root, sw) => {
+      const { ids } = await stageTicketedLine({ superworker: sw }, { cycle: 'c1', claim: 'held' });
+      stagedNodeId = ids[0]!;
+    },
+  });
+});
 
 afterEach(() => {
   for (const scene of scenes.splice(0)) scene.cleanup();
 });
 
-async function makeScene(prefix: string): Promise<Scene> {
-  const root = mkdtempSync(join(tmpdir(), prefix));
+afterAll(() => {
+  pristine.cleanup();
+});
+
+function makeScene(prefix: string): Scene {
+  const root = pristine.fresh(prefix);
   const home = join(root, '_home');
   mkdirSync(home, { recursive: true });
   const sw = open(root);
   const sim = new SimulatedExecutor();
-  const { ids } = await stageTicketedLine({ superworker: sw }, { cycle: 'c1', claim: 'held' });
   const scene: Scene = {
     root,
     home,
     sw,
     sim,
-    node: ids[0]!,
+    node: stagedNodeId,
     cleanup: () => rmSync(root, { recursive: true, force: true, maxRetries: 3 }),
   };
   scenes.push(scene);
@@ -69,7 +83,7 @@ function driving(scene: Scene, catalog?: (host: string) => Promise<HostModelsRea
 
 describe('the rehearsal and the real dispatch read one eligibility', () => {
   it('a handed-in cell answers the same refusal to the plan, the rehearsal, and the real dispatch', async () => {
-    const scene = await makeScene('sw-readiness-ticket-');
+    const scene = makeScene('sw-readiness-ticket-');
     putSignal(scene.root, 'c1', scene.node); // completed verdict on disk, close not run yet
     const sw = driving(scene);
     // The plan waits for the settle — the same reading the preparation enforces.
@@ -93,7 +107,7 @@ describe('the rehearsal and the real dispatch read one eligibility', () => {
   });
 
   it('a landed prompt reads as the dispatchable cell it is: the rehearsal agrees with the real dispatch', async () => {
-    const scene = await makeScene('sw-readiness-landed-prompt-');
+    const scene = makeScene('sw-readiness-landed-prompt-');
     putSignal(scene.root, 'c1', scene.node); // a stale ticket an earlier run left behind
     const promptPath = launchPromptPath(recordPaths(scene.root), 'c1', scene.node);
     mkdirSync(dirname(promptPath), { recursive: true });
@@ -111,7 +125,7 @@ describe('the rehearsal and the real dispatch read one eligibility', () => {
   });
 
   it('a started cell rehearses to the already-open the real call answers', async () => {
-    const scene = await makeScene('sw-readiness-started-');
+    const scene = makeScene('sw-readiness-started-');
     const sw = driving(scene);
     const receipt = await sw.conductor.dispatch({ cycle: 'c1', node: scene.node });
     expect(receipt.action).toBe('opened');
@@ -124,7 +138,7 @@ describe('the rehearsal and the real dispatch read one eligibility', () => {
   });
 
   it('a fresh cell reads ready, and the words layer keeps saying it would open', async () => {
-    const scene = await makeScene('sw-readiness-fresh-');
+    const scene = makeScene('sw-readiness-fresh-');
     const sw = driving(scene);
     const preview = await sw.conductor.dispatchPreview({ cycle: 'c1', node: scene.node });
     expect(preview.ready).toBe(true);
@@ -142,7 +156,7 @@ describe('the rehearsal and the real dispatch read one eligibility', () => {
   });
 
   it('the dry-run word refuses a cell the plan refuses, naming the block', async () => {
-    const scene = await makeScene('sw-readiness-dry-word-');
+    const scene = makeScene('sw-readiness-dry-word-');
     putSignal(scene.root, 'c1', scene.node);
     const dry = await answer(['dispatch', 'c1', '--dry-run'], {
       root: scene.root,
@@ -169,7 +183,7 @@ describe('the final route is judged where a catalog is wired', () => {
   };
 
   it('a call-time override naming an unlisted route is warned, not waved through', async () => {
-    const scene = await makeScene('sw-readiness-override-');
+    const scene = makeScene('sw-readiness-override-');
     const sw = driving(scene, async () => catalog);
     const preview = await sw.conductor.dispatchPreview({ cycle: 'c1', node: scene.node, model: 'vendor-x/odd-model' });
     expect(preview.ready).toBe(true); // a warning is not a block
@@ -186,7 +200,7 @@ describe('the final route is judged where a catalog is wired', () => {
   });
 
   it('a listed route with a listed effort is silent; a contradicted effort is warned', async () => {
-    const scene = await makeScene('sw-readiness-effort-');
+    const scene = makeScene('sw-readiness-effort-');
     const sw = driving(scene, async () => catalog);
     const clean = await sw.conductor.dispatchPreview({ cycle: 'c1', node: scene.node, model: 'known/model', effort: 'minimal' });
     expect(clean.warnings).toEqual([]);
@@ -196,7 +210,7 @@ describe('the final route is judged where a catalog is wired', () => {
   });
 
   it('a prefixed route never borrows a same-named entry under another provider', async () => {
-    const scene = await makeScene('sw-readiness-prefix-');
+    const scene = makeScene('sw-readiness-prefix-');
     const sw = driving(scene, async () => ({
       ...catalog,
       models: [
@@ -213,7 +227,7 @@ describe('the final route is judged where a catalog is wired', () => {
   });
 
   it('a truncated or degraded reading judges no route unknown', async () => {
-    const scene = await makeScene('sw-readiness-lenient-');
+    const scene = makeScene('sw-readiness-lenient-');
     const truncated = driving(scene, async () => ({ ...catalog, complete: false, models: [] }));
     const page = await truncated.conductor.dispatchPreview({ cycle: 'c1', node: scene.node, model: 'vendor-y/unlisted' });
     expect(page.warnings).toEqual([]);
@@ -223,7 +237,7 @@ describe('the final route is judged where a catalog is wired', () => {
   });
 
   it('no catalog wired: the route rides unjudged, as before', async () => {
-    const scene = await makeScene('sw-readiness-no-catalog-');
+    const scene = makeScene('sw-readiness-no-catalog-');
     const sw = driving(scene);
     const preview = await sw.conductor.dispatchPreview({ cycle: 'c1', node: scene.node, model: 'vendor-x/odd-model' });
     expect(preview.warnings).toEqual([]);
