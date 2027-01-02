@@ -71,6 +71,8 @@ export interface InspectorBundle {
   readonly workspaceRoot: string
   readonly host?: PanelHost | undefined
   readonly onNote: React.Dispatch<React.SetStateAction<Note | null>>
+  /** The record on screen is a stale snapshot: the panel still reads and draws, and writes nothing. */
+  readonly readOnly?: boolean | undefined
 }
 
 export interface NodeInspectorProps extends InspectorBundle {
@@ -89,7 +91,7 @@ export function NodeInspector(props: NodeInspectorProps): React.ReactElement {
   const { port, sessionId, workspaceRoot, node, runHost, ownerNames, onToggle, onRefresh, onNote } = props
   const panelHost: PanelHost = props.host ?? LOCAL_HOST
   const t = useT()
-  const readOnly = node.state === 'completed'
+  const readOnly = node.state === 'completed' || props.readOnly === true
   const bucket = bucketOf(node)
   const notes = useNoteLineNotes(onNote)
   /* The write → read-back → release protocol is the shared loop (`config-write-loop.ts`): this
@@ -374,12 +376,13 @@ export function NodeInspector(props: NodeInspectorProps): React.ReactElement {
       </div>
       <div ref={bodyRef} id={`${props.panelId}-body`} className="superworker-inspector-body" role="region" aria-label={t('config.node.inspector.title')}>
         {/* The form is the subject's, not the panel's: the key remounts it when the panel switches
-         * to another node or another workspace, so words typed but not yet committed die with the
-         * subject they belonged to instead of landing on the next one's row (the same reset the
-         * filter hold below applies to its own state). */}
+         * to another node or another workspace, and when the record enters or leaves a stale
+         * snapshot, so words typed but not yet committed die with the state they belonged to
+         * instead of landing on the next one's row or outliving the record they were read from
+         * (the same reset the filter hold below applies to its own state). */}
         {page === null || wiring === null ? null : (
           <FieldHelpContext.Provider value={help}>
-            <React.Fragment key={focusKey}>
+            <React.Fragment key={`${focusKey}\0${readOnly ? 'readonly' : 'live'}`}>
             {page.common.length > 0 ? (
               <FoldSection
                 block="common"

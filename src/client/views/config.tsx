@@ -119,6 +119,11 @@ export interface ConfigPaneProps {
   readonly host?: PanelHost | undefined
   /** The seat reads only: the business scopes (project and line) stand down; the global view stays only with `includeGlobal`. */
   readonly readonly?: boolean | undefined
+  /**
+   * The record on screen is a stale snapshot: the business scopes still read and browse, and send
+   * no write; the host's own global settings keep their existing road.
+   */
+  readonly snapshot?: boolean | undefined
   /** Nodes carrying a non-empty `.superworker/nodes/<id>/config.json` override file. */
   readonly nodeConfigs?: ReadonlySet<string> | undefined
   /** Lightweight node references for the single-pipeline node locator. */
@@ -142,6 +147,7 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
   const { port, sessionId, workspaceRoot, initialized, active, cycles, disabledPlugins = [], width, onWidth, onWidthCommit, includeGlobal = false } = props
   const panelHost: PanelHost = props.host ?? LOCAL_HOST
   const readonlySeat = props.readonly === true
+  const snapshotLocked = props.snapshot === true
   const t = useT()
   const [scope, setScope] = React.useState<ConfigPaneScope>(includeGlobal && !initialized ? 'global' : 'project')
   const [picked, setPicked] = React.useState<string | null>(null)
@@ -177,6 +183,7 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
     initialized,
     active,
     readonly: readonlySeat,
+    locked: snapshotLocked,
     scope: scopeNow,
     line,
     onNote: props.onNote,
@@ -228,6 +235,7 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
   }, [pluginEventsTarget, active, sessionId, workspaceRoot, port, revision, pluginEventsRevision])
 
   const dismissPluginEvent = React.useCallback((cycle: string, plugin: string): void => {
+    if (snapshotLocked) return
     const slotKey = `${cycle}\0${plugin}`
     const targetKey = `${sessionId}\0${workspaceRoot}`
     setDismissingEvents((prev) => {
@@ -263,7 +271,7 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
         props.onNote({ kind: 'failure', failure: failureOf(error) })
       },
     )
-  }, [port, sessionId, workspaceRoot, props.onNote])
+  }, [snapshotLocked, port, sessionId, workspaceRoot, props.onNote])
 
   /* Per-target view state: search, custom-only, folds, adjustments, usage notes. Switching scope or
    * line returns to that target's own state instead of resetting or leaking another's. */
@@ -307,6 +315,7 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
   const canComplete = standing !== null && !standing.configUnreadable && standing.missingCode
   const [backfillError, setBackfillError] = React.useState(false)
   const completeStarter = React.useCallback((): void => {
+    if (snapshotLocked) return
     if (standing === null || standing.configUnreadable || !standing.missingCode) return
     const affected = [
       configLockKey('project', null, '@backfill'),
@@ -319,7 +328,7 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
       { scope: 'project', line: null },
       (landed) => { if (!landed) setBackfillError(true) },
     )
-  }, [standing, entries, port, sessionId, workspaceRoot, send])
+  }, [snapshotLocked, standing, entries, port, sessionId, workspaceRoot, send])
 
   /* The project's work mode: what the effective combination reads as, the basis it is compared
    * with, and the apply preview that recomputes on every reading. */
@@ -341,6 +350,9 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
   const [pendingPreset, setPendingPreset] = React.useState<PresetName | null>(null)
   /* A target switch or a new workspace leaves no half-previewed mode standing. */
   React.useEffect(() => { setPendingPreset(null) }, [viewKey, workspaceRoot])
+  /* A stale snapshot closes any half-confirmed mode choice too: the choice is made again once a
+   * fresh reading stands. */
+  React.useEffect(() => { if (snapshotLocked) setPendingPreset(null) }, [snapshotLocked])
   const previewPlan = React.useMemo(
     (): ProjectPresetPlan | null => pendingPreset !== null && reading !== null && scopeNow === 'project'
       ? projectPresetPlanOf(reading.entries, pendingPreset, panelHost, reading.globalEntries)
@@ -359,31 +371,43 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
     return () => window.removeEventListener('keydown', onKey, true)
   }, [pendingPreset])
   const choosePreset = React.useCallback((name: PresetName): void => {
+    if (snapshotLocked) return
     if (pendingPreset === name || (pendingPreset === null && projectMode === name)) {
       setPendingPreset(null)
       return
     }
     setPendingPreset(name)
-  }, [pendingPreset, projectMode])
+  }, [snapshotLocked, pendingPreset, projectMode])
   const applyPreset = React.useCallback((): void => {
+    if (snapshotLocked) return
     if (pendingPreset === null || reading === null || scopeNow !== 'project') return
     const plan = projectPresetPlanOf(reading.entries, pendingPreset, panelHost, reading.globalEntries)
     for (const writeItem of plan.writes) writeProjectPreset(writeItem.key, writeItem.value)
     setPendingPreset(null)
     setView({ showDiff: false })
-  }, [pendingPreset, reading, scopeNow, panelHost, writeProjectPreset, setView])
+  }, [snapshotLocked, pendingPreset, reading, scopeNow, panelHost, writeProjectPreset, setView])
   const revertControlled = React.useCallback((key: string, target: string | null): void => {
+    if (snapshotLocked) return
     writeProject(key, target)
-  }, [writeProject])
+  }, [snapshotLocked, writeProject])
   const revertIndependent = React.useCallback((key: string, row: ConfigRow): void => {
+    if (snapshotLocked) return
     const host = row.kind === 'model' ? modelHostOf(entries, 'project', panelHost, row.key) : undefined
     writeProject(key, null, host)
-  }, [entries, panelHost, writeProject])
+  }, [snapshotLocked, entries, panelHost, writeProject])
   const modeBusy = PRESET_CONTROLLED_KEYS.some((key) => pendingKeys.has(key))
   const presetFailure = React.useMemo(
     () => [...allFailures.values()].some((failure) => failure.tag === 'preset' && failure.lockKey.startsWith('project:')),
     [allFailures],
   )
+  /* A stale snapshot draws every plugin-event wash-out as already settling, so the chip's own
+   * guard keeps its press off the record while the reading still stands. */
+  const shownDismissing = React.useMemo((): ReadonlySet<string> => {
+    if (!snapshotLocked) return dismissingEvents
+    const out = new Set<string>()
+    for (const event of pluginEvents) out.add(`${event.cycle}\0${event.plugin}`)
+    return out
+  }, [snapshotLocked, dismissingEvents, pluginEvents])
 
   const wiring: RowWiring = {
     entries,
@@ -396,9 +420,10 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
     pendingKeys,
     write,
     pluginEvents,
-    dismissingEvents,
+    dismissingEvents: shownDismissing,
     onDismissPluginEvent: dismissPluginEvent,
     failures,
+    readOnly: readonlySeat || snapshotLocked,
     showSource: !readonlySeat,
     basis: scopeNow === 'project' ? basis : null,
   }
@@ -468,6 +493,7 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
                           className={`superworker-cfgpreset${pendingKeys.has('@backfill') ? ' is-pending' : ''}`}
                           aria-disabled={pendingKeys.has('@backfill') ? true : undefined}
                           aria-busy={pendingKeys.has('@backfill') ? true : undefined}
+                          disabled={snapshotLocked}
                           onClick={completeStarter}
                         >
                           {notice.complete}
@@ -508,6 +534,7 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
                       plan={previewPlan}
                       view={view}
                       busy={modeBusy}
+                      locked={snapshotLocked}
                       presetFailure={presetFailure}
                       onChoose={choosePreset}
                       onCancel={() => setPendingPreset(null)}
@@ -551,6 +578,10 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
                         </button>
                       </div>
                       <ConfigGroups
+                        /* A fresh form per target and per record state: a draft typed on one
+                         * scope or against the old reading dies instead of committing later to
+                         * another target or outliving its snapshot. */
+                        key={`${viewKey}\0${snapshotLocked ? 'locked' : 'live'}`}
                         page={page}
                         wiring={wiring}
                         query={view.q}
@@ -684,6 +715,8 @@ function ProjectModePanel(props: {
   readonly plan: ProjectPresetPlan | null
   readonly view: TargetViewState
   readonly busy: boolean
+  /** The record on screen is a stale snapshot: the writing controls draw out, browsing stays. */
+  readonly locked: boolean
   readonly presetFailure: boolean
   readonly onChoose: (name: PresetName) => void
   readonly onCancel: () => void
@@ -736,7 +769,7 @@ function ProjectModePanel(props: {
                   type="button"
                   className={`superworker-cfgmode-card is-${name}${active ? ' is-picked' : ''}${reference ? ' is-basis' : ''}`}
                   aria-pressed={active}
-                  disabled={props.busy}
+                  disabled={props.busy || props.locked}
                   onClick={() => props.onChoose(name)}
                 >
                   <span className="superworker-cfgmode-card-name">{presetNameOf(t, name)}</span>
@@ -796,7 +829,7 @@ function ProjectModePanel(props: {
             )}
             <div className="superworker-cfgmode-preview-foot">
               <button type="button" className="superworker-cfgmode-btn" onClick={props.onCancel}>{t('common.cancel')}</button>
-              <button type="button" className="superworker-cfgmode-btn is-primary" onClick={props.onApply}>{t('config.mode.apply')}</button>
+              <button type="button" className="superworker-cfgmode-btn is-primary" disabled={props.locked} onClick={props.onApply}>{t('config.mode.apply')}</button>
             </div>
           </div>
         )}
@@ -807,6 +840,7 @@ function ProjectModePanel(props: {
           adjustments={adjustments}
           entries={props.entries}
           host={props.host}
+          locked={props.locked}
           onRevertControlled={props.onRevertControlled}
           onRevertIndependent={props.onRevertIndependent}
         />
@@ -819,6 +853,7 @@ function ProjectAdjustments(props: {
   readonly adjustments: ProjectPresetAdjustments
   readonly entries: Readonly<Record<string, ConfigEntry>>
   readonly host: PanelHost
+  readonly locked: boolean
   readonly onRevertControlled: (key: string, target: string | null) => void
   readonly onRevertIndependent: (key: string, row: ConfigRow) => void
 }): React.ReactElement {
@@ -851,6 +886,7 @@ function ProjectAdjustments(props: {
                   type="button"
                   className="superworker-cfgdelta-revert"
                   aria-label={t('settings.preset.revert.aria', { name, preset })}
+                  disabled={props.locked}
                   onClick={() => props.onRevertControlled(item.key, item.target)}
                 >
                   {t('settings.preset.revert')}
@@ -875,6 +911,7 @@ function ProjectAdjustments(props: {
                   type="button"
                   className="superworker-cfgdelta-revert"
                   aria-label={t('config.mode.revert-independent.aria', { name: words.name })}
+                  disabled={props.locked}
                   onClick={() => props.onRevertIndependent(item.key, item.row)}
                 >
                   {t('settings.preset.revert')}
@@ -1196,6 +1233,8 @@ export function useConfigLoadsWithWrite(options: {
   readonly active: boolean
   /** The seat reads only: no project or line page is read, because neither is drawn. */
   readonly readonly?: boolean | undefined
+  /** The record on screen is a stale snapshot: reads and re-reads stay, every write this hook sends stands down. */
+  readonly locked?: boolean | undefined
   /** The scope in force; `global` reads neither page here. */
   readonly scope: ConfigPaneScope
   /** The picked line while the line scope stands. */
@@ -1210,6 +1249,10 @@ export function useConfigLoadsWithWrite(options: {
   const [lineLoad, setLineLoad] = React.useState<{ readonly line: string; readonly load: Load } | null>(null)
   const [revision, setRevision] = React.useState(0)
   const [failures, setFailures] = React.useState<ReadonlyMap<string, FieldFailure>>(() => new Map())
+  /* Read at call time: a form pressed or a failed row retried under a snapshot that arrived after
+   * the handler was made still sees the snapshot standing. */
+  const lockedRef = React.useRef(options.locked === true)
+  lockedRef.current = options.locked === true
   const currentPrefix = configLockPrefix(scope === 'line' ? 'line' : 'project', line)
   const pendingKeys = React.useMemo((): ReadonlySet<string> => {
     const out = new Set<string>()
@@ -1278,6 +1321,7 @@ export function useConfigLoadsWithWrite(options: {
     meta?: SendMeta,
     onSettled?: (landed: boolean) => void,
   ): void => {
+    if (lockedRef.current) return
     clearFailures(lockKeys)
     loop.send(write, lockKeys, {
       prefix: configLockPrefix(target.scope, target.line),

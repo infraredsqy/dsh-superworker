@@ -288,6 +288,12 @@ export function PresetPicker(props: PresetPickerProps): React.ReactElement {
   const basis: PresetName = props.basis ?? (props.presetMode === 'code' ? 'code' : 'general')
   const isCustom = props.presetMode === null
 
+  /* A picker that cannot land a choice (read-only seat, stale record snapshot) keeps no
+   * half-confirmed preview standing: the choice is made again once it can. */
+  React.useEffect(() => {
+    if (disabled) setPendingPreset(null)
+  }, [disabled])
+
   const adjustments = React.useMemo(
     () => (isTour ? null : presetAdjustmentsOf(entries, basis)),
     [isTour, entries, basis],
@@ -371,8 +377,9 @@ export function PresetPicker(props: PresetPickerProps): React.ReactElement {
             className={`superworker-tour-btn is-primary${pending ? ' is-pending' : ''}`}
             aria-disabled={pending ? true : undefined}
             aria-busy={pending ? true : undefined}
+            disabled={disabled}
             onClick={() => {
-              if (pending) return
+              if (pending || disabled) return
               const chosen = pendingPreset
               setPendingPreset(null)
               props.onApply(chosen)

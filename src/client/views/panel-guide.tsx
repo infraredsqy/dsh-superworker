@@ -40,6 +40,8 @@ export function useQuickStart(options: {
    * not from a door (the shell hides the door beside this).
    */
   readonly readonly?: boolean
+  /** The record on screen is a stale snapshot: the tour still reads and browses, the preset write stands down. */
+  readonly locked?: boolean
   readonly keep: (field: PrefField, value: unknown) => void
   readonly port: PanelPort
   readonly sessionId: string | undefined
@@ -50,6 +52,9 @@ export function useQuickStart(options: {
   readonly consultRoute: () => void
 }): QuickStart {
   const { preferences, stored, prefsGiven, keep, port, sessionId, workspaceRoot, guideDoor, closeDoor, onWrite, consultRoute } = options
+  /* Read at press time: the snapshot may arrive after this handler was made. */
+  const lockedRef = React.useRef(options.locked === true)
+  lockedRef.current = options.locked === true
   /* The quick start's memory and its door. `coreGuideVersion` is a panel preference like the
    * switches, so it is read and written through the settings document — the panel keeps one memory,
    * the settings page can see it, and it travels with the document. The door is this screen's own
@@ -163,6 +168,7 @@ export function useQuickStart(options: {
    * same road the settings page's machine rows take, so a refusal says itself on the note line and
    * inside the tour card while the read-again shows what landed. */
   const onGuidePreset = React.useCallback((name: 'code' | 'general') => {
+    if (lockedRef.current) return
     setPresetError(null)
     void onWrite(() => port.applyGlobalPreset(sessionId ?? '', workspaceRoot, name)).then((ok) => {
       if (!ok) setPresetError('settings.preset.error')

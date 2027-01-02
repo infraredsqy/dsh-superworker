@@ -401,6 +401,9 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * tool refuses, the original words stay in the box for further editing. */
   const onWrite = React.useCallback(
     (run: () => Promise<Outcome>): Promise<boolean> => {
+      /* The record on screen is a stale snapshot: the facts that would name a target are the old
+       * ones, so no such write goes out until a fresh reading replaces it. */
+      if (staleSnapshot) return Promise.resolve(false)
       setNote(null)
       /* The loop is the shared hand (`writeToNote`): what came back reads the same on this note line
        * as it does on the settings page's. */
@@ -409,7 +412,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
         after: (landed) => { if (landed) refresh() },
       })
     },
-    [refresh],
+    [refresh, staleSnapshot],
   )
 
   /* The consult hand behind both nothing-to-draw notices — the legacy notice's migration action and
@@ -527,6 +530,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     stored,
     prefsGiven: props.prefs !== undefined,
     readonly: readonlySeat,
+    locked: staleSnapshot,
     keep,
     port,
     sessionId,
@@ -735,7 +739,10 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     workspaceRoot,
     host,
     onNote: setNote,
-  }), [port, sessionId, workspaceRoot, host])
+    /* The node overrides ride this same record: a stale snapshot still opens the inspector to read
+     * and browse, but its form draws out and sends no write. */
+    readOnly: staleSnapshot,
+  }), [port, sessionId, workspaceRoot, host, staleSnapshot])
 
   /* Whether this screen has anything to say. Picking "ungrouped" while this session has a home
    * means that pane has no record under it; none of the five sources listed means this workspace
@@ -833,6 +840,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
       prefs={props.prefs}
       host={host}
       readonly={readonlySeat}
+      snapshot={staleSnapshot}
       nodeConfigs={configAlone ? undefined : nodeConfigs}
       nodes={configAlone ? [] : configNodes}
       onInspectNode={readonlySeat ? undefined : openInspectorNode}
@@ -1134,7 +1142,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
               void onWrite(() => port.openNodeSession(sessionId ?? '', workspaceRoot, cycle, nodeId)).finally(() => setOpeningNode(null))
             }}
             consulting={consulting}
-            onConsultUnassigned={readonlySeat ? undefined : consultUnassigned}
+            onConsultUnassigned={readonlySeat || staleSnapshot ? undefined : consultUnassigned}
             onTopology={openTopology}
             onOpenWins={disabledViews.has('wins') ? undefined : () => pickView('wins')}
             jump={jump}
@@ -1302,8 +1310,8 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
         open={guideOpen}
         host={host}
         canStart={workspaceRoot !== '' && !pickedNone}
-        busy={consulting}
-        canPreset={!pickedNone}
+        busy={consulting || staleSnapshot}
+        canPreset={!pickedNone && !staleSnapshot}
         globalReading={quickStart.guideGlobalReading}
         globalStatus={quickStart.guideGlobalStatus}
         presetError={quickStart.presetError}
