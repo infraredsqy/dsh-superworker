@@ -77,6 +77,7 @@ export function MapBody(props: {
   readonly go: NodeGo | null
   /** The stranded dispatches, by node id: the line each cell's claim belongs to. */
   readonly stranded: Readonly<Record<string, string>>
+  readonly interruptedNodes: ReadonlySet<string>
   readonly relayFaults?: Readonly<Record<string, RelayFaultReading>> | undefined
   /** The platform each cell's latest round ran on, by node id; absent when the record did not name one. */
   readonly runHosts: Readonly<Record<string, string>>
@@ -855,6 +856,7 @@ export function MapBody(props: {
               delivered={delivered}
               delivery={delivery}
               relayFaults={props.relayFaults}
+              interruptedNodes={props.interruptedNodes}
               flow={flow}
               nodeOrder={nodeOrder}
             />
@@ -900,6 +902,7 @@ export function MapBody(props: {
                     onSpotCycle={props.onSpotlight}
                     pointerDown={pointerDown}
                     dead={props.stranded[node.id] ?? null}
+                    childInterrupted={props.interruptedNodes.has(node.id)}
                     fault={props.relayFaults?.[node.id]}
                     onPress={() => press(node)}
                     onPressByKey={() => pressByKey(node)}

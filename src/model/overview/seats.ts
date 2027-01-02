@@ -11,7 +11,7 @@
 import { cellOf, nodeIdOf } from './judgement.ts'
 import { derivedIn } from './per-session.ts'
 import type { VerdictContext } from './state.ts'
-import { barWordsOf, cutShortOf, factsOf, isLegOf, owesOf, supersededByOf, verdictOf, yieldingOf } from './state.ts'
+import { barWordsOf, childActivityOf, cutShortOf, factsOf, isLegOf, owesOf, supersededByOf, verdictOf } from './state.ts'
 import type { OverviewLeg, OverviewSessionRow, OverviewWindow } from './types.ts'
 import type { WindowContext } from './window.ts'
 import { windowFor } from './window.ts'
@@ -181,8 +181,7 @@ export function childSeatsOf(
         settled: true,
         delivered: false,
         owed: true,
-        moving: false,
-        yielding: yieldingOf(id, ctx),
+        children: childActivityOf(id, ctx),
         ending: derivedIn(ctx.derived, id).ending,
       }),
     })
@@ -212,20 +211,20 @@ export function legsOf(
         this bar's own: the list's running bit (a step being worked is at rest in nobody's sense), the
         delivery the record names, the work the record still owes the step, and what **its own**
         children are doing. That last input is read off the link index for this leg, the way the main
-        window's is read off its own: a subagent another step dispatched is that step's business
-        (what a debt's own motion means is `ownMovingOf`'s). */
+        window's is read off its own: a subagent another step dispatched is that step's business. */
     const mine = ctx.links.of.get(id)
-    const moving = mine !== undefined
-      && [...mine].some((child) => !isLegOf(child, ctx) && ctx.rows[child]?.running === true)
+    const children = childActivityOf(id, ctx)
+    const watchChildren = mine && leg.readable && ctx.sets.held.has(id) && ctx.rows[id]?.running !== true && children !== 'running'
+      ? [...mine].filter((child) => child !== id && !isLegOf(child, ctx))
+      : []
     const verdict = verdictOf({
       cell: cellOf(ctx.judgement, id),
       settled: ctx.rows[id]?.running !== true,
       delivered: ctx.sets.delivered.has(id),
       owed: ctx.sets.undelivered.has(id),
-      moving,
-      yielding: yieldingOf(id, ctx),
+      children,
       ending: derivedIn(ctx.derived, id).ending,
     })
-    return { ...leg, ...barWordsOf(verdict) }
+    return { ...leg, ...barWordsOf(verdict), ...(watchChildren.length ? { watchChildren } : {}) }
   })
 }

@@ -56,6 +56,7 @@ export function BoardPane(props: {
   readonly go: NodeGo | null
   /** The stranded dispatches, by node id: the line each cell's claim belongs to. */
   readonly stranded: Readonly<Record<string, string>>
+  readonly interruptedNodes: ReadonlySet<string>
   readonly relayFaults?: Readonly<Record<string, RelayFaultReading>> | undefined
   /** The platform each cell's latest round ran on, by node id. */
   readonly runHosts: Readonly<Record<string, string>>
@@ -172,6 +173,7 @@ export function BoardPane(props: {
         project={project}
         go={props.go}
         stranded={props.stranded}
+        interruptedNodes={props.interruptedNodes}
         relayFaults={props.relayFaults}
         runHosts={props.runHosts}
         dispatchTargets={props.dispatchTargets}

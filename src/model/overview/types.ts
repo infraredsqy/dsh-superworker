@@ -128,6 +128,8 @@ export interface OverviewWindow {
    * is the rule's only full telling.
    */
   readonly alert?: boolean
+  /** The main session can still resume this worker. Retrying the whole node would duplicate it. */
+  readonly childInterrupted?: boolean
   /**
    * How the conversation's last turn ended, verbatim off DSH's own `turn/end`
    * reason ({@link OverviewEnding}): the fact a reader is told the reason with.
@@ -177,6 +179,9 @@ export interface OverviewLeg {
   readonly waiting?: boolean
   /** Whether it owes work nobody is doing: the bar's break ink, carried off the same verdict as {@link OverviewWindow.alert}. */
   readonly alert?: boolean
+  readonly childInterrupted?: boolean
+  /** Child logs needed to judge an idle node even when its window is off stage. */
+  readonly watchChildren?: readonly string[]
 }
 
 /** The overview's reading at this snapshot. */

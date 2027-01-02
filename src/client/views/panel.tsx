@@ -258,7 +258,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     tab,
   })
   const {
-    load, reading, pageSpace, project, overview, stage, stranded, relayFaults, nodeConfigs,
+    load, reading, pageSpace, project, overview, stage, stranded, interruptedNodes, relayFaults, nodeConfigs,
     nodeConfigPresence, runHosts, dispatchTargets, ready, lastDone, finishedNodes, inFlight, retry, notes, birthplaces,
     setPickedLeg, now, refresh,
   } = frame
@@ -691,9 +691,13 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * with nothing in it draws nothing: a zero is not a reading the row owes. */
   const heldPills = React.useMemo(
     () => (project === null ? [] : HELD_GROUPS
-      .map((group) => ({ group, n: nodesOf(group.key, null, project).length }))
+      .map((group) => {
+        const nodes = nodesOf(group.key, null, project)
+        const n = group.key === 'run' ? nodes.filter(node => !interruptedNodes.has(node.id)).length : nodes.length
+        return { group, n }
+      })
       .filter((one) => one.n > 0)),
-    [project],
+    [project, interruptedNodes],
   )
 
   /* The node page's inspector slot, declared here once and carried to the map as one field: the
@@ -1026,6 +1030,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             onLens={pickMapLens}
             go={cellGo}
             stranded={stranded}
+            interruptedNodes={interruptedNodes}
             relayFaults={relayFaults}
             runHosts={runHosts}
             dispatchTargets={dispatchTargets}

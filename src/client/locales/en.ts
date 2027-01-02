@@ -805,6 +805,7 @@ export const en: Readonly<Record<WordKey, string>> = {
    * ticket handed in behind it, so the line says what actually happened instead of repeating a word
    * that would read as success. `other` is also the word for an ending the log does not carry. */
   'overview.fault.before': 'ended early',
+  'overview.fault.child': 'subagent interrupted',
   'overview.fault.user': 'aborted by user',
   'overview.fault.disposed': 'disposed',
   'overview.fault.interrupted': 'interrupted',

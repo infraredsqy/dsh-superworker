@@ -878,6 +878,7 @@ export const zh = {
    * ticket handed in behind it, so the line says what actually happened instead of repeating a word
    * that would read as success. `other` is also the word for an ending the log does not carry. */
   'overview.fault.before': '提前结束',
+  'overview.fault.child': '子代理执行中断',
   'overview.fault.user': '被手动停下',
   'overview.fault.disposed': '宿主中断',
   'overview.fault.interrupted': '进程中断',

@@ -82,7 +82,7 @@ import type { OverviewInput, OverviewReading } from './overview/types.ts'
 import { atOf, childLinksOf, derivedAll, derivedIn, foldsOnce, listedIds, rowIdsOf, rowsOf } from './overview/per-session.ts'
 import { cellOf, owedSessions, readJudgement, sessionsWhere } from './overview/judgement.ts'
 import { childSeatsOf, legIdsOf, legsOf, seatKindsOf, standingOf } from './overview/seats.ts'
-import { debtOf, factsOf, leftOf, movingOf, ownMovingOf, yieldingOf } from './overview/state.ts'
+import { childActivityOf, debtOf, factsOf, leftOf, movingOf } from './overview/state.ts'
 import type { VerdictContext, VerdictSets } from './overview/state.ts'
 import type { WindowContext } from './overview/window.ts'
 import { windowFor } from './overview/window.ts'
@@ -220,7 +220,6 @@ export function readOverview(input: OverviewInput): OverviewReading {
   const mainWindowDebt = mainId === undefined ? false : debtOf(mainId, verdict)
   const { kids, movingLegs, ghosts } = seatKindsOf(mainId, verdict, mainWindowDebt)
   const moving = movingOf(movingLegs, kids, verdict, order)
-  const ownMoving = ownMovingOf(kids)
   const standing = standingOf(ghosts, mainId, order, verdict, moving)
   const self = text(input.ownSession)
   const legIds = legIdsOf(verdict, mainId, self)
@@ -233,8 +232,7 @@ export function readOverview(input: OverviewInput): OverviewReading {
         settled: main.running !== true,
         delivered: verdict.sets.delivered.has(mainId),
         owed: mainWindowDebt,
-        moving: ownMoving,
-        yielding: yieldingOf(mainId, verdict),
+        children: childActivityOf(mainId, verdict),
         ending: derivedIn(derived, mainId).ending,
       }),
     }

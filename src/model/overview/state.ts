@@ -93,9 +93,8 @@ export function cutShortOf(ending: OverviewEnding | undefined): boolean {
  *   (`stranded`): a silence is not a debt being dropped, and only the record can witness one.
  * - A turn the log cut short (aborted, errored, interrupted) is a break, wherever it stands: a step
  *   killed mid-round is not excused by a worker of its own coming home afterwards. A turn that
- *   closed itself is a quit only while nothing of its own is on the way back — a child that came
- *   home after this conversation's last word is a yield, and the notice that wakes it is still
- *   crossing.
+ *   closed itself can still be waiting for a successful child handoff. A failed child can leave
+ *   the parent idle indefinitely if the host never delivers its notice.
  * - A conversation the record names no cell for owes nobody a delivery — a subagent's work is its
  *   dispatcher's — so only a turn the log cut short is its break. A record-named **leg** the packet
  *   carries no cell for reads the same way: which cell a session works is the packet's own word, and
@@ -103,7 +102,8 @@ export function cutShortOf(ending: OverviewEnding | undefined): boolean {
  *   absence of a cell entry accuses nobody; the ending is the only witness left, and only a cut-short
  *   one is a break.
  */
-export type WindowVerdict = 'waiting' | 'delivered' | 'alert' | null
+export type WindowVerdict = 'waiting' | 'delivered' | 'alert' | 'child-interrupted' | null
+type ChildActivity = 'running' | 'returned' | 'interrupted' | null
 
 export function verdictOf(input: {
   /** The record's verdict about the cell this conversation works; absent when it works none. */
@@ -114,10 +114,7 @@ export function verdictOf(input: {
   readonly delivered: boolean
   /** Whether the record still owes this conversation's work — its cell's, or the work it was dispatched for. */
   readonly owed: boolean
-  /** Whether a child of its own is still running. */
-  readonly moving: boolean
-  /** Whether a child of its own came home after this conversation's last word. */
-  readonly yielding: boolean
+  readonly children: ChildActivity
   /** How its last turn ended, verbatim; `undefined` when the log carried no `turn/end`. */
   readonly ending: OverviewEnding | undefined
 }): WindowVerdict {
@@ -126,13 +123,13 @@ export function verdictOf(input: {
   if (!input.settled || !input.owed) return null
   const ending = input.ending
   /* No readable ending: a child of its own still running, or one that came home after this
-   * conversation's last word (`yielding`), means work is being handed over rather than paused or
+   * conversation's last word, means work is being handed over rather than paused or
    * abandoned. Otherwise a held manual cell paused without a `turn/end` (e.g. `ask_question`, or
    * before a ticket is handed in) waits on the user even if the idle conversation dropped out of the
    * live roster. For any other cell, the record's own claim outliving its session (`stranded`) is
    * the only witness there is. */
   if (ending === undefined) {
-    if (input.moving || input.yielding) return null
+    if (input.children !== null) return null
     if (input.cell?.manual === true) return input.cell.handed === true ? null : 'waiting'
     return input.cell?.stranded === true ? 'alert' : null
   }
@@ -143,12 +140,11 @@ export function verdictOf(input: {
    * ahead of the motion below. */
   if (input.cell?.handed === true) return null
   if (cutShortOf(ending)) return 'alert'
-  /* A child of its own still running is work being done: the debt is nobody's break yet. */
-  if (input.moving) return null
+  if (input.children === 'interrupted' && input.cell?.held === true) return 'child-interrupted'
+  if (input.children !== null) return null
   /* No cell at all: nobody is owed a delivery here, and the record's own silence about a cell is
    * not a word about a ticket. Only the ending can prove a break — and a cut-short one already did. */
   if (input.cell === undefined) return null
-  if (input.yielding) return null
   /* A held manual cell that ended its turn cleanly without handing in a ticket is waiting on the
    * user's reply, not dropping its work. */
   return input.cell.manual === true ? 'waiting' : 'alert'
@@ -158,8 +154,9 @@ export function verdictOf(input: {
  * The two words a rail bar wears, picked off the one judgment: nothing when
  * that judgment leaves the bar no standing of its own to state.
  */
-export function barWordsOf(verdict: WindowVerdict): { readonly waiting?: boolean; readonly alert?: boolean } {
+export function barWordsOf(verdict: WindowVerdict): Pick<OverviewWindow, 'waiting' | 'alert' | 'childInterrupted'> {
   if (verdict === 'waiting') return { waiting: true }
+  if (verdict === 'child-interrupted') return { alert: true, childInterrupted: true }
   return verdict === 'alert' ? { alert: true } : {}
 }
 
@@ -172,22 +169,12 @@ export function barWordsOf(verdict: WindowVerdict): { readonly waiting?: boolean
  * only organizes the main window's inputs (its own cell's verdict, its children's motion) and lays
  * the answer out as window fields.
  */
-export function factsOf(input: {
-  readonly cell: OverviewCellVerdict | undefined
-  readonly settled: boolean
-  readonly delivered: boolean
-  readonly owed: boolean
-  readonly moving: boolean
-  readonly yielding: boolean
-  readonly ending: OverviewEnding | undefined
-}): Pick<OverviewWindow, 'settled' | 'delivered' | 'alert' | 'waiting' | 'ending'> {
+export function factsOf(input: Parameters<typeof verdictOf>[0]): Pick<OverviewWindow, 'settled' | 'delivered' | 'alert' | 'childInterrupted' | 'waiting' | 'ending'> {
   const ending = input.ending === undefined ? {} : { ending: input.ending }
   const settled = input.settled ? { settled: true } : {}
   const verdict = verdictOf(input)
-  if (verdict === 'waiting') return { ...settled, ...ending, waiting: true }
   if (verdict === 'delivered') return { ...settled, ...ending, delivered: true }
-  if (verdict === 'alert') return { ...settled, ...ending, alert: true }
-  return { ...settled, ...ending }
+  return { ...settled, ...ending, ...barWordsOf(verdict) }
 }
 
 /* Whether this session owes work somebody was on: the record holding its cell, or the record's
@@ -222,28 +209,22 @@ export function leftOf(id: string, ctx: VerdictContext): boolean {
   return ctx.sets.delivered.has(id) && !atGateOf(id, ctx)
 }
 
-/* Whether this conversation is waiting on work of its own: a session it dispatched is still
-    running, or ended **after** this conversation's own last word — its result came home and the
-    conversation has not spoken since, so the notice that wakes it is still on its way. That is a
-    yield, and a yield is not a quit: the beat between a background subagent finishing and the turn
-    it woke is the one beat nothing of the window is running, and it is not a break. A subagent is
-    never a leg of this comparison — the notice a step's own dispatch leaves behind is the
-    conductor's business, not a step's — and a child whose
-    log cannot place it in that order is not read as owed an answer either. */
-export function yieldingOf(
-  id: string,
-  ctx: VerdictContext,
-): boolean {
+/* A worker can fail without waking its parent. Its failure matters until the parent speaks
+   again, but any sibling still doing this node's work keeps the node moving. */
+export function childActivityOf(id: string, ctx: VerdictContext): ChildActivity {
   const spoken = derivedIn(ctx.derived, id).turnedAt
   const mine = ctx.links.of.get(id)
-  if (mine === undefined) return false
+  if (mine === undefined) return null
+  let result: ChildActivity = null
   for (const child of mine) {
     if (child === id || isLegOf(child, ctx)) continue
-    if (ctx.rows[child]?.running === true) return true
-    const ended = derivedIn(ctx.derived, child).turnedAt
-    if (ended !== null && (spoken === null || ended >= spoken)) return true
+    if (ctx.rows[child]?.running === true) return 'running'
+    const { turnedAt, ending } = derivedIn(ctx.derived, child)
+    if (turnedAt === null || (spoken !== null && turnedAt < spoken)) continue
+    if (cutShortOf(ending)) result = 'interrupted'
+    else result ??= 'returned'
   }
-  return false
+  return result
 }
 
 /* A conversation that began after another one took its place on the **stage**: the line is standing
@@ -302,15 +283,6 @@ export function movingOf(
 ): boolean {
   return movingLegs.length > 0 || kids.length > 0
     || (ctx.named === undefined ? order : [...ctx.named]).some((id) => ctx.rows[id]?.running === true)
-}
-
-/* Whether **this** conversation has work of its own still running: the children it dispatched. That
-    is the only motion that keeps a debt from being drawn, and it is deliberately narrower than
-    {@link movingOf}: a parallel sibling leg still working says nothing about whether this step stopped
-    owing its work. A sibling's progress is the line's business, and the line's business is not what a
-    break on this window would be reporting. */
-export function ownMovingOf(kids: readonly string[]): boolean {
-  return kids.length > 0
 }
 
 /**

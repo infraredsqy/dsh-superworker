@@ -110,6 +110,7 @@ export interface FrameChannel {
     */
   readonly retry: Readonly<{ cycle: string; node: string }> | null
   readonly stranded: Record<string, string>
+  readonly interruptedNodes: ReadonlySet<string>
   readonly relayFaults: ReturnType<typeof readRelayFaultsMap>
   readonly nodeConfigs: ReadonlySet<string>
   /**
@@ -426,7 +427,7 @@ export function useFrameChannel(options: {
    * line it belongs to is the cell's last owner, the same word a dispatch names. */
   const retry = React.useMemo(() => {
     const main = overview === null ? null : overview.main
-    if (main === null || main.alert !== true) return null
+    if (main === null || main.alert !== true || main.childInterrupted) return null
     const node = judgement === undefined ? undefined : judgement.nodeOf[main.id]
     if (node === undefined || project === null) return null
     const reading = project.nodeById[node]
@@ -434,39 +435,36 @@ export function useFrameChannel(options: {
     const cycle = dispatchCycleOf(reading)
     return cycle === null ? null : { cycle, node }
   }, [overview, judgement, project])
-
-  /* The event windows the overview holds open: every window the reading names, every leg its rail
-   * offers — a bar is measured by the rows the leg's window would hold, so that log has to be open
-   * before the bar can be drawn to scale — plus the sessions that could still become one — the leg's
-   * dispatched workers, whose own last turn decides whether their seat stays, and every leg whose cell
-   * the record still owes (`owedSessions`, the model's own list off the judgement packet, so the ids
-   * the stage draws its ghosts from and the ids this screen keeps open can never disagree). A window's
-   * admission is read off its own log (`turn/end`, and when it began), so that log has to be open
-   * before the window exists. Only while the overview is the shown pane; re-watching the same ids is
-   * nothing, and the ids that left are released there. */
-  const watchIds = React.useMemo((): readonly string[] => {
-    const out = new Set<string>()
-    const main = overview?.main?.id
-    if (main !== undefined) out.add(main)
-    for (const one of overview?.children ?? []) out.add(one.id)
-    for (const leg of overview?.legs ?? []) out.add(leg.id)
-    /* The main's dispatched workers, untruncated: the reading's `children` are only the five
-     * windows the cap kept, but a seat's admission is decided off the child's own log — the
-     * ghost's `turn/end`, and when it began — so every session parented to the main, the dead
-     * ones included, keeps its log open while it could still become one. The ids come from the
-     * model's own reading of the snapshot (`mainChildIds`, the same set the reading draws its
-     * seats from); the snapshot's shape is never re-spelled here. */
-    for (const id of overview?.mainChildIds ?? []) out.add(id)
-    for (const id of owedSessions(judgement)) out.add(id)
-    return [...out]
-  }, [overview, judgement])
-  React.useEffect(() => {
-    if (tab !== 'overview' || overview === null) {
-      windows.watch([])
-      return
+  const interruptedNodes = React.useMemo(() => {
+    const ids = new Set<string>()
+    for (const leg of overview?.legs ?? []) {
+      const node = judgement?.nodeOf[leg.id]
+      if (leg.childInterrupted && node !== undefined) ids.add(node)
     }
+    return ids
+  }, [overview, judgement])
+
+  /* The map can open before the overview. Only idle steps with workers need their logs
+   * on both tabs to distinguish a successful handoff from a failed one. */
+  const watchIds = React.useMemo((): readonly string[] => {
+    if (overview === null || (tab !== 'overview' && tab !== 'nodes')) return []
+    const out = new Set<string>()
+    for (const leg of overview.legs) {
+      if (tab === 'overview' || leg.watchChildren) out.add(leg.id)
+      for (const child of leg.watchChildren ?? []) out.add(child)
+    }
+    if (tab === 'overview') {
+      if (overview.main) out.add(overview.main.id)
+      for (const one of overview.children) out.add(one.id)
+      /* All workers can acquire a seat, including those beyond the visible cap. */
+      for (const id of overview.mainChildIds) out.add(id)
+      for (const id of owedSessions(judgement)) out.add(id)
+    }
+    return [...out]
+  }, [overview, judgement, tab])
+  React.useEffect(() => {
     windows.watch(watchIds)
-  }, [windows, watchIds, overview, tab])
+  }, [windows, watchIds])
   React.useEffect(() => () => windows.watch([]), [windows])
 
   /* The stopwatch beat: a frame only goes out when the reading's content changes, so the moment a
@@ -492,7 +490,7 @@ export function useFrameChannel(options: {
   }, [])
 
   return {
-    load, reading, pageSpace, project, overview, stage, stranded, relayFaults, nodeConfigs,
+    load, reading, pageSpace, project, overview, stage, stranded, interruptedNodes, relayFaults, nodeConfigs,
     nodeConfigPresence, runHosts, dispatchTargets,
     ready, lastDone, finishedNodes, inFlight, retry, notes, birthplaces, setPickedLeg, now, refresh,
   }

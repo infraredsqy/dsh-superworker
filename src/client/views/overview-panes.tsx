@@ -457,11 +457,12 @@ export function WindowPane(props: {
    * this conversation, then the state word, the reading and the fault word — each only when it has
    * something to say. The list is a value, assembled by a pure helper, so the order and the
    * no-guessing rule can be held on their own. */
+  const faultWord = broken ? t(pane.childInterrupted ? 'overview.fault.child' : faultWordOf(pane.ending)) : null
   const meta = nameplateMetaOf({
     host: props.host,
     stateWord,
     readings,
-    faultWord: broken ? t(faultWordOf(pane.ending)) : null,
+    faultWord,
   })
   /* A window that just joined grows out of the point it came from: how far it must travel to stand
    * where the geometry puts it, and how small it starts on the way. A child grows from the dispatch
@@ -616,7 +617,7 @@ export function WindowPane(props: {
         >
           <span className="superworker-ofault-n">
             <FaultGlyph stroke={1} size={FAULT_MARK} />
-            <span>{t(faultWordOf(pane.ending))}</span>
+            <span>{faultWord}</span>
           </span>
         </span>
       )}

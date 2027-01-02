@@ -198,22 +198,23 @@ test('no alert: a completed turn that yielded to its own running child is a pipe
   assert.equal('alert' in reading.main, false, 'a conversation that yielded to its own child was called broken')
 })
 
-test('no alert on a turn whose own work has already come home: the notice is still crossing', () => {
+test('an idle node waits for a successful handoff and reports a child interruption', () => {
   /* The background dispatch, read on the one beat that looks like a stall and is not: the step's
    * turn closed at 900 while its subagent still ran, the subagent closed its own at 950, and the
    * step has not spoken since — the settled-child notice that wakes it is on its way. Every fact a
    * break is read from (cell held, no ticket, `completed`, nothing running) is about the previous
    * beat; drawing the break here is the red flash a reader saw just before the window folded. */
-  const scene = (childEndedAt) => readOverview({
+  const scene = (childEndedAt, kind = 'completed', siblingRunning = false) => readOverview({
     sessions: snapshot([MAIN, 'sub-1'], {
       [MAIN]: mainRow(MAIN),
       'sub-1': childRow('sub-1', MAIN, false),
+      'sub-2': childRow('sub-2', MAIN, siblingRunning),
     }),
     pipelineSessions: [MAIN],
     ownSession: MAIN,
     events: {
       [MAIN]: [turnEnd(900, 'completed')],
-      'sub-1': [turnEnd(childEndedAt, 'completed')],
+      'sub-1': [turnEnd(childEndedAt, kind)],
     },
     judgement: packetOf({
       nodeOf: { [MAIN]: OWED_NODE },
@@ -222,6 +223,14 @@ test('no alert on a turn whose own work has already come home: the notice is sti
   })
   const home = scene(950)
   assert.equal('alert' in home.main, false, 'a step whose worker came home after its last word was called broken')
+  const failed = scene(950, 'error')
+  assert.equal(failed.main.alert, true)
+  assert.equal(failed.main.childInterrupted, true)
+  assert.equal(failed.main.ending.kind, 'completed')
+  assert.equal(failed.legs[0].alert, true)
+  assert.equal(failed.legs[0].childInterrupted, true)
+  assert.equal(scene(950, 'error', true).main.alert, undefined)
+  assert.equal(scene(800, 'error').main.childInterrupted, undefined)
   /* And the same step once it *has* spoken since — its next turn ended with the work still owed and
    * no ticket behind it. That is the quit the ticket layer exists to name, and it alerts. */
   const quit = scene(800)

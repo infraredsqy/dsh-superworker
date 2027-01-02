@@ -59,6 +59,7 @@ export function Card(props: {
   readonly pointerDown: React.MutableRefObject<boolean>
   /** The line this card's stranded claim belongs to, when the round is out with nothing moving it. */
   readonly dead: string | null
+  readonly childInterrupted: boolean
   readonly fault?: RelayFaultReading | undefined
   /** The pointer's press: the lone press that selects. */
   readonly onPress: () => void
@@ -75,7 +76,9 @@ export function Card(props: {
    * hover plate repeats the title over the drawing. */
   const name = nodeHover(node)
   const moment = node.stampAt
-  const dead = props.dead !== null && props.dead.length > 0
+  const dead = props.childInterrupted || (props.dead !== null && props.dead.length > 0)
+  const edge = props.childInterrupted ? 'is-dead' : edgeOf(node) + (dead ? ' is-dead' : '')
+  const childFault = props.childInterrupted ? t('overview.fault.child') : null
   /* The lines this cell belongs to, in the model's own order: every line whose subgraph colors it in
    * first, then any line holding it now. Whether the cell is adrift is the model's one judgment
    * (`isAdrift`) — the same reading the board's own gate counts, said here by the frame's line. */
@@ -103,7 +106,7 @@ export function Card(props: {
     <>
       <button
         type="button"
-        className={`superworker-mnode ${edgeOf(node)}${dead ? ' is-dead' : ''}${props.lit ? ' is-lit' : ''}${!props.lit && props.ahead ? ' is-ahead' : ''}${behind ? ' is-behind' : ''}${unassigned ? ' is-unassigned' : ''}${props.latest ? ' is-latest' : ''}${props.join ? ' is-join' : ''}${props.focused ? ' is-focused' : ''}${props.held ? ' is-held' : ''}${props.launched ? ' is-launched' : ''}${props.platform?.away === true ? ' is-away' : ''}`}
+        className={`superworker-mnode ${edge}${props.lit ? ' is-lit' : ''}${!props.lit && props.ahead ? ' is-ahead' : ''}${behind ? ' is-behind' : ''}${unassigned ? ' is-unassigned' : ''}${props.latest ? ' is-latest' : ''}${props.join ? ' is-join' : ''}${props.focused ? ' is-focused' : ''}${props.held ? ' is-held' : ''}${props.launched ? ' is-launched' : ''}${props.platform?.away === true ? ' is-away' : ''}`}
         data-id={node.id}
         style={{
           left: `${String(props.point.x)}px`,
@@ -157,7 +160,9 @@ export function Card(props: {
             the stranded claim's failed ring, the pause at a gate, the dashed circle not started, the
             delivered check — the same shared mark every view wears. */}
         <span className="superworker-mmark">
-          <StateMark node={node} at={props.at} dead={props.dead} />
+          {childFault === null
+            ? <StateMark node={node} at={props.at} dead={props.dead} />
+            : <span className="superworker-state is-dead" title={childFault} />}
           {props.platform === null ? null : (
             <span className="superworker-mglyph"><HostGlyph host={props.platform.host} size={16} /></span>
           )}
@@ -181,7 +186,8 @@ export function Card(props: {
               <span className="superworker-mplatform-name">{props.platform.label}</span>
             </span>
           )}
-          {status === null ? null
+          {childFault !== null ? <span className="superworker-mtag is-fault">{childFault}</span>
+            : status === null ? null
             : status.kind === 'gate' ? <GateChip word={status.word} />
               : status.kind === 'checkpoint' ? <GateChip word={status.word} quiet />
                 : status.kind === 'stranded' ? <span className="superworker-mtag is-fault">{status.word}</span>

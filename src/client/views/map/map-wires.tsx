@@ -33,6 +33,7 @@ export function MapWires(props: {
   readonly delivered: boolean
   readonly delivery: DeliveryReading | null
   readonly relayFaults?: Readonly<Record<string, RelayFaultReading>> | undefined
+  readonly interruptedNodes: ReadonlySet<string>
   readonly flow: boolean
   readonly nodeOrder: ReadonlyMap<string, number>
 }): React.ReactElement {
@@ -43,7 +44,8 @@ export function MapWires(props: {
     .filter((edge) => placement.pos[edge.from] !== undefined && placement.pos[edge.to] !== undefined)
     .map((edge) => {
       const target = props.readingById.get(edge.to)
-      const state = target === undefined ? null : wireStateOf(target, props.relayFaults?.[edge.to] !== undefined)
+      const state = target === undefined || props.interruptedNodes.has(edge.to)
+        ? null : wireStateOf(target, props.relayFaults?.[edge.to] !== undefined)
       /* A wire into a join: said in the delivered end state alone, where the roads' meeting point
        * is one of the things the ending shows. */
       const join = delivered && (delivery?.joins.has(edge.to) ?? false)
