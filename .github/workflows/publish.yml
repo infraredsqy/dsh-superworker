@@ -39,7 +39,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Test
-        run: npm test
+        run: SW_SLOW=1 npm test
 
       - name: Style check
         run: node tools/css-check.mjs

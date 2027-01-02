@@ -14,7 +14,7 @@
  * workspace `.tmp/` and imports that — react stays external, and the jsdom page is in place
  * before the module loads.
  *
- *   node --test tests/client-model-picker.test.mjs
+ *   SW_SLOW=1 node --test tests/client-model-picker.slow.test.mjs
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'

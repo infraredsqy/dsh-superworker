@@ -81,12 +81,17 @@ function runChild(command, args, cwd, logPath, shell = false, extraEnv = {}) {
   return new Promise((resolve) => {
     const fd = openSync(logPath, 'w')
     const started = process.hrtime.bigint()
+    const env = { ...process.env }
+    for (const [key, value] of Object.entries(extraEnv)) {
+      if (value === undefined) delete env[key]
+      else env[key] = value
+    }
     const child = spawn(command, args, {
       cwd,
       stdio: ['ignore', fd, fd],
       windowsHide: true,
       shell,
-      env: { ...process.env, ...extraEnv },
+      env,
     })
     let spawnError
     child.on('error', (error) => {
@@ -146,15 +151,18 @@ const SLOW_SUFFIX = '.slow.test.mjs'
 
 /** Whether this run is the full tier: the same switch the engine package's own suite reads. */
 const slowTier = process.env.SW_SLOW === '1'
-/** Fast lane skips per-write NTFS fsync in test fixtures; slow tier exercises real durability. */
-const suiteEnv = slowTier ? {} : { SW_SKIP_FSYNC: '1' }
+/** Fast lane skips per-write NTFS fsync in test fixtures; slow tier clears it so real durability runs even if inherited. */
+const suiteEnv = slowTier ? { SW_SKIP_FSYNC: undefined } : { SW_SKIP_FSYNC: '1' }
 /** Split cores evenly across the overlapped engine and plugin runners so neither starves the other. */
 const halfCores = Math.max(2, Math.floor(availableParallelism() / 2))
 
 const tscBin = join(root, 'node_modules', 'typescript', 'bin', 'tsc')
 const tsdownBin = join(root, 'node_modules', 'tsdown', 'dist', 'run.mjs')
 
-/** Run the plugin build steps directly under node, overlapping the three independent bundle targets after types. */
+/**
+ * Run the plugin build steps directly under node, overlapping the three independent bundle targets
+ * after types. Mirrors the post-engine steps of `build:products` in `package.json`.
+ */
 async function buildRestPhase() {
   const started = process.hrtime.bigint()
   const genLog = join(logDir, 'build-rest-gen.log')
@@ -322,7 +330,10 @@ const restFinished = coreFinished.then((coreCode) =>
         reportBuild('build rest', 'types && parallel(bundle, client, standalone)', restLog, child)
         return child.code
       })
-    : Promise.resolve(holdNotStarted('build rest', restLog, 'the engine build went red: the plugin half builds nothing')),
+    : (() => {
+        holdNotStarted('build rest', restLog, 'the engine build went red: the plugin half builds nothing')
+        return coreCode
+      })(),
 )
 
 const pluginFinished = restFinished.then((restCode) => {
@@ -372,9 +383,11 @@ const slowFinished = !slowTier
           )
         : runChild(
             process.execPath,
-            ['--test', '--test-reporter=tap', ...slowPluginFiles],
+            ['--test', `--test-concurrency=${halfCores}`, '--test-reporter=tap', ...slowPluginFiles],
             root,
             slowLog,
+            false,
+            suiteEnv,
           ).then((child) =>
             finishSuite('plugin slow', 'node --test (slow tests/*.slow.test.mjs)', slowLog, child, () => ({
               files: slowPluginFiles.length,
@@ -413,7 +426,7 @@ if (engineScript.reason !== undefined) {
             )
           : runChild(engineCommand, [], root, engineLog, true, suiteEnv)
         ).then((child) =>
-          finishSuite('engine suite', 'pnpm --filter superworker-core test', engineLog, child, () => {
+          finishSuite('engine suite', 'vitest run (superworker-core)', engineLog, child, () => {
             const json = existsSync(engineJson) ? JSON.parse(readFileSync(engineJson, 'utf8')) : undefined
             return {
               files: Array.isArray(json?.testResults) ? json.testResults.length : 0,
@@ -429,7 +442,7 @@ if (engineScript.reason !== undefined) {
 // plugin suites behind it — and each prints its own line as it settles. Wait for every one of them —
 // a red one must not cut the others short — and only then close the run: the total's seconds is the
 // whole pipeline's wall clock, from the first build spawn to the last settle, not a sum of spans.
-const codes = await Promise.all([pluginFinished, slowFinished, engineFinished])
+const codes = await Promise.all([coreFinished, restFinished, pluginFinished, slowFinished, engineFinished])
 const wallSeconds = Number(process.hrtime.bigint() - phaseStart) / 1e9
 
 console.log(
@@ -439,4 +452,4 @@ console.log(
 for (const [label, logPath] of failures) {
   console.error(`\n----- ${label} failed; raw output kept in ${logPath} -----\n${tailOf(logPath)}`)
 }
-process.exitCode = codes.every((code) => code === 0) ? 0 : 1
+process.exitCode = codes.every((code) => code === 0) && failures.length === 0 ? 0 : 1

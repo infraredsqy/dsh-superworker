@@ -13,7 +13,7 @@
  *
  * Needs `lib/client.js`; `npm test` builds it first.
  *
- *   node --test tests/client-overview-paging.test.mjs
+ *   SW_SLOW=1 node --test tests/client-overview-paging.slow.test.mjs
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'

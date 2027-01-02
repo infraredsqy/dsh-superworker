@@ -3,7 +3,7 @@
  * - A read started before a write succeeded cannot satisfy it even when resolving later.
  * - `plan.landed()` running synchronously on write success observes the incremented clock.
  *
- *   node --test tests/client-config-write-loop.test.mjs
+ *   SW_SLOW=1 node --test tests/client-config-write-loop.slow.test.mjs
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
