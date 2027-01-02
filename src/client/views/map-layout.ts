@@ -959,6 +959,34 @@ export function zoomAnchorOf(view: View, size: Size, placement: Placement, focus
 /** The breathing room a camera reveal keeps between the viewport's edge and a card's own box. */
 export const REVEAL_MARGIN = 16
 
+/** One box in the field's own coordinates: the inspector's seat while it is open. */
+export interface Box {
+  readonly left: number
+  readonly top: number
+  readonly width: number
+  readonly height: number
+}
+
+/** The gap a camera reveal keeps between the selected card and the inspector that owns the edge. */
+export const INSPECTOR_GAP = 12
+
+/**
+ * The field the drawing may use while the inspector is open: the panel stands on one edge, and the
+ * camera works in the rectangle left beside it. The wider opening wins — a side-docked panel leaves
+ * the room to its left, a foot-docked one the room above it — so the same rule serves both docks
+ * without knowing which breakpoint chose them. A field or panel with no measured box yields `null`,
+ * leaving the camera on the whole viewport (the engine reports zero boxes before layout).
+ */
+export function inspectorRoomOf(size: Size, panel: Box | null, gap: number = INSPECTOR_GAP): Size | null {
+  if (panel === null || size.w <= 0 || size.h <= 0 || panel.width <= 0 || panel.height <= 0) return null
+  if (panel.left >= panel.top) {
+    const w = Math.floor(panel.left - gap)
+    return w > 0 ? { w, h: size.h } : null
+  }
+  const h = Math.floor(panel.top - gap)
+  return h > 0 ? { w: size.w, h } : null
+}
+
 /** One card's box on screen under a camera, in viewport pixels. */
 function cardOnScreen(at: Point, view: View): { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number } {
   return {
@@ -967,6 +995,30 @@ function cardOnScreen(at: Point, view: View): { readonly left: number; readonly 
     right: at.x * view.s + view.tx + (CARD_W / 2) * view.s,
     bottom: at.y * view.s + view.ty + (CARD_H / 2) * view.s,
   }
+}
+
+/**
+ * The camera that brings the selected card's whole box inside `area` by panning only: the same
+ * minimal move {@link revealView} makes, against the available rectangle rather than the whole
+ * field. It never changes the scale and never clamps: its caller decides whether the view is
+ * allowed to rest there (the field's own pan bounds still hold a drag).
+ */
+export function revealIn(view: View, area: Size, placement: Placement, focus: string | null, margin: number = REVEAL_MARGIN): View {
+  const at = focus === null ? undefined : placement.pos[focus]
+  if (at === undefined) return view
+  const box = cardOnScreen(at, view)
+  const width = box.right - box.left
+  const height = box.bottom - box.top
+  const goalX = area.w >= 2 * margin + width
+    ? Math.min(Math.max((box.left + box.right) / 2, margin + width / 2), area.w - margin - width / 2)
+    : area.w / 2
+  const goalY = area.h >= 2 * margin + height
+    ? Math.min(Math.max((box.top + box.bottom) / 2, margin + height / 2), area.h - margin - height / 2)
+    : area.h / 2
+  const dx = goalX - (box.left + box.right) / 2
+  const dy = goalY - (box.top + box.bottom) / 2
+  if (Math.abs(dx) < 1e-9 && Math.abs(dy) < 1e-9) return view
+  return { s: view.s, tx: view.tx + dx, ty: view.ty + dy }
 }
 
 /**
@@ -979,21 +1031,9 @@ function cardOnScreen(at: Point, view: View): { readonly left: number; readonly 
  * kept whole.
  */
 export function revealView(view: View, size: Size, placement: Placement, focus: string | null, margin: number = REVEAL_MARGIN): View {
-  const at = focus === null ? undefined : placement.pos[focus]
-  if (at === undefined) return view
-  const box = cardOnScreen(at, view)
-  const width = box.right - box.left
-  const height = box.bottom - box.top
-  const goalX = size.w >= 2 * margin + width
-    ? Math.min(Math.max((box.left + box.right) / 2, margin + width / 2), size.w - margin - width / 2)
-    : size.w / 2
-  const goalY = size.h >= 2 * margin + height
-    ? Math.min(Math.max((box.top + box.bottom) / 2, margin + height / 2), size.h - margin - height / 2)
-    : size.h / 2
-  const dx = goalX - (box.left + box.right) / 2
-  const dy = goalY - (box.top + box.bottom) / 2
-  if (Math.abs(dx) < 1e-9 && Math.abs(dy) < 1e-9) return view
-  return panView({ s: view.s, tx: view.tx + dx, ty: view.ty + dy }, size, placement)
+  const moved = revealIn(view, size, placement, focus, margin)
+  if (moved === view) return view
+  return panView(moved, size, placement)
 }
 
 /**

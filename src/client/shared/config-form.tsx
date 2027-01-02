@@ -9,6 +9,7 @@ import * as React from 'react'
 import type { ConfigEntry } from '../../host/project-config.ts'
 import type { PluginEventRecord } from '../../host/contract.ts'
 import type { ModelRoute } from '../../host/model-catalog.ts'
+import type { NodeBucket } from '../../model/index.ts'
 import {
   configText,
   localizedConfigOption,
@@ -84,6 +85,8 @@ export interface RowWiring {
   readonly onDismissPluginEvent: (cycle: string, plugin: string) => void
   readonly idPrefix?: string | undefined
   readonly readOnly?: boolean | undefined
+  /** The node panel's state bucket, so the dispatch row names when its host takes effect. */
+  readonly nodeBucket?: NodeBucket | undefined
 }
 
 export function Rows(props: {
@@ -109,6 +112,7 @@ export function Rows(props: {
           scope={props.wiring.scope}
           dimmed={props.dimmedOf?.(row)}
           readOnly={props.wiring.readOnly === true}
+          nodeBucket={props.wiring.nodeBucket}
           pending={props.wiring.pendingKeys.has(row.key)}
           write={props.wiring.write}
         />
@@ -703,6 +707,7 @@ function Row(props: {
   readonly scope: ConfigScope
   readonly dimmed?: boolean | undefined
   readonly readOnly: boolean
+  readonly nodeBucket?: NodeBucket | undefined
   readonly pending: boolean
   readonly write: Write
 }): React.ReactElement {
@@ -720,6 +725,14 @@ function Row(props: {
     return () => help.closeIf(row.key)
   }, [help, row.key])
   const words = rowWords(t, row, localHost)
+  /* The dispatch alias on the node panel says when its host takes effect: a planned cell names
+   * the dispatch plan, a delivered one what was dispatched with, and a live cell its next run. */
+  const hostAlias = scope === 'node' && row.key === 'host' && props.nodeBucket !== undefined
+    ? t(props.nodeBucket === 'todo'
+      ? 'config.node.row.host.todo'
+      : props.nodeBucket === 'done' ? 'config.node.row.host.done' : 'config.node.row.host.next')
+    : undefined
+  const nameText = hostAlias ?? words.name
   const capabilityNote = rowCapabilityNote(row.key, localHost)
   const modelHost = row.kind === 'model' ? modelHostOf(props.entries, scope, localHost, row.key) : localHost
   const overridden = rowStatedOn(row, props.entries, scope, localHost, props.globalEntry)
@@ -744,7 +757,7 @@ function Row(props: {
             : offerRoutes
               ? (
                 <ModelPicker
-                  label={words.name}
+                  label={nameText}
                   describedBy={noteId}
                   rowKey={row.key}
                   idBase={noteId}
@@ -760,7 +773,7 @@ function Row(props: {
               )
               : row.kind === 'model'
                 ? <ModelText row={row} entry={entry} host={modelHost} localHost={localHost} noteId={noteId} overridden={overridden} pending={pending} write={write} />
-                : <TextBox row={row} entry={entry} noteId={noteId} revision={props.revision} overridden={overridden} pending={pending} write={write} />}
+                : <TextBox row={row} entry={entry} noteId={noteId} revision={props.revision} overridden={overridden} pending={pending} write={write} label={hostAlias} />}
     </React.Fragment>
   )
   return (
@@ -781,7 +794,7 @@ function Row(props: {
             <span
               className={`superworker-setlabel${nameClass}`}
               title={nodeScope ? words.caption : row.name === null ? undefined : row.key}
-            >{words.name}</span>
+            >{nameText}</span>
           ) : (
             <button
               type="button"
@@ -789,7 +802,7 @@ function Row(props: {
               aria-expanded={helpOpen}
               aria-describedby={noteId}
               onClick={() => help.toggle(row.key)}
-            >{words.name}</button>
+            >{nameText}</button>
           )}
           {nodeScope && overridden ? (
             <span className="superworker-cfgpip" role="img" aria-label={t('config.node.custom.mark')} title={t('config.node.custom.mark')} />
@@ -973,6 +986,8 @@ function TextBox(props: {
   readonly overridden: boolean
   readonly pending: boolean
   readonly write: Write
+  /** The visible field name when the surface names it differently from the row's default. */
+  readonly label?: string | undefined
 }): React.ReactElement {
   const t = useT()
   const held = configText(props.entry)
@@ -984,7 +999,7 @@ function TextBox(props: {
       className="superworker-cfgtext"
       held={unset ? '' : held}
       unset={unset}
-      label={rowWords(t, props.row).name}
+      label={props.label ?? rowWords(t, props.row).name}
       describedBy={props.noteId}
       revision={props.revision}
       pending={props.pending}

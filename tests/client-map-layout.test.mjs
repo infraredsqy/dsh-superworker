@@ -25,11 +25,14 @@ import {
   fitView,
   followView,
   focusView,
+  INSPECTOR_GAP,
+  inspectorRoomOf,
   lodOf,
   panBounds,
   panView,
   place,
   rankedOf,
+  revealIn,
   revealView,
   rubberView,
   REVEAL_MARGIN,
@@ -845,4 +848,50 @@ test('spotlight: the pointed line\'s cells light — owned or merely held — no
 
   assert.deepEqual(emphasisOf(placement, null, null, 'ghost'), emphasisOf(placement, null, null),
     'a line the page holds nothing of says nothing: the page keeps its own reading')
+})
+
+test('inspector room: a side-docked panel leaves the width beside it, a foot-docked one the height above it', () => {
+  const size = { w: 1160, h: 849 }
+  /* A panel standing at the right edge, a little in from the top: the room is the field to its left. */
+  assert.deepEqual(inspectorRoomOf(size, { left: 748, top: 48, width: 400, height: 780 }), { w: 748 - INSPECTOR_GAP, h: 849 },
+    'a side-docked panel narrows the camera to the field beside it')
+  /* A panel docked across the foot: the room is the field above it. */
+  assert.deepEqual(inspectorRoomOf(size, { left: 12, top: 450, width: 1136, height: 387 }), { w: 1160, h: 450 - INSPECTOR_GAP },
+    'a foot-docked panel shortens the camera to the field above it')
+  assert.equal(inspectorRoomOf(size, null), null, 'no panel, no reduced room: the camera keeps the whole field')
+  assert.equal(inspectorRoomOf({ w: 0, h: 0 }, { left: 100, top: 50, width: 80, height: 80 }), null,
+    'an unmeasured field asks for no room')
+  assert.equal(inspectorRoomOf(size, { left: 6, top: 10, width: 400, height: 400 }), null,
+    'a panel that leaves less than the gap asks for no room rather than a negative one')
+})
+
+test('revealIn: the selected card enters the room by the least pan, keeping the scale, and an inside card moves nothing', () => {
+  const placement = grid(8, 1)
+  const size = { w: 1160, h: 849 }
+  const focus = 'c3r0'
+  const centred = focusView(size, placement, focus)
+  const area = { w: 1160 - 406 - INSPECTOR_GAP, h: 849 }
+  const card = boxOnScreen(centred, placement, focus)
+  assert.ok(card.right > area.w, 'the case starts with the card under the panel seat: its right edge lies past the room')
+
+  const moved = revealIn(centred, area, placement, focus)
+  assert.equal(moved.s, centred.s, 'the reveal pans only: the scale stays exactly where it was')
+  assert.equal(moved.ty, centred.ty, 'the card already stood whole vertically: no vertical move')
+  assert.ok(moved.tx < centred.tx, 'the card moved left, out from under the panel')
+  assert.equal(insideView(boxOnScreen(moved, placement, focus), area, REVEAL_MARGIN), true,
+    'the card now stands whole inside the room with the reveal margin around it')
+
+  const again = revealIn(moved, area, placement, focus)
+  assert.equal(again, moved, 'a card already whole in the room moves no camera at all')
+  assert.equal(revealIn(moved, area, placement, null), moved, 'no card in hand, no camera move')
+  assert.equal(revealIn(moved, area, placement, 'nowhere'), moved, 'an unplaced card, no camera move')
+
+  /* The same rule on a foot-docked panel: the room is shorter, so the card moves up. */
+  const short = { w: 1160, h: 420 }
+  const low = focusView(size, placement, focus)
+  const raised = revealIn(low, short, placement, focus)
+  assert.equal(raised.s, low.s, 'a foot-docked reveal keeps the scale too')
+  assert.ok(raised.ty <= low.ty, 'the card rose toward the room above the panel')
+  assert.equal(insideView(boxOnScreen(raised, placement, focus), short, REVEAL_MARGIN), true,
+    'the card stands whole inside the room above the panel')
 })

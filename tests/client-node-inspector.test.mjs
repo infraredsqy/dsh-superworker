@@ -866,7 +866,7 @@ test("a field's own name is the help entry: the press shows its sentence, one ro
     assert.equal(host.tagName, 'BUTTON', 'the entry is a real button: Tab reaches it, Enter or space opens it')
     assert.equal(host.getAttribute('aria-expanded'), 'false', 'closed on arrival')
     assert.equal(host.getAttribute('aria-describedby'), hostCaption.id, 'the screen-reader sentence is the one the press reveals')
-    assert.equal(host.textContent, t('config.line.row.host.name'), 'the entry reads the field name, not added copy')
+    assert.equal(host.textContent, t('config.node.row.host.next'), 'a running cell names the host its next dispatch uses')
     assert.equal(host.title, '', 'nothing rides on a native hover tooltip alone')
     await React.act(async () => { host.click() })
     assert.equal(host.getAttribute('aria-expanded'), 'true', 'the press opens the sentence')
@@ -1046,6 +1046,142 @@ test('Escape inside the picker never closes the inspector panel', async () => {
     })
     assert.equal(toggles, 0, 'the layer took the key, the panel stays')
     assert.equal(document.getElementById(trigger.getAttribute('aria-controls')).hidden, true, 'the layer folded')
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('the head tells the platform the latest round ran on and the lines that own the node', async () => {
+  const port = fakePort(nodeEntries())
+  const view = await mountInspector({
+    ...baseProps(port),
+    node: nodeReading({ id: 'facts', running: false }),
+    runHost: 'antigravity',
+    ownerNames: ['绘制线', '验收线'],
+  })
+  try {
+    await settle()
+    const aside = view.container.querySelector('aside.superworker-inspector')
+    const run = aside.querySelector('.superworker-inspector-facts [data-fact="run"]')
+    assert.notEqual(run, null, 'the head carries the run-platform fact')
+    assert.ok(run.textContent.includes(t('config.node.inspector.lastRun')), 'an unstarted cell reads its last run, not a live one')
+    assert.ok(run.textContent.includes('Antigravity'), 'the platform is named the way the host label table spells it')
+    const owners = aside.querySelector('.superworker-inspector-facts [data-fact="owners"]')
+    assert.notEqual(owners, null, 'the head carries the owning lines')
+    assert.equal(owners.getAttribute('aria-label'), t('config.node.inspector.owners'))
+    assert.ok(owners.textContent.includes('绘制线') && owners.textContent.includes('验收线'), 'every owning line is named')
+    await view.render({ node: nodeReading({ id: 'facts', running: true }) })
+    const live = aside.querySelector('.superworker-inspector-facts [data-fact="run"]')
+    assert.ok(live.textContent.includes(t('config.node.inspector.running')), 'a running cell reads the live run platform')
+    assert.equal(aside.querySelectorAll('.superworker-inspector-facts').length, 1, 'one facts block, never a second')
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('the panel with no run host and no owner lines draws no empty facts block', async () => {
+  const port = fakePort(nodeEntries())
+  const view = await mountInspector({ ...baseProps(port), node: nodeReading({ id: 'nofacts' }) })
+  try {
+    await settle()
+    const aside = view.container.querySelector('aside.superworker-inspector')
+    assert.equal(aside.querySelector('.superworker-inspector-facts'), null, 'no reading, no orphan block')
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('the dispatch row is named by when its host takes effect: planned, next run, or delivered', async () => {
+  const port = fakePort(nodeEntries())
+  const view = await mountInspector({ ...baseProps(port), node: nodeReading({ id: 'alias', running: false }) })
+  try {
+    await settle()
+    const aside = view.container.querySelector('aside.superworker-inspector')
+    const label = () => aside.querySelector('[data-key="host"] .superworker-cfghelp')?.textContent
+    assert.equal(label(), t('config.node.row.host.todo'), 'an unstarted cell reads the dispatch plan')
+    assert.equal(aside.querySelector('[data-key="host"] input')?.getAttribute('aria-label'), t('config.node.row.host.todo'),
+      'the control answers to the same name the row shows')
+    await view.render({ node: nodeReading({ id: 'alias', running: true }) })
+    assert.equal(label(), t('config.node.row.host.next'), 'a live cell reads the next dispatch')
+    await view.render({ node: nodeReading({ id: 'alias', state: 'completed' }) })
+    assert.equal(label(), t('config.node.row.host.done'), 'a delivered cell reads the dispatch setting it ran with')
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('a late reading for the node the panel left never paints the node it moved to', async () => {
+  const held = {}
+  const first = new Promise((resolve) => { held.resolve = resolve })
+  const port = fakePort(nodeEntries())
+  port.readNodeConfig = async (_sessionId, _workspaceRoot, nodeId) => {
+    if (nodeId === 'n1') return first
+    return {
+      workspaceRoot: 'W', ok: true, text: '', refusal: null, routes: [],
+      entries: inheritedEntries({ host: { value: 'new-host', layer: 'node', layers: ['node', 'cycle', 'project'] } }),
+    }
+  }
+  const view = await mountInspector({ ...baseProps(port), node: nodeReading({ id: 'n1', running: true }) })
+  try {
+    await view.render({ node: nodeReading({ id: 'n2', running: true }) })
+    await settle()
+    const aside = view.container.querySelector('aside.superworker-inspector')
+    const hostBox = () => aside.querySelector('.superworker-cfgrow[data-key="host"] input')
+    assert.equal(hostBox()?.value, 'new-host', 'the panel draws the node it moved to')
+    await React.act(async () => {
+      held.resolve({
+        workspaceRoot: 'W', ok: true, text: '', refusal: null, routes: [],
+        entries: inheritedEntries({ host: { value: 'old-host', layer: 'node', layers: ['node', 'cycle', 'project'] } }),
+      })
+      await first
+    })
+    await settle()
+    assert.equal(hostBox()?.value, 'new-host', 'the old node\u2019s reading never lands on the new node\u2019s row')
+    assert.equal(port.calls.set.length, 0, 'a late landing writes nothing')
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('a refused write releases the row, and pressing again lands on the same node and its next read', async () => {
+  const live = livePort(inheritedEntries())
+  let refuse = true
+  const attempts = []
+  const port = {
+    ...live,
+    async setNodeConfig(sessionId, workspaceRoot, nodeId, key, value) {
+      attempts.push({ nodeId, key, value, refused: refuse })
+      if (refuse) {
+        refuse = false
+        return { ok: false, code: 'settings-refused' }
+      }
+      return live.setNodeConfig(sessionId, workspaceRoot, nodeId, key, value)
+    },
+  }
+  const view = await mountInspector({ ...baseProps(port), node: nodeReading({ id: 'retry', running: true }) })
+  try {
+    await settle()
+    const aside = view.container.querySelector('aside.superworker-inspector')
+    const switchOf = () => aside.querySelector('.superworker-cfgmod-kitctrl .superworker-cfgswitch')
+    assert.equal(switchOf().getAttribute('aria-checked'), 'true', 'the kit starts on')
+    await React.act(async () => { switchOf().click(); await Promise.resolve() })
+    await settle(); await settle()
+    assert.equal(attempts.length, 1, 'the first press went out once')
+    assert.deepEqual(
+      { nodeId: attempts[0].nodeId, key: attempts[0].key, value: attempts[0].value, refused: attempts[0].refused },
+      { nodeId: 'retry', key: 'code', value: 'off', refused: true },
+      'the refusal was for this node and its own key',
+    )
+    assert.equal(switchOf().getAttribute('aria-checked'), 'true', 'the refused value never shows as landed')
+    assert.equal(switchOf().getAttribute('aria-busy'), null, 'the row does not stay busy after the refusal')
+    assert.equal(switchOf().getAttribute('aria-disabled'), null, 'the row stays pressable')
+    await React.act(async () => { switchOf().click(); await Promise.resolve() })
+    await settle(); await settle()
+    assert.equal(attempts.length, 2, 'the retry sends another write')
+    assert.deepEqual(attempts[1], { nodeId: 'retry', key: 'code', value: 'off', refused: false }, 'the retry names the same node and value')
+    assert.equal(live.entries.code.value, 'off', 'the retry landed on the node layer')
+    assert.equal(switchOf().getAttribute('aria-checked'), 'false', 'the read-back draws the landed setting')
+    assert.equal(attempts.every((one) => one.nodeId === 'retry'), true, 'no attempt named another node')
   } finally {
     await view.unmount()
   }

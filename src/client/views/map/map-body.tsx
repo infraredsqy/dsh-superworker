@@ -23,10 +23,12 @@ import {
   fitView,
   followView,
   focusView,
+  inspectorRoomOf,
   lodOf,
   panView,
   place,
   rankedOf,
+  revealIn,
   revealView,
   rubberView,
   settleAt,
@@ -149,6 +151,14 @@ export function MapBody(props: {
   const [focusId, setFocusId] = React.useState<string | null>(null)
   const [setDown, setSetDown] = React.useState(false)
   const [inspectorOpen, setInspectorOpen] = React.useState(false)
+  /* The drawing the inspector leaves beside it, once the panel's box is measured; `null` keeps the
+   * camera on the whole field (no panel, or an engine that answers no real boxes). */
+  const [room, setRoom] = React.useState<Size | null>(null)
+  const roomRef = React.useRef<Size | null>(null)
+  /* Which focus / geometry the camera has already been aimed at. A write's note line resizes the
+   * field by a few pixels; while the panel stands, that is not a new camera answer. */
+  const centredOn = React.useRef<string | null>(null)
+  const fittedOn = React.useRef<string | null>(null)
   /* Whether the lens control's list stands open. One at a time and never remembered: it is a pick,
    * not a place — the reader opens it, answers, and it is gone. */
   const [lensOpen, setLensOpen] = React.useState(false)
@@ -230,8 +240,18 @@ export function MapBody(props: {
   React.useEffect(() => {
     const was = inspectorWasOpen.current
     inspectorWasOpen.current = inspectorOpen
-    if (was && !inspectorOpen) inspectorOpener.current?.focus({ preventScroll: true })
-  }, [inspectorOpen])
+    if (!was || inspectorOpen) return
+    /* Hand the keyboard back to the entry that opened the panel; if the selection has moved on
+     * while the panel stood, the selected card's own entry is the one still speaking for it. */
+    const held = inspectorOpener.current
+    const current = focusId === null || field.current === null
+      ? null
+      : field.current.querySelector<HTMLButtonElement>(`.superworker-mquick[data-id="${focusId}"]`)
+    const target = held !== null && held.isConnected && (focusId === null || held.getAttribute('data-id') === focusId)
+      ? held
+      : current
+    target?.focus({ preventScroll: true })
+  }, [inspectorOpen, focusId])
 
   /* The jump's cell ask: the same hand a press on a card is — the camera stands on that cell and
    * its ring is owed. Declared after the scope hand above, so when one press moves both (a cell
@@ -339,7 +359,8 @@ export function MapBody(props: {
     const zoomed = zoomAt(view.current, zoomAnchorOf(view.current, size, placement, focusId), s)
     /* A card whose projection stood on screen can still hang its box past an edge once the
      * camera steps back to 100%; the reset brings the selected card whole again. */
-    commit(panView(revealView(zoomed, size, placement, focusId), size, placement))
+    const area = roomRef.current ?? size
+    commit(panView(revealView(zoomed, area, placement, focusId), area, placement))
     setMode('free')
   }, [commit, size, placement, focusId, stopSettle])
 
@@ -350,7 +371,7 @@ export function MapBody(props: {
    * its own overlays out of their corners; a pointer's press keeps its own road.
    */
   const revealForFocus = React.useCallback((id: string): void => {
-    const next = followView(view.current, size, placement, id, focusId)
+    const next = followView(view.current, roomRef.current ?? size, placement, id, focusId)
     if (next === view.current) return
     stopSettle()
     commit(next)
@@ -398,19 +419,40 @@ export function MapBody(props: {
      the viewport changes, a focus camera is re-aimed whenever the focus moves, and a camera the
      reader moved themselves is only ever held inside {@link panBounds}. A drag in flight and its
      bounce-back are the reader's own doing, so this leaves those two alone. */
+  /* Re-aim on the geometry the camera answers, not on object identity: a write's read-back re-reads
+   * the record while the panel stands, and a frame that landed the same placement must not undo the
+   * camera the reader is reading under. */
+  const placed = props.project !== null
+  const focusAt = focusId === null ? undefined : placement.pos[focusId]
+  const geometryKey = `${String(placement.width)}x${String(placement.height)}:${focusAt === undefined ? '' : `${String(focusAt.x)},${String(focusAt.y)}`}`
   React.useLayoutEffect(() => {
-    if (props.project === null) return
+    if (!placed) return
+    const area = roomRef.current
     if (mode === 'fit') {
+      centredOn.current = null
+      if (area !== null && fittedOn.current === geometryKey) return
+      fittedOn.current = geometryKey
       stopSettle()
-      commit(fitView(size, placement))
+      commit(fitView(area ?? size, placement))
     } else if (mode === 'focus') {
+      fittedOn.current = null
       /* No card in hand: the reader put the page down, and letting go of a card never moves the
        * camera — the drawing stays exactly where they left it. */
       if (focusId === null) return
+      const key = `${focusId}\0focus`
+      /* Beside the panel the camera re-aims for a new card (or on coming back to the focus); a
+       * field-size change alone leaves it where the reader has it, and the reveal effect keeps the
+       * card clear of the panel's edge. */
+      if (area !== null && centredOn.current === key) return
+      centredOn.current = key
       stopSettle()
-      commit(focusView(size, placement, focusId))
-    } else if (panning.current === null && pinch.current === null && settling.current === null) commit(panView(view.current, size, placement))
-  }, [props.project, placement, mode, focusId, size, commit, stopSettle])
+      commit(focusView(area ?? size, placement, focusId))
+    } else {
+      centredOn.current = null
+      fittedOn.current = null
+      if (panning.current === null && pinch.current === null && settling.current === null) commit(panView(view.current, size, placement))
+    }
+  }, [placed, geometryKey, mode, focusId, size.w, size.h, commit, stopSettle])
 
   /* The wheel zooms around the pointer: a listener of its own, because the page must not scroll
      under the drawing and React's own wheel handler cannot cancel it. */
@@ -694,6 +736,59 @@ export function MapBody(props: {
   const inspectable = inspector !== undefined && (inspector.workspaceRoot.length > 0 || inspector.sessionId.length > 0)
   const canInspect = focusNode !== null && inspectable
   const inspectorShown = canInspect && inspectorOpen
+  /* The facts the panel tells beside the card's title: the platform its latest round ran on (or
+   * the one a planned cell would use after a previous round) and, on a multi-line record, the
+   * lines that own it — the same readings the selected card prints. */
+  const runHostRaw = focusNode === null ? undefined : props.runHosts[focusNode.id]
+  const runHost = runHostRaw === undefined || runHostRaw.trim().length === 0 ? undefined : runHostRaw
+  const ownerNames = (() => {
+    if (focusNode === null || props.project === null || props.project.cycles.length <= 1) return undefined
+    const ids = ownersOf(focusNode)
+    if (ids.length === 0) return undefined
+    return ids.map((id) => {
+      const cycle = props.project?.cycles.find((one) => one.id === id)
+      return cycle === undefined ? id : lineName(cycle.title, cycle.id)
+    })
+  })()
+  /* The inspector's own seat, measured after it renders: the camera's usable rectangle while the
+   * panel stands. Zero boxes (an engine without layout) read as "no panel" and keep the whole field. */
+  React.useLayoutEffect(() => {
+    const held = field.current
+    const panel = inspectorShown && held !== null ? held.querySelector<HTMLElement>('.superworker-inspector') : null
+    let next: Size | null = null
+    if (panel !== null && held !== null) {
+      const fr = held.getBoundingClientRect()
+      const pr = panel.getBoundingClientRect()
+      next = inspectorRoomOf(
+        { w: fr.width, h: fr.height },
+        { left: pr.left - fr.left, top: pr.top - fr.top, width: pr.width, height: pr.height },
+      )
+    }
+    roomRef.current = next
+    setRoom((was) => (was === next || (was !== null && next !== null && was.w === next.w && was.h === next.h) ? was : next))
+  }, [inspectorShown, size, props.project])
+  /* The panel is a layer on the drawing: opening it, or moving it to another card, pans the camera
+   * only as far as it takes to keep the selected card whole beside the panel — never re-centres,
+   * never rescales, and never touches a camera the reader then moves themselves. */
+  const revealKey = inspectorShown && focusId !== null && room !== null
+    ? `${focusId}\0${String(room.w)}x${String(room.h)}`
+    : null
+  const revealed = React.useRef<string | null>(null)
+  React.useLayoutEffect(() => {
+    if (revealKey === null || room === null || focusId === null) {
+      revealed.current = null
+      return
+    }
+    if (revealed.current === revealKey) return
+    revealed.current = revealKey
+    /* The reveal performs the focus mode's first placement beside the panel: the camera re-aims
+     * to the room's edge rather than the field's centre, and later size ticks leave it alone. */
+    if (mode === 'focus') centredOn.current = `${focusId}\0focus`
+    const next = revealIn(view.current, room, placement, focusId)
+    if (next === view.current) return
+    stopSettle()
+    commit(next)
+  }, [revealKey, room, focusId, placement, mode, commit, stopSettle])
   const canvasStyle: React.CSSProperties = {
     width: `${String(placement.width)}px`,
     height: `${String(placement.height)}px`,
@@ -935,6 +1030,8 @@ export function MapBody(props: {
           <NodeInspector
             {...inspector}
             node={focusNode}
+            runHost={runHost}
+            ownerNames={ownerNames}
             onToggle={() => setInspectorOpen(false)}
             onRefresh={props.onRefresh}
             panelId={INSPECTOR_PANEL_ID}

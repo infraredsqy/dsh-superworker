@@ -32,6 +32,8 @@ import {
   type Write,
 } from '../shared/config-form.tsx'
 import type { Outcome } from '../shared/failure.ts'
+import { hostLabel } from '../shared/hosts.ts'
+import { HostGlyph } from '../shared/hosts.tsx'
 import { BucketMark } from '../shared/marks.tsx'
 import { nodeHover, nodeName } from '../shared/nodes.ts'
 import type { Load as LoadOf, Note } from '../shared/outcome.ts'
@@ -73,6 +75,10 @@ export interface InspectorBundle {
 
 export interface NodeInspectorProps extends InspectorBundle {
   readonly node: NodeReading
+  /** The platform this node's latest round ran on, when the record names one. */
+  readonly runHost?: string | undefined
+  /** The lines that own this node, on a record where lines are what tell cells apart. */
+  readonly ownerNames?: readonly string[] | undefined
   readonly onToggle: () => void
   readonly onRefresh: () => void
   /** The panel's DOM id, so the map's 「节点配置」 entry can name it (`aria-controls`). */
@@ -80,7 +86,7 @@ export interface NodeInspectorProps extends InspectorBundle {
 }
 
 export function NodeInspector(props: NodeInspectorProps): React.ReactElement {
-  const { port, sessionId, workspaceRoot, node, onToggle, onRefresh, onNote } = props
+  const { port, sessionId, workspaceRoot, node, runHost, ownerNames, onToggle, onRefresh, onNote } = props
   const panelHost: PanelHost = props.host ?? LOCAL_HOST
   const t = useT()
   const readOnly = node.state === 'completed'
@@ -265,6 +271,7 @@ export function NodeInspector(props: NodeInspectorProps): React.ReactElement {
     onDismissPluginEvent: EMPTY_DISMISS,
     idPrefix: `node-cfg-${node.id}`,
     readOnly,
+    nodeBucket: bucket,
   }
   const focus: ModulesFocus | undefined = focusActive
     ? { peeks: focusHold.peeks, onPeek: flipPeek }
@@ -343,6 +350,27 @@ export function NodeInspector(props: NodeInspectorProps): React.ReactElement {
          * so it wraps rather than ellipsises, and the map's readout plate keeps the long title while
          * the panel is closed. */}
         <h1 className="superworker-inspector-title" title={nodeHover(node)}>{nodeName(node)}</h1>
+        {runHost === undefined && (ownerNames === undefined || ownerNames.length === 0) ? null : (
+          <div className="superworker-inspector-facts">
+            {runHost === undefined ? null : (
+              <span className="superworker-inspector-fact" data-fact="run">
+                <HostGlyph host={runHost} size={14} />
+                <span>{`${t(bucket === 'todo' ? 'config.node.inspector.lastRun' : 'config.node.inspector.running')} · ${hostLabel(runHost)}`}</span>
+              </span>
+            )}
+            {ownerNames === undefined || ownerNames.length === 0 ? null : (
+              <span className="superworker-inspector-fact" data-fact="owners" aria-label={t('config.node.inspector.owners')}>
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <circle cx="5" cy="3.4" r="1.7" />
+                  <circle cx="11" cy="8" r="1.7" />
+                  <circle cx="5" cy="12.6" r="1.7" />
+                  <path d="M5 5.1v5.8M5 8h3.6" />
+                </svg>
+                <span>{ownerNames.join(' · ')}</span>
+              </span>
+            )}
+          </div>
+        )}
       </div>
       <div ref={bodyRef} id={`${props.panelId}-body`} className="superworker-inspector-body" role="region" aria-label={t('config.node.inspector.title')}>
         {/* The form is the subject's, not the panel's: the key remounts it when the panel switches

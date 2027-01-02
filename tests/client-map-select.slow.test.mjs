@@ -735,3 +735,109 @@ test('the lens list and the panel layer their Escapes: the transient folds first
     assert.equal(pill.getAttribute('aria-expanded'), 'false', 'and the list stayed folded')
   })
 })
+
+test('an open inspector survives zoom, a drag and a press on another card, staying on the selected node', { skip: bundleSkip }, async () => {
+  await openBoardPane({ record: record(), mode: 'map' }, async (mounted) => {
+    const { container, port } = mounted
+    port.readNodeConfig = async (_session, workspaceRoot) => ({
+      workspaceRoot, ok: true, text: '', refusal: null, entries: {}, routes: [],
+    })
+    const first = selectedId(container)
+    const other = first === 'n1' ? 'n2' : 'n1'
+    await press(mounted, cardOf(container, first))
+    await press(mounted, quickOf(container, first))
+    assert.equal(panelOf(container)?.getAttribute('data-node-id'), first, 'the panel opened on the selected card')
+
+    /* The zoom hands step the camera while the panel stands: neither the panel nor its subject moves. */
+    const before = canvasOf(container).getAttribute('style')
+    await press(mounted, container.querySelector('#pane-nodes #map-zoom-in'))
+    assert.notEqual(canvasOf(container).getAttribute('style'), before, 'the zoom hand stepped the camera')
+    assert.equal(panelOf(container)?.getAttribute('data-node-id'), first, 'zoom keeps the panel on its node')
+    assert.equal(selectedId(container), first, 'zoom keeps the card selected')
+
+    /* The wheel zooms around the pointer; the panel stays. */
+    const wheeled = canvasOf(container).getAttribute('style')
+    await mounted.act(async () => {
+      fieldOf(container).dispatchEvent(new mounted.window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -120 }))
+    })
+    await mounted.settle()
+    assert.notEqual(canvasOf(container).getAttribute('style'), wheeled, 'the wheel zoomed the drawing')
+    assert.equal(panelOf(container)?.getAttribute('data-node-id'), first, 'a wheel while the panel stands never closes it')
+
+    /* A drag on the ground pans the camera; the panel and the card in hand stay. */
+    const panned = canvasOf(container).getAttribute('style')
+    await mounted.act(async () => {
+      const field = fieldOf(container)
+      field.dispatchEvent(new mounted.window.MouseEvent('pointerdown', { bubbles: true, clientX: 300, clientY: 140 }))
+      field.dispatchEvent(new mounted.window.MouseEvent('pointermove', { bubbles: true, clientX: 360, clientY: 200 }))
+      field.dispatchEvent(new mounted.window.MouseEvent('pointerup', { bubbles: true, clientX: 360, clientY: 200 }))
+      field.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true, clientX: 360, clientY: 200, detail: 1 }))
+    })
+    await mounted.settle()
+    assert.notEqual(canvasOf(container).getAttribute('style'), panned, 'the drag truly panned the camera')
+    assert.equal(panelOf(container)?.getAttribute('data-node-id'), first, 'a drag while the panel stands never closes or rewrites it')
+    assert.equal(selectedId(container), first, 'a drag leaves the card in hand')
+
+    /* Another card pressed on the map takes over the open panel; closing then hands the keyboard
+     * back to that card's own entry, not the entry that opened the panel on the card before. */
+    await press(mounted, cardOf(container, other), { x: 420, y: 90 })
+    assert.equal(selectedId(container), other, 'the other card is selected on the map')
+    assert.equal(panelOf(container)?.getAttribute('data-node-id'), other, 'the open panel followed the other card')
+    await mounted.act(async () => {
+      panelOf(container).dispatchEvent(new mounted.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    await mounted.settle()
+    assert.equal(panelOf(container), null, 'Escape closed the panel')
+    assert.equal(selectedId(container), other, 'closing keeps the card the reader moved to')
+    assert.equal(mounted.window.document.activeElement, quickOf(container, other),
+      'closing hands the keyboard to the selected card\'s own entry')
+  })
+})
+
+test('the model layer\'s inherit choice and the row restore keep the map node, selection and camera', { skip: bundleSkip }, async () => {
+  await openBoardPane({ record: record(), mode: 'map' }, async (mounted) => {
+    const { container, port } = mounted
+    const calls = []
+    const model = {
+      value: { dsh: { model: 'demo/flash', effort: 'low' } }, layer: 'node', sources: { dsh: 'node' },
+      layers: ['node', 'cycle', 'project'],
+    }
+    port.readNodeConfig = async (_session, workspaceRoot) => ({
+      workspaceRoot, ok: true, text: '', refusal: null, entries: { model: { ...model } },
+      routes: [{ provider: 'demo', model: 'flash', name: 'Flash', providerName: 'Demo', efforts: ['low', 'high'], defaultEffort: 'low' }],
+    })
+    port.unsetNodeConfig = async (_session, _root, id, key, host) => {
+      calls.push(['unset', id, key, host])
+      return { ok: true, text: '' }
+    }
+    port.setNodeConfig = async (_session, _root, id, key, value) => {
+      calls.push(['set', id, key, value])
+      return { ok: true, text: '' }
+    }
+    await press(mounted, cardOf(container, 'n2'), { x: 420, y: 90 })
+    await press(mounted, quickOf(container, 'n2'))
+    const trigger = () => panelOf(container).querySelector('.superworker-cfgrow[data-key="model"] .superworker-mdlg-trigger')
+    await press(mounted, trigger())
+    const camera = canvasOf(container).getAttribute('style')
+    const menu = mounted.window.document.getElementById(trigger().getAttribute('aria-controls'))
+    await press(mounted, menu.querySelector('[data-kind="model"] .superworker-mdlg-state'))
+    const rows = [...menu.querySelectorAll('[role="option"]')]
+    assert.ok(rows.length >= 2, 'the model list stands with its inherit row and the catalogue')
+    await press(mounted, rows[0])
+    assert.deepEqual(calls.at(-1), ['unset', 'n2', 'model', 'dsh'],
+      'the inherit row clears this host\'s node-layer entry')
+    assert.equal(selectedId(container), 'n2', 'the inherit pick keeps the map selection')
+    assert.equal(panelOf(container)?.getAttribute('data-node-id'), 'n2', 'the inherit pick keeps the panel on its node')
+    assert.equal(canvasOf(container).getAttribute('style'), camera, 'the inherit pick moves no camera')
+
+    /* The row\'s own restore press is the same road and keeps the same three readings. */
+    const restore = panelOf(container).querySelector('[data-key="model"] .superworker-cfgreset')
+    assert.notEqual(restore, null, 'a custom node row offers its restore press')
+    await press(mounted, restore)
+    assert.deepEqual(calls.at(-1), ['unset', 'n2', 'model', 'dsh'], 'the restore press clears the same node-layer entry')
+    assert.equal(selectedId(container), 'n2', 'the restore press keeps the map selection')
+    assert.equal(panelOf(container)?.getAttribute('data-node-id'), 'n2', 'the restore press keeps the panel on its node')
+    assert.equal(canvasOf(container).getAttribute('style'), camera, 'the restore press moves no camera')
+    assert.deepEqual(calls.filter((call) => call[0] === 'set'), [], 'nothing here rewrote a model binding')
+  })
+})

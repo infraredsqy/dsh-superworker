@@ -252,3 +252,129 @@ test('a host width change with no window resize re-aims the focus at the selecte
       'and at the middle of the new field height')
   })
 })
+
+/** Stub the inspector's measured box the way a laid-out browser answers it. */
+function layOutPanel(panel, box) {
+  panel.getBoundingClientRect = () => ({
+    left: box.left, top: box.top, width: box.width, height: box.height,
+    right: box.left + box.width, bottom: box.top + box.height, x: box.left, y: box.top,
+    toJSON: () => ({}),
+  })
+}
+
+test('an open inspector shrinks the camera room: the selected card is panned clear, closing moves nothing, and another card centres beside the panel', { skip: bundleSkip }, async () => {
+  const size = { w: 1160, h: 849 }
+  await openBoardPane({
+    record: chain(8),
+    mode: 'map',
+    before: (mounted) => { layOut(fieldOf(mounted.container), size) },
+  }, async (mounted) => {
+    const { container } = mounted
+    const canvas = canvasOf(container)
+    const field = fieldOf(container)
+    await resizeField(mounted, field, size, size.w, size.h)
+    const inHand = selectedId(container)
+    assert.notEqual(inHand, null, 'the pane opens with a card in hand')
+    const first = cameraOf(canvas)
+    assert.equal(first.s, 1, 'the focus camera stands at 100% on a drawing too wide to fit with titles')
+
+    await press(mounted, quickOf(container, inHand))
+    assert.equal(panelOf(container)?.getAttribute('data-node-id'), inHand, 'the inspector opened on the selected card')
+    const panel = panelOf(container)
+    assert.notEqual(panel, null)
+    /* The panel is laid out at the right edge of the 1160 field, from 741 to 1147. */
+    layOutPanel(panel, { left: 741, top: 48, width: 406, height: 780 })
+    size.w = 1159
+    await mounted.act(async () => { mounted.window.dispatchEvent(new mounted.window.Event('resize')) })
+    await mounted.settle()
+
+    const revealed = cameraOf(canvas)
+    const room = { w: 741 - 12, h: size.h }
+    assert.equal(revealed.s, first.s, 'opening the inspector keeps the camera scale')
+    assert.ok(revealed.tx < first.tx, 'the card under the panel seat was panned left')
+    const card = cardOf(container, inHand)
+    assert.equal(wholeIn(boxOf(revealed, card), room.w, room.h), true,
+      'the selected card stands whole in the room beside the panel')
+    assert.equal(cardOf(container, inHand).classList.contains('is-focused'), true, 'the selection stays the card it was')
+    assert.equal(panelOf(container)?.getAttribute('data-node-id'), inHand, 'the panel stays on that card')
+
+    /* Closing the panel is not a second camera answer: the camera the reader sees stays put. */
+    await mounted.act(async () => {
+      panelOf(container).dispatchEvent(new mounted.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    await mounted.settle()
+    assert.equal(panelOf(container), null, 'Escape closed the panel')
+    assert.deepEqual(cameraOf(canvas), revealed, 'closing the inspector moves no camera')
+
+    /* Reopen and press another card: the panel stays, follows the selection, and the new card is
+     * centred in the room beside the panel rather than in the whole field. */
+    await press(mounted, quickOf(container, inHand))
+    layOutPanel(panelOf(container), { left: 741, top: 48, width: 406, height: 780 })
+    size.w = 1160
+    await mounted.act(async () => { mounted.window.dispatchEvent(new mounted.window.Event('resize')) })
+    await mounted.settle()
+    const other = inHand === 'n1' ? 'n2' : 'n1'
+    await press(mounted, cardOf(container, other), { x: 420, y: 90 })
+    assert.equal(panelOf(container)?.getAttribute('data-node-id'), other, 'the open panel followed the new selection')
+    assert.equal(selectedId(container), other, 'the pressed card is in hand')
+    const centred = cameraOf(canvas)
+    assert.equal(centred.s, 1, 'the new card is read at 100%')
+    const box = boxOf(centred, cardOf(container, other))
+    assert.ok(Math.abs((box.left + box.right) / 2 - 729 / 2) < 1, 'the new card centres in the room, not under the panel')
+    assert.equal(wholeIn(box, 729, size.h), true, 'the new card stands whole beside the panel')
+
+    /* The fit hand fits the drawing into the room the panel leaves, and keeps the panel open. */
+    await press(mounted, container.querySelector('#pane-nodes #map-zoom-fit'))
+    const fitted = cameraOf(canvas)
+    assert.ok(fitted.s < 1, 'the overview steps back')
+    for (const card of [...container.querySelectorAll('#pane-nodes .superworker-mnode')]) {
+      assert.equal(wholeIn(boxOf(fitted, card), 729, size.h), true, 'every drawn card fits in the room beside the panel')
+    }
+    assert.equal(panelOf(container)?.getAttribute('data-node-id'), other, 'the fit hand leaves the panel and selection standing')
+  })
+})
+
+test('a foot-docked inspector leaves the card room above it, and the open layer keeps its node through zoom and pan', { skip: bundleSkip }, async () => {
+  const size = { w: 480, h: 643 }
+  await openBoardPane({
+    record: chain(4),
+    mode: 'map',
+    before: (mounted) => { layOut(fieldOf(mounted.container), size) },
+  }, async (mounted) => {
+    const { container } = mounted
+    const canvas = canvasOf(container)
+    const field = fieldOf(container)
+    await resizeField(mounted, field, size, size.w, size.h)
+    const inHand = selectedId(container)
+    await press(mounted, quickOf(container, inHand))
+    const panel = panelOf(container)
+    assert.notEqual(panel, null, 'the inspector opened')
+    /* A bottom-docked panel sitting on the field's foot, 53% tall: 18..359 of the 643 high room. */
+    layOutPanel(panel, { left: 12, top: 281, width: 456, height: 350 })
+    size.h = 644
+    await mounted.act(async () => { mounted.window.dispatchEvent(new mounted.window.Event('resize')) })
+    await mounted.settle()
+    const revealed = cameraOf(canvas)
+    const room = { w: size.w, h: 281 - 12 }
+    assert.equal(wholeIn(boxOf(revealed, cardOf(container, inHand)), room.w, room.h), true,
+      'the selected card stands whole above the foot-docked panel')
+    assert.equal(panelOf(container)?.getAttribute('data-node-id'), inHand)
+
+    /* The zoom hand and a drag while the panel is open change the camera, never the panel or its subject. */
+    await press(mounted, container.querySelector('#pane-nodes #map-zoom-in'))
+    assert.equal(panelOf(container)?.getAttribute('data-node-id'), inHand, 'zoom keeps the panel on its node')
+    assert.equal(selectedId(container), inHand, 'zoom keeps the card selected')
+    const zoomed = cameraOf(canvas)
+    assert.notEqual(zoomed.s, revealed.s, 'the zoom hand really stepped the camera')
+    await mounted.act(async () => {
+      field.dispatchEvent(new mounted.window.MouseEvent('pointerdown', { bubbles: true, clientX: 200, clientY: 80 }))
+      field.dispatchEvent(new mounted.window.MouseEvent('pointermove', { bubbles: true, clientX: 230, clientY: 96 }))
+      field.dispatchEvent(new mounted.window.MouseEvent('pointerup', { bubbles: true, clientX: 230, clientY: 96 }))
+      field.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true, clientX: 230, clientY: 96, detail: 1 }))
+    })
+    await mounted.settle()
+    assert.notDeepEqual(cameraOf(canvas), zoomed, 'the drag really moved the camera')
+    assert.equal(panelOf(container)?.getAttribute('data-node-id'), inHand, 'a drag while the panel stands never closes or rewrites it')
+    assert.equal(selectedId(container), inHand, 'a drag leaves the card in hand')
+  })
+})
