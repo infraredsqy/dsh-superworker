@@ -7,7 +7,7 @@
 Identify `<cycle>` by matching the node ID in `cycle current`'s `Node:` lines; `<node>` is the ID on the call line.
 
 ```pwsh
-handoff --form <cycle>
+handoff --form <cycle> <node>
 handoff <cycle> <node> completed -s "<one-line summary>" -o '<JSON matching --form>'
 settle <node> --json
 ```
@@ -18,7 +18,7 @@ settle <node> --json
 
 ### Handoff JSON (`-o`) and Readings
 
-- **Follow the exact shape printed by `handoff --form <cycle>`**. Standard keys are `deliverable`, `acceptance`, `touched`, plus `reading` when configured. Use forward slashes in paths (avoids backslash escaping inside PowerShell single quotes).
+- **Follow the exact shape printed by `handoff --form <cycle> <node>`** (`<node>` accepts a full UUID or unique short ID so node-level config is honored). Standard keys are `deliverable`, `acceptance`, `touched`, plus `reading` when configured. Use forward slashes in paths (avoids backslash escaping inside PowerShell single quotes).
 - The tool stores the JSON as-is without validating missing keys—verify completeness yourself. Write 1–3 `acceptance` items at the level of "what would be missing if this node had not run."
 - **`reading` fields**: report only slots printed by `--form` (e.g., for `test_seconds`, report the measured seconds of the **default single-round verification command**—fast lane if split, reporting full-suite runtime separately; hitting the exact threshold also counts as over the line). **Delete any unmeasured reading key entirely—never fill `0`** (missing = unknown; `0` falsely reports debt as cleared). Readings computed from external sources never appear on `--form` (check `doctor` for plugins and reading sources).
 

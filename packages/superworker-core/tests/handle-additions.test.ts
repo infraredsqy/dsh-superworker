@@ -289,6 +289,24 @@ describe('conductor: the closing answers, the plugin words and the ticket shape'
       lab.cleanup();
     }
   });
+
+  it('handoffForm resolves a unique short node ID so node-level overrides apply', async () => {
+    const lab = freshLab('superworker-add-form-short-');
+    try {
+      const node = (await stageTicketedLine(lab, { titles: [NODE_TITLE] })).ids[0]!;
+      lab.plugin('talker', TALKER_DECL, { 'impl.mjs': TALKER_IMPL });
+      await lab.superworker.config.set('talker_knob', 'off', { cycle: 'c1' });
+      await lab.superworker.config.set('talker_knob', 'on', { node });
+
+      const cycleOnly = await lab.superworker.conductor.handoffForm({ cycle: 'c1' });
+      expect(cycleOnly.readings).toEqual([]);
+
+      const byShortId = await lab.superworker.conductor.handoffForm({ cycle: 'c1', node: node.slice(0, 8) });
+      expect(byShortId.readings.map((slot) => slot.key)).toEqual(['measured']);
+    } finally {
+      lab.cleanup();
+    }
+  });
 });
 
 describe('conductor.prepare: one dispatch material landed, and no session opened', () => {

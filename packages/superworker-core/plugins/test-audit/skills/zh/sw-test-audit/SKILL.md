@@ -15,6 +15,7 @@ disable-model-invocation: true
 经 `superworker` 读取：`config get test_audit_delete`、`test_audit_split`、`test_seconds_limit`、`max_agents`（**有节点 ID 时一律传 `--node <id>`**，避免绕过节点级策略；仅无节点 ID 时用 `--cycle <id>`）。
 
 - `test_seconds_limit` 是**及格线，不是刹车线**——在不扩大范围的前提下，顺手把明显高性价比的浪费压到合理最低，直到进入低收益边际项。
+- 管线维护节点的达标阈值以生成的 `spec.md` 为准；删除与分档策略按当前节点生效配置读取。
 - `test_audit_delete` **只决定灰区测试的去留**（`strict` 删除，`conservative` 保留并记入报告）；它不限制删硬垃圾，也不限制提速优化、改夹具或加最小可测性接缝。
 - `test_audit_split = on` 时，**新建**快慢分档须在删减与优化复测后仍超线才启用；已有分档的项目可将命中既有慢档标准的重用例归位。`off` 时不动分档。分档是兜底，不是垃圾桶。
 - 不要自行叠加旋钮与调用方指令之外的禁令；按范围自主执行，不要中途停线问人。

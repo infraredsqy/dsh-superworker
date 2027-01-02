@@ -15,6 +15,7 @@ disable-model-invocation: true
 Read via `superworker`: `config get test_audit_delete`, `test_audit_split`, `test_seconds_limit`, `max_agents` (**always pass `--node <id>` when a node ID exists** so node-level policy is never bypassed; use `--cycle <id>` only without a node ID).
 
 - `test_seconds_limit` is a **floor to pass, not a stopping line**—keep clearing obvious high-ROI waste down to a sensible minimum without expanding scope, stopping only when marginal gains turn tiny.
+- For pipeline maintenance nodes, the target threshold comes from the generated `spec.md`; deletion and lane-splitting policies follow the current node's effective config.
 - `test_audit_delete` **governs gray-area tests only** (`strict` deletes, `conservative` preserves and reports); it does not block deleting hard garbage, optimizing runtime, rewriting fixtures, or adding minimal testability seams.
 - When `test_audit_split = on`, **creating new** fast/slow lanes is allowed only when the suite still exceeds the line after deletion and optimization; repos with pre-existing lanes may home tests that match their slow-lane criteria. When `off`, leave lane splitting alone. Lanes are a fallback, not a trash can.
 - Do not add restrictions beyond the active knobs and the caller's instructions; execute autonomously without pausing for confirmation.

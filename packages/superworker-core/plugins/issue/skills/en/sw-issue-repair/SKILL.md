@@ -8,11 +8,11 @@ disable-model-invocation: true
 
 > Plugin: `issue` (installed and removed with the plugin).
 > Caller: a conductor (a pipeline node conductor or the user's session).
-> Responsibility: repair eligible pool entries until the caller's target criterion (metric threshold or batch completion) is met.
+> Responsibility: clear clearly fixable entries within scope (complete a named batch, or pull a metric below its threshold and continue clearing down to a sensible minimum).
 > Dispatches subagents: yes, one layer (Fix / Review); if a dispatched executor reads this file, stop and report back.
 > Review self-declaration: when used as a `method:` skill, this skill skips the outer review loop — its per-batch Fix → Review loop is the review.
 
-All entries come from the issue pool; tools and conventions live in [`./pool.md`](./pool.md). **The caller defines the scope** (pipeline node `spec.md`, insertion note, or user instruction)—never expand scope to the whole repository, and stop as soon as the criterion is met.
+All entries come from the issue pool; tools and conventions live in [`./pool.md`](./pool.md). **The caller defines the scope** (pipeline node `spec.md`, insertion note, or user instruction)—never expand scope to the whole repository. For a named batch, finish when that batch reaches terminal state; for a metric threshold, the line is a floor, not a stopping line—keep clearing clearly fixable `autofix` entries within scope down to a sensible minimum without pulling in `external` trade-offs.
 
 All pipeline commands go through the `superworker` tool (pass `word` and `args`; pass `help` for usage).
 

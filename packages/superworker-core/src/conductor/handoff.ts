@@ -86,10 +86,11 @@ export function conductorHandoffVerbs(ctx: ConductorContext): HandoffVerbs {
     handoffForm: async (input) => {
       const cycle = await ctx.resolveCycle(input?.cycle);
       const cycleId = String(cycle.id ?? '');
-      const nodeId = input?.node === undefined || input.node === '' ? undefined : String(input.node);
+      const rawNode = input?.node === undefined || input.node === '' ? undefined : String(input.node);
+      const nodeId = rawNode === undefined ? undefined : await ctx.heldNodeId(cycle, rawNode);
       const folders = await pluginAssemblyOf(root, options.pluginsDir, undefined, options.disabledPlugins).folders();
       // The reading slots are the ones this line asks for, resolved on the same chain the close judges with:
-      // with a node named, that node's own layer counts too.
+      // with a node named (full id or unique short prefix), that node's own layer counts too.
       const readings = await ticketReadings(root, folders, {
         homeDir: options.homeDir,
         cycle: cycleId,
