@@ -1284,6 +1284,9 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
         busy={consulting}
         canPreset={!pickedNone}
         globalReading={quickStart.guideGlobalReading}
+        globalStatus={quickStart.guideGlobalStatus}
+        presetError={quickStart.presetError}
+        onRetryGlobal={quickStart.retryGuideGlobal}
         onPreset={quickStart.onPreset}
         onStart={quickStart.startFromGuide}
         onSkip={quickStart.closeGuide}

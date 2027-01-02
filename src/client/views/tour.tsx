@@ -1,11 +1,11 @@
 /**
- * The first-run Quick Start tour: six screens over the panel, one card.
+ * The first-run Quick Start tour: eight screens over the panel, one card.
  *
  * A reader meets the panel before the record means anything to them, so the tour opens with the
  * one choice the card asks for — which starter preset new workspaces begin with — before welcoming
  * them and walking through the panel. The answer goes straight to the machine layer through the
- * hand the panel passes in. Any click that is not one of the card's own controls steps forward —
- * the rails and the pager are the explicit way in, not the only one.
+ * hand the panel passes in. Any click that is not one of the card's own controls steps forward on
+ * the middle screens — the rails and the pager are the explicit way in, not the only one.
  *
  * Closing the card is the caller's business: skipping and starting are two answers to one question,
  * and only the panel knows whether a session can be opened right now (`canStart` / `busy`) or a
@@ -13,10 +13,12 @@
  */
 import * as React from 'react'
 import type { SuperworkerConfigReading } from '../../host/project-config.ts'
-import { CONDUCT_SKILL, ROUTE_SKILL } from '../shared/constants.ts'
+import { ROUTE_SKILL } from '../shared/constants.ts'
 import { useT } from '../seams/locale.ts'
+import type { WordKey } from '../locales/index.ts'
 import { presetSwitchHasCost } from './preset-picker.tsx'
 import { UsageNoticeStage, type PanelHost } from './notice.tsx'
+import type { GuideGlobalStatus } from './panel-guide.tsx'
 import { useDismiss } from '../shared/widgets.tsx'
 import {
   TourSceneCurrent,
@@ -40,6 +42,9 @@ export function TourDialog(props: {
   readonly canPreset?: boolean | undefined
   /** Landed machine-layer config reading, used to reflect current presetMode and overwrite cost. */
   readonly globalReading?: SuperworkerConfigReading | null | undefined
+  readonly globalStatus?: GuideGlobalStatus | undefined
+  readonly presetError?: WordKey | null | undefined
+  readonly onRetryGlobal?: (() => void) | undefined
   /** The one write the choice makes: the picked starter preset's name, onto the machine layer. */
   readonly onPreset?: ((name: 'code' | 'general') => void) | undefined
   readonly onStart: () => void
@@ -53,6 +58,8 @@ export function TourDialog(props: {
   const [nav, setNav] = React.useState({ step: 0, from: 0, dir: 1 })
   const next = React.useRef<HTMLButtonElement | null>(null)
   const start = React.useRef<HTMLButtonElement | null>(null)
+  const skipRef = React.useRef<HTMLButtonElement | null>(null)
+  const openerRef = React.useRef<HTMLElement | null>(null)
 
   const go = React.useCallback((to: number): void => {
     setNav((now) => {
@@ -66,12 +73,36 @@ export function TourDialog(props: {
   const last = nav.step === SCREENS - 1
 
   React.useEffect(() => {
+    const active = document.activeElement
+    openerRef.current = active instanceof HTMLElement && active !== document.body ? active : null
     next.current?.focus()
+    return () => {
+      const opener = openerRef.current
+      if (opener !== null && opener.isConnected) opener.focus()
+    }
   }, [])
 
+  // Keep keyboard focus off a disabled Next button when arriving at the final screen by any path.
+  React.useEffect(() => {
+    if (!last) return
+    if (document.activeElement === next.current) {
+      const fallback = canStart && !busy ? start.current : skipRef.current
+      fallback?.focus()
+    }
+  }, [last, canStart, busy])
+
   const onArrow = React.useCallback((event: KeyboardEvent): void => {
-    if (event.key === 'ArrowRight') go(nav.step + 1)
-    else if (event.key === 'ArrowLeft') go(nav.step - 1)
+    if (event.defaultPrevented || event.isComposing) return
+    const target = event.target as { tagName?: string; isContentEditable?: boolean } | null
+    const tag = target?.tagName?.toLowerCase()
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return
+    if (event.key === 'ArrowRight') {
+      event.preventDefault()
+      go(nav.step + 1)
+    } else if (event.key === 'ArrowLeft') {
+      event.preventDefault()
+      go(nav.step - 1)
+    }
   }, [go, nav.step])
   useDismiss(true, null, onSkip, { onKey: onArrow })
 
@@ -81,6 +112,10 @@ export function TourDialog(props: {
     return 'off'
   }
   const words = (index: number): string => `superworker-tour-words${index === nav.step ? ' is-on' : ''}`
+  const presetStatus: GuideGlobalStatus | undefined = props.globalStatus
+    ?? (props.globalReading === null || props.globalReading === undefined
+      ? undefined
+      : props.globalReading.ok ? 'ready' : 'error')
 
   return (
     <div
@@ -108,6 +143,10 @@ export function TourDialog(props: {
             <TourScenePreset
               state={sceneState(0)}
               canPreset={Boolean(props.canPreset && !busy && props.globalReading?.ok)}
+              workspacePicked={Boolean(props.canPreset)}
+              globalStatus={presetStatus}
+              presetError={props.presetError}
+              onRetryGlobal={props.onRetryGlobal}
               presetMode={props.globalReading?.ok ? props.globalReading.presetMode ?? null : undefined}
               hasCost={presetSwitchHasCost(props.globalReading ?? null)}
               onPick={(name) => {
@@ -120,7 +159,7 @@ export function TourDialog(props: {
             <TourScenePlus state={sceneState(4)} />
             <TourSceneCurrent state={sceneState(5)} />
             <TourSceneOverview state={sceneState(6)} />
-            <TourSceneGo state={sceneState(7)} />
+            <TourSceneGo state={sceneState(7)} host={host} />
           </div>
         </div>
 
@@ -167,7 +206,7 @@ export function TourDialog(props: {
                 {t('tour.s2.route')}
               </li>
               <li>
-                <span className="superworker-tour-cmd is-conduct">{CONDUCT_SKILL}</span>
+                <span className="superworker-tour-cmd is-conduct">{t('overview.launch.start')}</span>
                 {' '}
                 {t('tour.s2.conduct')}
               </li>
@@ -215,6 +254,11 @@ export function TourDialog(props: {
                 />
               </svg>
             </button>
+            {!canStart ? (
+              <span className="superworker-tour-start-hint" role="status">
+                {t('tour.start.need-workspace')}
+              </span>
+            ) : null}
             {/* The "?" is the panel's own help button, so the note about it is drawn beside one. */}
             <span className="superworker-tour-hint">
               {t('tour.s5.hint.lead')}
@@ -246,6 +290,30 @@ export function TourDialog(props: {
         </button>
 
         <div className="superworker-tour-foot">
+          <div className="superworker-tour-foot-arrows">
+            <button
+              type="button"
+              className="superworker-tour-foot-step"
+              aria-label={t('tour.prev')}
+              disabled={first}
+              onClick={() => go(nav.step - 1)}
+            >
+              <svg viewBox="0 0 12 12" width="13" height="13" aria-hidden="true">
+                <path d="M7.5 2.5 4 6l3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className="superworker-tour-foot-step"
+              aria-label={t('tour.next')}
+              disabled={last}
+              onClick={() => go(nav.step + 1)}
+            >
+              <svg viewBox="0 0 12 12" width="13" height="13" aria-hidden="true">
+                <path d="M4.5 2.5 8 6 4.5 9.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          </div>
           <div className="superworker-tour-pager">
             {Array.from({ length: SCREENS }, (_, index) => (
               <button
@@ -258,7 +326,12 @@ export function TourDialog(props: {
               />
             ))}
           </div>
-          <button type="button" className="superworker-tour-btn superworker-tour-skip" onClick={onSkip}>
+          <button
+            ref={skipRef}
+            type="button"
+            className="superworker-tour-btn superworker-tour-skip"
+            onClick={onSkip}
+          >
             {last ? t('tour.skip.last') : t('tour.skip')}
           </button>
         </div>

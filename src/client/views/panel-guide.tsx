@@ -9,15 +9,21 @@ import { CORE_GUIDE_ID, CORE_GUIDE_VERSION, PANEL_PREF_FIELDS, guideVersionOf, t
 import type { PrefsSnapshot } from '../seams/prefs.ts'
 import type { PanelPort } from '../seams/data.ts'
 import type { Outcome } from '../shared/failure.ts'
+import type { WordKey } from '../locales/index.ts'
 import { usePreference } from './panel-hooks.ts'
 import { clearLegacyGuideSeen, readLegacyGuideSeen } from './guide.tsx'
 import type { PanelHost } from './notice.tsx'
 import { TourDialog } from './tour.tsx'
 
+export type GuideGlobalStatus = 'idle' | 'loading' | 'ready' | 'error' | 'unavailable'
+
 export interface QuickStart {
   /** Whether the quick start stands open — the door or the automatic first-run open. */
   readonly guideOpen: boolean
   readonly guideGlobalReading: SuperworkerConfigReading | null
+  readonly guideGlobalStatus: GuideGlobalStatus
+  readonly presetError: WordKey | null
+  readonly retryGuideGlobal: () => void
   readonly closeGuide: () => void
   readonly startFromGuide: () => void
   readonly onPreset: (name: 'code' | 'general') => void
@@ -50,6 +56,8 @@ export function useQuickStart(options: {
    * state: the reader asking to look at the guide again is not a fact to remember after the look. */
   const [coreGuideVersion, setCoreGuideVersion] = usePreference<number>(guideVersionOf(stored, CORE_GUIDE_ID))
   const [guideGlobalReading, setGuideGlobalReading] = React.useState<SuperworkerConfigReading | null>(null)
+  const [guideGlobalStatus, setGuideGlobalStatus] = React.useState<GuideGlobalStatus>('idle')
+  const [presetError, setPresetError] = React.useState<WordKey | null>(null)
   const [guideGlobalTick, setGuideGlobalTick] = React.useState(0)
   /* What the settings document is to the automatic open, in one of three states. `pending`: no answer
    * may be read yet — either a form is attached and still loading, or the settings assembly has not
@@ -102,20 +110,42 @@ export function useQuickStart(options: {
   }, [guideReady, guideMemory, guideRemembers, storedCoreVersion, stored.guideVersions, keep, setCoreGuideVersion])
 
   React.useEffect(() => {
-    if (!guideOpen || port.source === 'none') {
+    if (!guideOpen) {
       setGuideGlobalReading(null)
+      setGuideGlobalStatus('idle')
+      setPresetError(null)
+      return undefined
+    }
+    if (port.source === 'none') {
+      setGuideGlobalReading(null)
+      setGuideGlobalStatus('unavailable')
       return undefined
     }
     let live = true
+    setGuideGlobalStatus('loading')
     port.readGlobalConfig(sessionId ?? '', workspaceRoot).then(
-      (reading) => { if (live) setGuideGlobalReading(reading) },
-      () => { if (live) setGuideGlobalReading(null) },
+      (reading) => {
+        if (!live) return
+        setGuideGlobalReading(reading)
+        setGuideGlobalStatus(reading.ok ? 'ready' : 'error')
+      },
+      () => {
+        if (!live) return
+        setGuideGlobalReading(null)
+        setGuideGlobalStatus('error')
+      },
     )
     return () => { live = false }
   }, [guideOpen, port, sessionId, workspaceRoot, guideGlobalTick])
 
+  const retryGuideGlobal = React.useCallback(() => {
+    setPresetError(null)
+    setGuideGlobalTick((round) => round + 1)
+  }, [])
+
   const closeGuide = React.useCallback(() => {
     closeDoor()
+    setPresetError(null)
     setCoreGuideVersion(CORE_GUIDE_VERSION)
     clearLegacyGuideSeen()
     /* Only a writable document remembers the answer; on any other seat it lives on this screen alone. */
@@ -131,14 +161,25 @@ export function useQuickStart(options: {
 
   /* The quick start's one write: the starter preset the reader picked, onto the machine layer — the
    * same road the settings page's machine rows take, so a refusal says itself on the note line and
-   * the read-again shows what landed. */
+   * inside the tour card while the read-again shows what landed. */
   const onGuidePreset = React.useCallback((name: 'code' | 'general') => {
-    void onWrite(() => port.applyGlobalPreset(sessionId ?? '', workspaceRoot, name)).then(() => {
+    setPresetError(null)
+    void onWrite(() => port.applyGlobalPreset(sessionId ?? '', workspaceRoot, name)).then((ok) => {
+      if (!ok) setPresetError('settings.preset.error')
       setGuideGlobalTick((round) => round + 1)
     })
   }, [onWrite, port, sessionId, workspaceRoot])
 
-  return { guideOpen, guideGlobalReading, closeGuide, startFromGuide, onPreset: onGuidePreset }
+  return {
+    guideOpen,
+    guideGlobalReading,
+    guideGlobalStatus,
+    presetError,
+    retryGuideGlobal,
+    closeGuide,
+    startFromGuide,
+    onPreset: onGuidePreset,
+  }
 }
 
 export function QuickStartDialog(props: {
@@ -148,6 +189,9 @@ export function QuickStartDialog(props: {
   readonly busy: boolean
   readonly canPreset: boolean
   readonly globalReading: SuperworkerConfigReading | null
+  readonly globalStatus?: GuideGlobalStatus | undefined
+  readonly presetError?: WordKey | null | undefined
+  readonly onRetryGlobal?: (() => void) | undefined
   readonly onPreset: (name: 'code' | 'general') => void
   readonly onStart: () => void
   readonly onSkip: () => void
@@ -160,6 +204,9 @@ export function QuickStartDialog(props: {
       busy={props.busy}
       canPreset={props.canPreset}
       globalReading={props.globalReading}
+      globalStatus={props.globalStatus}
+      presetError={props.presetError}
+      onRetryGlobal={props.onRetryGlobal}
       onPreset={props.onPreset}
       onStart={props.onStart}
       onSkip={props.onSkip}

@@ -1,11 +1,15 @@
 /**
- * The tour card's stage: the six sections drawn above its words, in the class names `tour.css`
- * already carries. Screen 6's conversation is a timeline, so it is the one that keeps state.
+ * The tour card's stage: the eight sections drawn above its words, in the class names `tour.css`
+ * carries. Screens 5–7 draw V15's two-row shell (never the retired 3rd row or corner `+` launcher).
+ * Screen 8's conversation is a timeline, so it is the one that keeps state.
  */
 import * as React from 'react'
-import { CONDUCT_SKILL, ROUTE_SKILL } from '../shared/constants.ts'
+import { ROUTE_SKILL } from '../shared/constants.ts'
 import { useT } from '../seams/locale.ts'
 import { CheckGlyph } from '../shared/marks.tsx'
+import type { WordKey } from '../locales/index.ts'
+import type { PanelHost } from './notice.tsx'
+import type { GuideGlobalStatus } from './panel-guide.tsx'
 import { PresetPicker } from './preset-picker.tsx'
 
 /** Where one screen stands: in front, just left behind, or waiting off to one side. */
@@ -15,6 +19,41 @@ export type SceneState = 'on' | 'past' | 'off'
 function sceneClass(screen: string, state: SceneState): string {
   if (state === 'off') return `superworker-tour-scene ${screen}`
   return `superworker-tour-scene ${screen} ${state === 'on' ? 'is-on' : 'is-past'}`
+}
+
+/** Shared V15 two-row mini header for tour screens 5–7. */
+function TourMiniShell(props: {
+  readonly active: 'overview' | 'nodes' | 'wins'
+  readonly showPipeline?: boolean | undefined
+  readonly swapToWins?: boolean | undefined
+  readonly tools?: React.ReactNode
+}): React.ReactElement {
+  const t = useT()
+  return (
+    <div className={`superworker-tour-mini-head${props.swapToWins ? ' is-swap-wins' : ''}`}>
+      <div className="superworker-tour-mini-top">
+        <span className="superworker-tour-mini-brand">{t('brand.mark')}</span>
+        <span className="superworker-tour-mini-ws">{t('tour.stage.mini.workspace')}</span>
+        {props.showPipeline ? (
+          <span className="superworker-tour-mini-pipe">{t('tour.stage.mini.pipeline')}</span>
+        ) : null}
+        <div className="superworker-tour-mini-icons">
+          <i></i><i></i><i></i>
+        </div>
+      </div>
+      <div className="superworker-tour-mini-nav">
+        <div className="superworker-tour-mini-tabs">
+          <span className={props.active === 'overview' ? 'is-focus' : undefined}>{t('view.overview')}</span>
+          <span className={props.active === 'nodes' ? 'is-focus is-nodes-tab' : undefined}>{t('view.nodes')}</span>
+          <span className={props.swapToWins ? 'is-wins-tab' : props.active === 'wins' ? 'is-focus' : undefined}>{t('view.wins')}</span>
+          <span>{t('tabs.more')}{' ▾'}</span>
+        </div>
+        {props.tools !== undefined ? (
+          <div className="superworker-tour-mini-tools">{props.tools}</div>
+        ) : null}
+      </div>
+    </div>
+  )
 }
 
 /** Screen 2 — the idea, the plan it becomes, and the one point where a person decides. */
@@ -50,15 +89,23 @@ export function TourSceneWelcome(props: { readonly state: SceneState }): React.R
   )
 }
 
-/** Screen 1 — the three working-mode options as interactive stage cards, powered by PresetPicker. */
+/** Screen 1 — the working-mode options as interactive stage cards, powered by PresetPicker. */
 export function TourScenePreset(props: {
   readonly state: SceneState
   readonly canPreset: boolean
+  readonly workspacePicked: boolean
+  readonly globalStatus?: GuideGlobalStatus | undefined
+  readonly presetError?: WordKey | null | undefined
+  readonly onRetryGlobal?: (() => void) | undefined
   readonly presetMode: 'code' | 'general' | null | undefined
   readonly hasCost: boolean
   readonly onPick: (name: 'code' | 'general') => void
 }): React.ReactElement {
+  const t = useT()
   const active = props.state === 'on'
+  const unreadable = props.globalStatus === 'error' || props.globalStatus === 'unavailable'
+  const showHint = !unreadable && !props.workspacePicked
+  const showError = props.presetError !== null && props.presetError !== undefined
   return (
     <section
       className={sceneClass('superworker-tour-sp', props.state)}
@@ -73,6 +120,29 @@ export function TourScenePreset(props: {
         active={active}
         onApply={props.onPick}
       />
+      {unreadable ? (
+        <div className="superworker-tour-preset-alert" role="alert">
+          <span>{t('tour.preset.unreadable')}</span>
+          {props.globalStatus === 'error' && props.onRetryGlobal !== undefined ? (
+            <button
+              type="button"
+              className="superworker-tour-btn superworker-tour-preset-retry"
+              tabIndex={active ? 0 : -1}
+              onClick={props.onRetryGlobal}
+            >
+              {t('tour.preset.retry')}
+            </button>
+          ) : null}
+        </div>
+      ) : showError ? (
+        <div className="superworker-tour-preset-alert" role="alert">
+          <span>{t(props.presetError!)}</span>
+        </div>
+      ) : showHint ? (
+        <div className="superworker-tour-preset-note" role="status">
+          <span>{t('tour.start.need-workspace')}</span>
+        </div>
+      ) : null}
     </section>
   )
 }
@@ -96,98 +166,116 @@ export function TourSceneQuota(props: { readonly state: SceneState }): React.Rea
   )
 }
 
-/** Screen 5 — the corner `+`, the two session doors it stands up, and the session one opens. */
+/** Screen 5 — V15 two-row shell and the right-edge launch drawer (`/sw-route` + explicit ready launch). */
 export function TourScenePlus(props: { readonly state: SceneState }): React.ReactElement {
   const t = useT()
   return (
     <section className={sceneClass('superworker-tour-s2', props.state)} aria-hidden="true">
-      <div className="superworker-tour-mini-head">
-        <span className="superworker-tour-mini-brand">{t('brand.mark')}</span>
-        <div className="superworker-tour-mini-tabs"><span>{t('view.overview')}</span><span>{t('view.nodes')}</span><span>{t('view.issue')}</span><span>{t('tabs.more')}{' ▾'}</span></div>
-        <div className="superworker-tour-mini-icons"><i></i><i></i></div>
+      <TourMiniShell active="overview" />
+      <div className="superworker-tour-win superworker-tour-s2-ghost" style={{ left: 24, top: 76, width: 280, height: 148 }}>
+        <i style={{ width: '48%' }}></i>
+        <i style={{ width: '76%' }}></i>
+        <i style={{ width: '62%' }}></i>
+        <i style={{ width: '38%' }}></i>
       </div>
-      <div className="superworker-tour-win superworker-tour-s2-ghost" style={{ left: 24, top: 52, width: 230, height: 132 }}><i style={{ width: '50%' }}></i><i style={{ width: '78%' }}></i><i style={{ width: '64%' }}></i><i style={{ width: '40%' }}></i></div>
-      <div className="superworker-tour-win superworker-tour-s2-ghost" style={{ left: 278, top: 52, width: 200, height: 74 }}><i style={{ width: '60%' }}></i><i style={{ width: '36%' }}></i></div>
       <span className="superworker-tour-s2-hint">{t('tour.stage.plus.hint')}</span>
       <div className="superworker-tour-s2-toast"><CheckGlyph size={11} stroke={1.4} /><span>{t('tour.stage.plus.toast')}</span><code>{ROUTE_SKILL}</code></div>
-      <div className="superworker-tour-s2-fab">
-        <span className="superworker-tour-s2-door is-route">
-          <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M6 3.6 3.4 8.7M6 3.6l2.6 5.1" fill="none" stroke="currentColor" strokeWidth="1.1" /><circle cx="6" cy="2.7" r="1.3" fill="currentColor" /><circle cx="2.9" cy="9.2" r="1.3" fill="currentColor" /><circle cx="9.1" cy="9.2" r="1.3" fill="currentColor" /></svg>{ROUTE_SKILL}
+      <div className="superworker-tour-s2-drawer-wrap">
+        <span className="superworker-tour-s2-handle">
+          <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
+            <path d="M7.5 2.5 4 6l3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
         </span>
-        <span className="superworker-tour-s2-door is-conduct">
-          <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4.2 2.9v6.2l5-3.1z" fill="currentColor" /></svg>{CONDUCT_SKILL}
-        </span>
-        <span className="superworker-tour-s2-pin"><svg viewBox="0 0 12 12" width="13" height="13" aria-hidden="true"><path d="M6 3.1v5.8M3.1 6h5.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg></span>
+        <div className="superworker-tour-s2-drawer">
+          <div className="superworker-tour-s2-dhead">{t('overview.launch.drawer')}</div>
+          <div className="superworker-tour-s2-row">
+            <span className="superworker-tour-s2-plan">{t('tour.stage.plus.plan')}</span>
+            <span className="superworker-tour-s2-start">{t('overview.launch.start')}</span>
+          </div>
+          <div className="superworker-tour-s2-foot">
+            <span className="superworker-tour-s2-route">
+              <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M6 3.6 3.4 8.7M6 3.6l2.6 5.1" fill="none" stroke="currentColor" strokeWidth="1.1" /><circle cx="6" cy="2.7" r="1.3" fill="currentColor" /><circle cx="2.9" cy="9.2" r="1.3" fill="currentColor" /><circle cx="9.1" cy="9.2" r="1.3" fill="currentColor" /></svg>
+              <code>{ROUTE_SKILL}</code>
+            </span>
+          </div>
+        </div>
       </div>
       <svg className="superworker-tour-cursor" viewBox="0 0 16 18"><path d="M1.5 1.2v13.6l3.6-3.3 2.4 5.3 2.3-1-2.4-5.2h4.9z" /></svg>
     </section>
   )
 }
 
-/** Screen 4 — the "Now" page: the main agent's turn-by-turn room and the two subagents it dispatched. */
+/** Screen 6 — the "Now" page: the main agent's turn-by-turn room and the two subagents it dispatched. */
 export function TourSceneCurrent(props: { readonly state: SceneState }): React.ReactElement {
   const t = useT()
   return (
     <section className={sceneClass('superworker-tour-s3', props.state)} aria-hidden="true">
-      <div className="superworker-tour-mini-head">
-        <span className="superworker-tour-mini-brand">{t('brand.mark')}</span>
-        <div className="superworker-tour-mini-tabs"><span className="is-focus">{t('view.overview')}</span><span>{t('view.nodes')}</span><span>{t('view.issue')}</span><span>{t('tabs.more')}{' ▾'}</span></div>
-        <div className="superworker-tour-mini-icons"><i></i><i></i></div>
-      </div>
+      <TourMiniShell active="overview" />
       <svg className="superworker-tour-s3-links" viewBox="0 0 664 268" preserveAspectRatio="none">
-        <path className="superworker-tour-link is-live" d="M294 200 C334 200 334 95 374 95" />
-        <path className="superworker-tour-link is-live" d="M294 200 C334 200 334 197 374 197" />
+        <path className="superworker-tour-link is-live" d="M294 190 C334 190 334 109 374 109" />
+        <path className="superworker-tour-link is-live" d="M294 190 C334 190 334 205 374 205" />
       </svg>
       <div className="superworker-tour-win superworker-tour-s3-main">
-        <div className="superworker-tour-s3-whead"><span className="superworker-tour-ring"></span>{t('tour.stage.current.agent')}<code>{CONDUCT_SKILL}</code></div>
+        <div className="superworker-tour-s3-whead"><span className="superworker-tour-ring"></span>{t('tour.stage.current.agent')}<code>{t('tour.stage.plus.plan')}</code></div>
         <div className="superworker-tour-s3-row"><span className="superworker-tour-s3-tag">{t('tour.stage.current.think')}</span>{t('tour.stage.current.thinkText')}</div>
         <div className="superworker-tour-s3-row"><span className="superworker-tour-s3-tag">{t('tour.stage.current.read')}</span><code>{'src/theme.ts'}</code></div>
         <div className="superworker-tour-s3-row"><span className="superworker-tour-s3-tag">{t('tour.stage.current.write')}</span><code>{'styles/dark.css'}</code></div>
         <div className="superworker-tour-s3-row"><span className="superworker-tour-s3-tag is-out">{t('tour.stage.current.dispatch')}</span>{t('tour.stage.current.dispatchText')}</div>
       </div>
-      <div className="superworker-tour-win superworker-tour-s3-child superworker-tour-c1">
-        <div className="superworker-tour-s3-whead"><span className="superworker-tour-ring"></span><span className="superworker-tour-s3-role">{t('tour.stage.current.subagent')}</span>{t('tour.stage.current.palette')}<code>{t('tour.stage.current.running')}</code></div>
-        <div className="superworker-tour-s3-bar"></div>
-      </div>
-      <div className="superworker-tour-win superworker-tour-s3-child superworker-tour-c2 is-gate">
-        <div className="superworker-tour-s3-whead"><span className="superworker-tour-s3-gatedot"></span><span className="superworker-tour-s3-role">{t('tour.stage.current.subagent')}</span>{t('tour.stage.current.review')}<code>{t('gate.checkpoint')}</code></div>
-        <span className="superworker-tour-s3-badge">{t('tour.stage.current.waiting')}</span>
+      <div className="superworker-tour-s3-children">
+        <div className="superworker-tour-win superworker-tour-s3-child superworker-tour-c1">
+          <div className="superworker-tour-s3-whead"><span className="superworker-tour-ring"></span><span className="superworker-tour-s3-role">{t('tour.stage.current.subagent')}</span>{t('tour.stage.current.palette')}<code>{t('tour.stage.current.running')}</code></div>
+          <div className="superworker-tour-s3-bar"></div>
+        </div>
+        <div className="superworker-tour-win superworker-tour-s3-child superworker-tour-c2 is-gate">
+          <div className="superworker-tour-s3-whead"><span className="superworker-tour-s3-gatedot"></span><span className="superworker-tour-s3-role">{t('tour.stage.current.subagent')}</span>{t('tour.stage.current.review')}<code>{t('gate.checkpoint')}</code></div>
+          <span className="superworker-tour-s3-badge">{t('tour.stage.current.waiting')}</span>
+        </div>
       </div>
     </section>
   )
 }
 
-/** Screen 5 — the "Board" page: the whole route, and the hop to the delivered list. */
+/** Screen 7 — the "Pipeline" page (2-row shell, 2-way Map/List switch in row 2) and the hop to "Wins" tab. */
 export function TourSceneOverview(props: { readonly state: SceneState }): React.ReactElement {
   const t = useT()
   return (
     <section className={sceneClass('superworker-tour-s4', props.state)} aria-hidden="true">
-      <div className="superworker-tour-mini-head">
-        <span className="superworker-tour-mini-brand">{t('brand.mark')}</span>
-        <div className="superworker-tour-mini-tabs"><span>{t('view.overview')}</span><span className="is-focus">{t('view.nodes')}</span><span>{t('view.issue')}</span><span>{t('tabs.more')}{' ▾'}</span></div>
-        <div className="superworker-tour-mini-icons"><i></i><i></i></div>
-      </div>
-      <div className="superworker-tour-s4-band">
-        <div className="superworker-tour-seg"><i className="superworker-tour-seg-thumb"></i><span>{t('tour.stage.overview.map')}</span><span>{t('tour.stage.overview.achievements')}</span><span>{t('tour.stage.overview.details')}</span></div>
-        <div className="superworker-tour-s4-count"><span className="superworker-tour-run">{t('tour.stage.overview.running')} <b>1</b></span><span className="superworker-tour-gate">{t('tour.stage.overview.pending')} <b>1</b></span><span>{t('tour.stage.overview.done')} <b>3</b></span></div>
-      </div>
+      <TourMiniShell
+        active="nodes"
+        showPipeline
+        swapToWins
+        tools={(
+          <>
+            <div className="superworker-tour-s4-count">
+              <span className="superworker-tour-run">{t('tour.stage.overview.running')} <b>1</b></span>
+              <span className="superworker-tour-gate">{t('tour.stage.overview.pending')} <b>1</b></span>
+              <span>{t('tour.stage.overview.done')} <b>3</b></span>
+            </div>
+            <div className="superworker-tour-seg">
+              <i className="superworker-tour-seg-thumb"></i>
+              <span>{t('board.mode.map')}</span>
+              <span>{t('board.mode.detail')}</span>
+            </div>
+          </>
+        )}
+      />
       <div className="superworker-tour-s4-map">
-        {/* The viewBox height has to equal the map's own height (the stage minus the band), or the
-            links get squashed and miss the node centres. */}
-        <svg className="superworker-tour-s4-links" viewBox="0 0 664 184" preserveAspectRatio="none">
-          <path className="superworker-tour-link is-done" d="M108 85 L136 85" />
-          <path className="superworker-tour-link is-done" d="M224 85 C243 85 243 47 262 47" />
-          <path className="superworker-tour-link is-done" d="M224 85 C243 85 243 123 262 123" />
-          <path className="superworker-tour-link is-live" d="M360 47 C379 47 379 85 398 85" />
-          <path className="superworker-tour-link is-done" d="M360 123 C379 123 379 85 398 85" />
-          <path className="superworker-tour-link is-idle" d="M496 85 L534 85" />
+        {/* The viewBox height matches the map canvas under the two-row header (268 - 56 = 212). */}
+        <svg className="superworker-tour-s4-links" viewBox="0 0 664 212" preserveAspectRatio="none">
+          <path className="superworker-tour-link is-done" d="M108 106 L136 106" />
+          <path className="superworker-tour-link is-done" d="M224 106 C243 106 243 68 262 68" />
+          <path className="superworker-tour-link is-done" d="M224 106 C243 106 243 144 262 144" />
+          <path className="superworker-tour-link is-live" d="M360 68 C379 68 379 106 398 106" />
+          <path className="superworker-tour-link is-done" d="M360 144 C379 144 379 106 398 106" />
+          <path className="superworker-tour-link is-idle" d="M496 106 L534 106" />
         </svg>
-        <div className="superworker-tour-node" style={{ left: 20, top: 72, width: 88 }}><span className="superworker-tour-tick"><CheckGlyph size={11} stroke={1.5} /></span>{t('tour.stage.overview.node.scope')}</div>
-        <div className="superworker-tour-node" style={{ left: 136, top: 72, width: 88 }}><span className="superworker-tour-tick"><CheckGlyph size={11} stroke={1.5} /></span>{t('tour.stage.overview.node.design')}</div>
-        <div className="superworker-tour-node is-run" style={{ left: 262, top: 34, width: 98 }}><span className="superworker-tour-ring"></span>{t('tour.stage.current.palette')}</div>
-        <div className="superworker-tour-node" style={{ left: 262, top: 110, width: 98 }}><span className="superworker-tour-tick"><CheckGlyph size={11} stroke={1.5} /></span>{t('tour.stage.overview.node.toggle')}</div>
-        <div className="superworker-tour-node is-gate" style={{ left: 398, top: 72, width: 98 }}><span className="superworker-tour-s3-gatedot"></span>{t('tour.stage.overview.node.review')}</div>
-        <div className="superworker-tour-node is-idle" style={{ left: 534, top: 72, width: 88 }}><span className="superworker-tour-hollow"></span>{t('tour.stage.overview.node.release')}</div>
+        <div className="superworker-tour-node" style={{ left: 20, top: 93, width: 88 }}><span className="superworker-tour-tick"><CheckGlyph size={11} stroke={1.5} /></span>{t('tour.stage.overview.node.scope')}</div>
+        <div className="superworker-tour-node" style={{ left: 136, top: 93, width: 88 }}><span className="superworker-tour-tick"><CheckGlyph size={11} stroke={1.5} /></span>{t('tour.stage.overview.node.design')}</div>
+        <div className="superworker-tour-node is-run" style={{ left: 262, top: 55, width: 98 }}><span className="superworker-tour-ring"></span>{t('tour.stage.current.palette')}</div>
+        <div className="superworker-tour-node" style={{ left: 262, top: 131, width: 98 }}><span className="superworker-tour-tick"><CheckGlyph size={11} stroke={1.5} /></span>{t('tour.stage.overview.node.toggle')}</div>
+        <div className="superworker-tour-node is-gate" style={{ left: 398, top: 93, width: 98 }}><span className="superworker-tour-s3-gatedot"></span>{t('tour.stage.overview.node.review')}</div>
+        <div className="superworker-tour-node is-idle" style={{ left: 534, top: 93, width: 88 }}><span className="superworker-tour-hollow"></span>{t('tour.stage.overview.node.release')}</div>
       </div>
       <div className="superworker-tour-s4-list">
         <div className="superworker-tour-ach"><span className="superworker-tour-medal"><CheckGlyph size={10} stroke={1.6} /></span>{t('tour.stage.overview.node.toggle')}<span className="superworker-tour-ach-state">{t('state.done')}</span><small>{t('tour.stage.overview.ago.now')}</small></div>
@@ -252,9 +340,13 @@ function prefersStill(): boolean {
   }
 }
 
-/** Screen 6 — a session: a question, its answer, and the idea typed into the box at the bottom. */
-export function TourSceneGo(props: { readonly state: SceneState }): React.ReactElement {
+/** Screen 8 — a session on the current host: a question, its answer, and the idea typed into the box at the bottom. */
+export function TourSceneGo(props: {
+  readonly state: SceneState
+  readonly host?: PanelHost | undefined
+}): React.ReactElement {
   const t = useT()
+  const host: PanelHost = props.host ?? 'dsh'
   const idea = t('tour.stage.go.idea')
   const [reduced] = React.useState(prefersStill)
   const [frame, setFrame] = React.useState<GoFrame>(GO_RESET)
@@ -298,7 +390,7 @@ export function TourSceneGo(props: { readonly state: SceneState }): React.ReactE
 
   return (
     <section className={sceneClass('superworker-tour-s5', props.state)} aria-hidden="true">
-      <div className="superworker-tour-s5-head"><i></i><span className="superworker-tour-s5-brand">{'DSH'}</span>{t('tour.stage.go.title')}</div>
+      <div className="superworker-tour-s5-head"><i></i><span className="superworker-tour-s5-brand">{t(`notice.host.${host}` as WordKey)}</span>{t('tour.stage.go.title')}</div>
       <div className="superworker-tour-s5-chat">
         <div className={`superworker-tour-bubble me${shown.question ? ' is-on' : ''}`}>{t('tour.stage.go.question')}</div>
         <div className={`superworker-tour-bubble superworker-tour-ai${shown.answer ? ' is-on' : ''}`}>

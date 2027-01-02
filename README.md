@@ -56,8 +56,8 @@ dsh plugin --profile <name> remove dsh-superworker   # uninstall
 ## Quick Start
 
 1. Open your workspace in DSH and select **Superworker** in the sidebar (click `?` in the header anytime to reopen the Quick Start guide).
-2. Run `/sw-route <your goal>` — or click **Quick start with /sw-route** / the bottom-right `+` button — to initialize `.superworker/` and break your goal into planned steps.
-3. Run `/sw-conduct` (or launch it from the `+` menu) to drive steps forward and review results while tracking progress in the panel.
+2. Run `/sw-route <your goal>` — or click **Initialize the workshop** / open `/sw-route` from the launch drawer on the right edge of **Now** — to initialize `.superworker/` and break your goal into planned steps.
+3. Run `/sw-conduct` — or click **Start it** on **Now** / **Start** in the launch drawer — to drive steps forward and review results while tracking progress in the panel.
 
 ### Handing a step to Codex
 

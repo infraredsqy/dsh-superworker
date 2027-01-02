@@ -80,7 +80,7 @@ export function UsageNoticeStage(props: {
   const sceneClass = `superworker-tour-scene${state === 'on' ? ' is-on' : state === 'past' ? ' is-past' : ''}`
 
   return (
-    <div className={sceneClass}>
+    <div className={sceneClass} aria-hidden={props.state !== undefined && state !== 'on' ? true : undefined}>
       <div className="superworker-notice-stage" data-host={props.host}>
         <div className="superworker-notice-glow" aria-hidden="true" />
         <header className="superworker-notice-bar">
@@ -112,9 +112,16 @@ export function UsageNoticeDialog(props: {
   const t = useT()
   const { host, onClose } = props
   const closeRef = React.useRef<HTMLButtonElement | null>(null)
+  const openerRef = React.useRef<HTMLElement | null>(null)
 
   React.useEffect(() => {
+    const active = document.activeElement
+    openerRef.current = active instanceof HTMLElement && active !== document.body ? active : null
     closeRef.current?.focus()
+    return () => {
+      const opener = openerRef.current
+      if (opener !== null && opener.isConnected) opener.focus()
+    }
   }, [])
   /* The masked dialog's overlay click is its own road (a press on the mask, not outside a
    * surface), so there is no `isInside`: Escape is the shared road's whole part here. */

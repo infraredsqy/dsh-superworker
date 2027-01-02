@@ -309,9 +309,9 @@ export function PresetPicker(props: PresetPickerProps): React.ReactElement {
     }
   }, [isTour, adjustments, showDiff])
 
-  // Escape withdraws an open preview without writing anything or leaking to outer dialogs.
+  // Escape withdraws an open confirmation/preview without writing anything or leaking to outer dialogs.
   React.useEffect(() => {
-    if (isTour || pendingPreset === null || pending) return undefined
+    if (pendingPreset === null || pending) return undefined
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
       event.preventDefault()
@@ -320,7 +320,7 @@ export function PresetPicker(props: PresetPickerProps): React.ReactElement {
     }
     document.addEventListener('keydown', onKeyDown, true)
     return () => document.removeEventListener('keydown', onKeyDown, true)
-  }, [isTour, pendingPreset, pending])
+  }, [pendingPreset, pending])
 
   const titleOf = (option: PresetOption): string =>
     option === 'custom' ? t('settings.preset.custom') : t(`common.preset.${option}`)

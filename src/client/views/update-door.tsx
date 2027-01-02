@@ -22,12 +22,24 @@ export interface UpdateDoorProps {
 export function UpdateDoor(props: UpdateDoorProps): React.ReactElement | null {
   const t = useT()
   const rootRef = React.useRef<HTMLDivElement | null>(null)
+  const buttonRef = React.useRef<HTMLButtonElement | null>(null)
   const { notice, open, onClose } = props
   const inside = React.useCallback(
-    (target: EventTarget | null): boolean => target instanceof Node && rootRef.current?.contains(target) === true,
+    (target: EventTarget | null): boolean => target !== null && typeof (target as { nodeType?: unknown }).nodeType === 'number' && rootRef.current?.contains(target as Node) === true,
     [],
   )
-  useDismiss(open, inside, onClose)
+  const onEscape = React.useCallback(
+    (event: KeyboardEvent): void => {
+      const root = rootRef.current
+      if (root === null) return
+      const target = event.target as Node | null
+      if ((target !== null && root.contains(target)) || root.contains(document.activeElement)) {
+        buttonRef.current?.focus()
+      }
+    },
+    [],
+  )
+  useDismiss(open, inside, onClose, { onEscape })
 
   if (notice.kind === 'none') return null
 
@@ -40,6 +52,7 @@ export function UpdateDoor(props: UpdateDoorProps): React.ReactElement | null {
   return (
     <div ref={rootRef} className="superworker-update-anchor">
       <button
+        ref={buttonRef}
         type="button"
         id="superworker-update-door"
         className={`superworker-update-pill${isWarn ? ' is-warn' : ''}`}
@@ -79,6 +92,7 @@ export function UpdateDoor(props: UpdateDoorProps): React.ReactElement | null {
               onClick={() => {
                 props.onDismiss(notice.target)
                 onClose()
+                buttonRef.current?.focus()
               }}
             >
               {t('update.dismiss')}
