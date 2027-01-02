@@ -1,104 +1,47 @@
 ---
 name: sw-test-audit
-description: Audit a test suite using a strict three-tier priority—Delete garbage, Optimize runtime, then Split or demote to a slow lane—and verify with measured round-trip timings.
+description: Language-agnostic test trimming and speedup audit: remove low-value tests, fix build and runner bottlenecks, use fast/slow lanes only as a fallback, and verify with measured timings.
 disable-model-invocation: true
 ---
 
 # sw-test-audit
 
-> Plugin: `test-audit` (installed and removed with the plugin).
-> Caller: the user (`/sw-test-audit`, runs end-to-end) or a conductor (named by a node spec's `method:` line for maintenance-channel nodes).
-> Responsibility: reduce default single-round verification wall-clock time—delete worthless tests first, optimize execution overhead second, and only split or demote heavy tests to a slow lane as a last resort when splitting is enabled.
-> Dispatches subagents: yes, one layer (scan / apply); if a dispatched executor reads this file, stop and report back.
+> Plugin: `test-audit`. Goal: **drive both single-round verification time and ongoing maintenance cost down to a sensible minimum**, not stop the moment the clock scrapes under the threshold.
+> Scope-neutral: works across languages and test frameworks. Size subagent dispatch to the suite (one layer only); handle small suites or `light` nodes directly, shard large suites in parallel. If a dispatched executor reads this file, stop and report back.
+> Scope: user invocations default to the full suite (or the caller's note); pipeline nodes (`method:` in `spec.md`) stay strictly within the scope named in `spec.md`.
 
-> **Hard constraints (violating any one = task failure)**
-> 1. **Conductor does not read test source**: delegate scanning to subagents; the conductor works solely from high-level context and structured scan findings.
-> 2. **Decide autonomously, never pause for confirmation**: never produce a to-be-confirmed checklist or stop the pipeline to ask the user; only narrow scope when the caller passes explicit constraints.
-> 3. **Verify with measured timings after every change**: build passes, remaining tests pass, and report the measured wall-clock seconds of the default single-round verification command.
+## Policy knobs
 
-## Three-tier priority and policy knobs
+Read via `superworker`: `config get test_audit_delete`, `test_audit_split`, `test_seconds_limit`, `max_agents` (add `--node <id>` or `--cycle <id>` inside a pipeline node).
 
-Execute reductions in strict order so the suite is simplified at its root before any lane splitting is introduced:
+- `test_seconds_limit` is a **floor to pass, not a stopping line**—keep clearing obvious high-ROI waste until only low-yield marginal tweaks remain.
+- `test_audit_delete` **governs gray-area tests only** (`strict` deletes, `conservative` preserves and reports); it does not block deleting hard garbage, optimizing runtime, rewriting fixtures, or adding minimal testability seams.
+- When `test_audit_split = on`, valuable tests that are **inherently heavy** may be split or moved to a slow lane; when `off`, leave lane splitting alone. Lanes are a fallback, not a trash can.
+- Do not add restrictions beyond the active knobs and the caller's instructions; execute autonomously without pausing for confirmation.
 
-1. **Tier 1: Delete** — remove tests that verify no real business invariant (see [`./garbage-patterns.md`](./garbage-patterns.md)).
-   - **Class A (Hard Garbage)**: delete unconditionally—**no "covered elsewhere" gate**.
-   - **Class B (Gray Area)**: governed by the active `test_audit_delete` knob—`strict` deletes them; `conservative` preserves them, lists them under "suspected low-value tests" in the wrap-up report, and allows Tiers 2–3 to optimize or demote them.
-2. **Tier 2: Optimize** — eliminate unnecessary runtime overhead in kept tests without losing coverage (runner parallelism, fixture hoisting, condition-based waits instead of fixed sleeps, fewer cold subprocess spawns, removing heavy `deepEqual`/repeated `jsdom` overhead; see [`./compression-criteria.md`](./compression-criteria.md)).
-   - **If Tiers 1 and 2 already bring the default round-trip verification below `test_seconds_limit`, do not create new fast/slow lanes** (repos with existing lanes may still home tests that match the project's slow-lane criteria).
-3. **Tier 3: Split or Demote** — **last resort**, enabled only when `test_audit_split = on` and either Tiers 1–2 still leave the default round-trip above the threshold or pre-existing fast/slow lanes have slow-lane tests sitting in the fast lane: extract millisecond pure-logic assertions into the default fast lane and move genuinely heavy environment/wait tests into a slow lane. When `test_audit_split = off`, introducing or modifying fast/slow lanes is forbidden.
+## Approach
 
-Quality and compression verdicts are collected in a single scan pass:
+1. **Profile before editing**: read build scripts, test runner config, shared helpers, and CI workflows directly. Run the default single-round verification command and see where wall-clock time goes—**pre-test** (compile/bundle/shell wrappers/serial steps), **runner** (stale config/contention/pool startup—compare contended vs isolated timings), **fixtures and waits** (per-test cold setup/subprocesses/blind `sleep`/heavy deep diffs/syncing ephemeral test writes), or **the tests themselves**.
+2. **Hit the biggest bottlenecks first, then trim and speed up**:
+   - Fix config drift, parallelize builds, tune concurrency, and lower isolation cost (reserve heavy isolation for files that mutate global state).
+   - Hoist fixture scope, replace blind waits with condition polling, merge redundant process launches, and inject explicit parameters (with unchanged defaults) to replace long waits.
+   - **Hard garbage (delete unconditionally; no "covered elsewhere" gate)**: hardcoded constant/enum literal locks, export/collection count locks, language default-init checks, assign-and-read-back roundtrips, standard container basic ops, result-less mock-call-count checks, bare fixed error-code checks on obviously invalid input, semantic-free directory/doc hash locks, and hardcoded sibling-repo path checks.
+   - **Gray area (governed by `test_audit_delete`)**: brittle UI/layout/large-copy snapshots, bloated near-identical parameter matrices on the same branch, and paths fully duplicated by integration tests (verify neighboring coverage before deduping). On mixed cases, trim only the garbage assertions; drop emptied files from build/collection configs.
+   - **Keep**: explicit business-default contracts, boundary clamp/concurrency guards, real persistence roundtrips, state-machine invariants, and pass-through I/O count probes guarding caching or N+1 regressions.
+3. **Lane fallback (`test_audit_split = on` only)**: split fast pure logic out of inherently heavy valuable tests (real browser/GUI, full bundles, real clock/network/durability), move the heavy half to the slow lane, update slow-lane entry points, and check whether CI/release actually runs the slow lane.
+4. **Skeptical review and verification**: whenever changes touch build/runner/concurrency, rewrite fixtures, add testability seams, delete large blocks, or move lanes, run a skeptical diff review (use an independent read-only subagent for large edits) before verifying with real test runs (including the slow lane if present).
 
-| Quality verdict \ Runtime impact | Slows default round-trip | Does not slow default round-trip |
-|---|---|---|
-| **Class A (Hard Garbage)** | Delete | Delete |
-| **Class B (Gray Area)** | `strict`: delete; `conservative`: optimize → (if `split=on`) split/move | `strict`: delete; `conservative`: keep & report |
-| **Real business value** | Optimize → (if still over line & `split=on`) split/move | Keep |
+## Hard boundaries (check every item before finishing)
 
-## Entry points and scope
+- **Never swallow failures**: when a build or any suite fails, the default command must exit non-zero.
+- **Never leak fast-lane overrides**: fast-only switches (e.g. skipping `fsync`) default off and must be explicitly stripped on slow/full/release runs; avoid adding global env backdoors to production code by default.
+- **Never silently lose coverage**: fast + slow total case counts must conserve across splits/renames (excluding intentional deletions); explicitly report when CI does not run the slow lane.
+- **Never weaken invariants**: injected shorter timeouts/delays keep production defaults unchanged and preserve default-value contract checks; fixture optimizations never drop core assertions.
+- **Measured numbers only**: every reported timing must come from a real run. If `conservative` + `split = off` or irreducible core tests keep the suite over `test_seconds_limit`, stop and report honestly (report `failed` in a pipeline node).
 
-| Caller | Scope source |
-|---|---|
-| User invokes `/sw-test-audit` | Caller-supplied scope note; defaults to the entire test suite |
-| Pipeline node (`method:` in `spec.md`) | Scope defined by `spec.md`; do not expand to the full repo unprompted |
+## Wrap up
 
-Pipeline pause/continue policies are managed by `sw-conduct`.
+Report concisely: before/after measured wall clock (and major bucket changes), system speedups, counts deleted/emptied/split/moved, whether CI covers the slow lane, and gray-area items preserved under `conservative`.
 
-## Execution workflow
-
-All pipeline commands are invoked via the `superworker` tool (`word` + `args`; pass `help` for usage).
-
-### 1. Inspect test structure, runtime hotspots, and active policy
-
-Before dispatching scans, read the effective policy knobs and threshold (`config get test_audit_delete`, `config get test_audit_split`, `config get test_seconds_limit`—pass `--node <id>` or `--cycle <id>` in pipeline context), identify the test framework, build/test commands, default single-round verification entry point (fast lane if split, otherwise full suite), and concurrency cap (`config get max_agents`), and **run one per-file timing/memory profile** to pinpoint the slowest or OOM-prone Top N files for prioritized scanning. Dispatch a discovery subagent if needed; the conductor never reads test source directly.
-
-### 2. Dispatch scans
-
-Size scan subagents to the file count: default to 1 covering the full list, splitting into batches within `max_agents` only for large suites. Each scan prompt must include:
-
-- **Absolute paths** to [`./garbage-patterns.md`](./garbage-patterns.md) and [`./compression-criteria.md`](./compression-criteria.md)
-- Pattern examples translated to the project's test framework
-- Active `test_audit_delete` and `test_audit_split` values
-- Target file list (marking measured hotspot files) and the unified dual-verdict JSON schema (require a one-line objective "alternative coverage / retention value" evidence note for Class B and mixed cases so the conductor can decide decisively)
-
-Dispatch all scan subagents in parallel and wait for reactive wakeup—never poll.
-
-### 3. Consolidate and decide
-
-Group findings by file and assign each item an explicit action (`delete_entire` / `delete_partial` / `optimize` / `split` / `move` / `report_only`) following the three-tier priority and policy knobs, with concrete justification per item.
-
-### 4. Apply and verify
-
-Dispatch an apply subagent (default 1; split only for sweeping edits):
-
-- **Delete**: remove specified test cases or garbage assertions; remove emptied files from the build/test configuration.
-- **Optimize**: enable runner parallelism, hoist heavy fixtures (`beforeEach` → `beforeAll`), replace blind sleeps with condition/readiness polling, and consolidate redundant process launches.
-- **Split / Demote** (only when `test_audit_split = on` and Tiers 1–2 still exceed the threshold): extract self-contained fast assertions into the default lane and move heavy cases to the slow lane, updating both lane entry points.
-
-**Post-deletion diff check**: Whenever full cases or large assertion blocks are removed, review `git diff` before finalizing to confirm three things—no exported function or public behavior with real business value lost its sole coverage (**Class A hard garbage such as constant locks, directory hash locks, or cross-repo coupling leaves no remaining coverage by design and is exempt**), no `describe`/`it` title or comment still describes removed assertions, and no unused imports or helper variables remain.
-
-**Verification requirement**: verify build success and that all remaining tests pass across every active lane. Run the project's default single-round verification command (per the `code` kit guide or `config get test_tier`) and **measure actual wall-clock seconds**—estimating is never allowed.
-
-- **When policy constraints prevent clearing the line**: if `test_audit_delete = conservative` and `test_audit_split = off` (or irreducible core tests) leave the measured runtime above `test_seconds_limit`, **never delete valid business tests or bypass `split = off`**. Report the measured seconds, applied optimizations, and gray-area list honestly; in a pipeline node, report `failed` as required by `spec.md` so the debt stays visible for human decision.
-
-### 5. Wrap up
-
-Report: deletions (full cases N / partial assertions M), optimizations applied and their effect, splits/moves (if any), emptied files removed, build and test pass status, measured wall-clock seconds for the default single-round verification (plus full suite if split), and the "suspected low-value tests" list (Class B items preserved under `conservative`).
-
-- **Standalone run**: commit only the files modified in this pass; leave unrelated dirty files untouched.
-- **Pipeline node**: do not commit—hand back the report to `sw-conduct` for close-out, commit/push, and dispatch.
-
-## Boundaries
-
-| Situation | Handling |
-|---|---|
-| Caller restricts to read-only or specific paths | Narrow scope accordingly (e.g., scan and report only) |
-| Build or remaining tests fail | Report the exact failure and stop; do not guess, revert silently, or weaken assertions |
-| Large-scale test architecture overhaul needed | Recommend routing a dedicated node via `/sw-route` |
-| Project has no tests | Report "no test files found" and exit |
-
-**Artifacts stay in the report**: do not persist scan outputs to the ledger; if raw output must be saved, use `.superworker/nodes/<node-uuid>/temp/` inside a node or `.tmp/` standalone.
-
-## Anti-patterns
-
-Check [`./anti-patterns.md`](./anti-patterns.md) before starting.
+- **Standalone run**: commit only this pass's changes.
+- **Pipeline node**: do not commit; hand back to `sw-conduct` to close out.
