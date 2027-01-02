@@ -363,6 +363,8 @@ export const zh = {
   'board.unassigned.aria': '未归属节点',
   'board.unassigned.word': ' 个节点未归属',
   'board.unassigned.hand': '由 Agent 归类',
+  'board.archive.return-current': '回到当前管线',
+  'board.archive.return-wins': '回到成就',
 
   /* ── The map ──────────────────────────────────────────────────────────────────────────────── */
   'map.region.aria': '整张图',
@@ -438,6 +440,7 @@ export const zh = {
   'detail.folded.cells.one': ' 格',
   'detail.folded.cells.other': ' 格',
   'detail.map': '查看地图',
+  'detail.locate': '在地图中定位',
   /* The one action a ready cell carries: the host opens the session itself, the plan's first
    * instruction goes in verbatim. */
   'node.open': '开会话',

@@ -323,6 +323,8 @@ export const en: Readonly<Record<WordKey, string>> = {
   'board.unassigned.aria': 'Unassigned cells',
   'board.unassigned.word': ' unassigned',
   'board.unassigned.hand': 'Classify with agent',
+  'board.archive.return-current': 'Back to current pipeline',
+  'board.archive.return-wins': 'Back to achievements',
 
   /* ── The map ──────────────────────────────────────────────────────────────────────────────── */
   'map.region.aria': 'The whole drawing',
@@ -391,6 +393,7 @@ export const en: Readonly<Record<WordKey, string>> = {
   'detail.folded.cells.one': ' cell',
   'detail.folded.cells.other': ' cells',
   'detail.map': 'View map',
+  'detail.locate': 'Locate on map',
   'node.open': 'Open session',
   /* The stranded dispatch: the claim is on disk, the session is gone. The sentence names the two
    * record words the remedy names, and the exact word line, so it can be followed as it is read. */

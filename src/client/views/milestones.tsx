@@ -13,39 +13,34 @@
  * never pretends otherwise.
  *
  * Each entry's head carries one second press, and it is about the entry rather than about its cells:
- * the line's own topology on the overview's map. It stands beside the fold control rather than
- * inside it, so the two presses are two targets and an ask to see the topology can never fold the
- * entry as a side effect.
+ * the line's own topology on the map, previewed with a real miniature graph computed straight from
+ * the milestone's own cells and edges. It stands beside the fold control rather than inside it, so
+ * the two presses are two targets and an ask to see the topology can never fold the entry as a side
+ * effect.
  *
- * Nothing here computes a reading: which lines are over, what each measured and what the project
- * totals are `readAchievements`; the words are the lookup tables'. A record with no delivered line
- * says so in one sentence and draws no furniture.
+ * Nothing here computes a synthetic reading: which lines are over, what each measured and what the
+ * project totals are come from `readAchievements`. A record with no delivered line says so in one
+ * sentence and draws no furniture.
  */
 import * as React from 'react'
 import type { AchievementsReading, MilestoneReading, NodeReading, ProjectReading } from '../../model/index.ts'
-import { readAchievements } from '../../model/index.ts'
+import { depthsOf, readAchievements } from '../../model/index.ts'
 import { useT } from '../seams/locale.ts'
 import { elapsedOf, rowTitle, timeOf, unit } from '../shared/words.ts'
-import { lineName, nodeName, nodeHover } from '../shared/nodes.ts'
-import { SourceChip, StateMark } from '../shared/marks.tsx'
+import { lineName, nodeHover, nodeName } from '../shared/nodes.ts'
+import { HostGlyph } from '../shared/hosts.tsx'
+import { hostLabel, isOwnHost } from '../shared/hosts.ts'
+import { CheckGlyph, SourceChip, StateMark } from '../shared/marks.tsx'
 import { CellRow, useRowPress } from '../shared/widgets.tsx'
 import type { NodeGo } from './map.tsx'
 
 /**
  * How many cells a single delivery has to stand for before the chronicle marks it as a major batch.
- *
- * A reading of the drawing, not of the record: the model counts cells, and where "big enough to
- * stand apart" sits is this page's own judgment. Ten is the point where a delivery reads as a
- * rewrite next to the day-to-day closings beside it.
+ * Ten is the point where a delivery reads as a rewrite next to the day-to-day closings beside it.
  */
 const MAJOR_BATCH = 10
 
-/**
- * The achievements drawing's own body, without the frame it stands in: the pane shell, the band and
- * the switch between the overview's three drawings are the pane's (`board.tsx`), the same as every
- * other drawing's. A record with no delivered line under it is one sentence; there is no second
- * thing to draw and no empty shelf to stand it on.
- */
+/** The achievements drawing's own body, without the frame it stands in. */
 export function MilestonesBody(props: {
   readonly project: ProjectReading
   readonly go: NodeGo | null
@@ -53,21 +48,25 @@ export function MilestonesBody(props: {
   readonly hidden: boolean
   /** Read one delivered line's own topology on the map: the line's own id. */
   readonly onTopology: (cycleId: string) => void
+  /** Optional platform metadata for delivered cells, matching the board when supplied. */
+  readonly runHosts?: Readonly<Record<string, string>> | undefined
+  readonly viewer?: string | undefined
+  /** Optional handoff to jump straight to an archived node on the map. */
+  readonly onLocateNode?: ((cycleId: string, nodeId: string) => void) | undefined
 }): React.ReactElement {
   const t = useT()
-  /* Which lines are over, what each measured and what the project totals are: one reading of the
-   * record, taken once before anything is drawn, so no entry ever renders out of order. */
   const reading = React.useMemo(() => readAchievements(props.project), [props.project])
   if (reading.milestones.length === 0) {
     return (
-      <div className="superworker-scroll" role="region" aria-label={t('milestones.list.aria')} tabIndex={0} hidden={props.hidden}>
+      <div className="superworker-scroll superworker-wins-scroll" role="region" aria-label={t('milestones.list.aria')} tabIndex={0} hidden={props.hidden}>
         <p className="superworker-innone">{t('milestones.empty')}</p>
       </div>
     )
   }
+  const single = reading.milestones.length === 1
   return (
-    <div className="superworker-scroll" role="region" aria-label={t('milestones.list.aria')} tabIndex={0} hidden={props.hidden}>
-      <div className="superworker-ach">
+    <div className="superworker-scroll superworker-wins-scroll" role="region" aria-label={t('milestones.list.aria')} tabIndex={0} hidden={props.hidden}>
+      <div className={`superworker-ach${single ? ' is-single' : ''}`}>
         <AchievementPlate reading={reading} />
         <div className="superworker-chron">
           {reading.milestones.map((milestone) => (
@@ -76,7 +75,10 @@ export function MilestonesBody(props: {
               milestone={milestone}
               project={props.project}
               go={props.go}
+              runHosts={props.runHosts}
+              viewer={props.viewer}
               onTopology={props.onTopology}
+              onLocateNode={props.onLocateNode}
             />
           ))}
         </div>
@@ -85,23 +87,53 @@ export function MilestonesBody(props: {
   )
 }
 
+/** Quiet flanking circuit traces around the summary totals; decorative only, hidden on narrow views. */
+function SummaryTraces(props: { readonly mirror?: boolean }): React.ReactElement {
+  const routes = [
+    'M0 24H156 C188 24 196 44 236 44 H268',
+    'M38 66H286',
+    'M16 110H148 C184 110 198 88 246 88 H274',
+    'M96 44H172 C202 44 206 24 252 24',
+    'M122 88H190 C211 88 207 66 244 66',
+  ]
+  const dots: readonly (readonly [number, number, string])[] = [
+    [254, 24, 'dot'],
+    [288, 66, 'lead'],
+    [257, 110, 'sub'],
+    [274, 44, 'sub'],
+    [181, 44, 'dot'],
+    [164, 88, 'dot'],
+  ]
+  return (
+    <svg
+      className={`superworker-plate-traces${props.mirror === true ? ' is-mirror' : ''}`}
+      viewBox="0 0 298 136"
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.2"
+    >
+      {routes.map((d) => <path key={d} d={d} />)}
+      <path d={routes[1]} className="superworker-plate-shine" pathLength={100} />
+      {dots.map(([x, y, kind]) => (
+        <circle
+          key={`${x}-${y}`}
+          cx={x}
+          cy={y}
+          r={kind === 'lead' ? 4 : 2.7}
+          stroke="none"
+          className={`superworker-plate-node is-${kind}`}
+        />
+      ))}
+      <circle cx="288" cy="66" r="8" className="superworker-plate-halo" />
+    </svg>
+  )
+}
+
 /**
- * The project's own three totals: how many lines it has delivered, how many cells those lines stand
- * for, and how long their work measured.
- *
- * The plate stands only over a record that has something delivered — a record with none gets the
- * page's one sentence instead, never this box standing empty. A total the record cannot measure is
- * not drawn at all: when not one delivered line carries a duration, the time reading leaves with the
- * separator before it rather than printing a `0` that would read as "this project took no time".
- *
- * When only some of the delivered lines carried a duration, the time is those lines' total and not
- * the project's, so its unit says which: "measured over N lines" rather than the whole-record word a
- * complete record wears. The plate must never print a part's sum in the whole's voice.
- *
- * The scope is read at the granularity the time is summed at — the cells — not at the lines': a line
- * can be measured over some of its cells and not others, and such a line is a "measured line" while
- * its total still covers only part of the work it stands for. So the whole-record voice is earned by
- * covering every cell the plate counts, and anything short of that states its coverage.
+ * The project's real totals: delivered lines, delivered cells, and cumulative measured duration.
+ * When only part of the delivered cells carried a duration, the unit states that coverage rather
+ * than speaking in the whole-record voice; when none did, the time cell and its separator leave.
  */
 function AchievementPlate(props: { readonly reading: AchievementsReading }): React.ReactElement {
   const t = useT()
@@ -109,58 +141,140 @@ function AchievementPlate(props: { readonly reading: AchievementsReading }): Rea
   const wholeRecord = reading.measuredCells === reading.nodes
   return (
     <div className="superworker-plate">
-      <span className="superworker-plate-cell">
-        <b className="superworker-num">{String(reading.achievements)}</b>
-        <span className="superworker-plate-unit">
-          {unit(t, 'milestones.plate.achievements.one', 'milestones.plate.achievements.other', reading.achievements)}
-        </span>
-      </span>
-      <i className="superworker-plate-sep" aria-hidden="true" />
-      <span className="superworker-plate-cell">
-        <b className="superworker-num">{String(reading.nodes)}</b>
-        <span className="superworker-plate-unit">{unit(t, 'milestones.nodes.one', 'milestones.nodes.other', reading.nodes)}</span>
-      </span>
-      {reading.seconds === null ? null : (
-        <React.Fragment>
-          <i className="superworker-plate-sep" aria-hidden="true" />
-          <span className="superworker-plate-cell">
-            <b className="superworker-num">{elapsedOf(t, reading.seconds)}</b>
-            <span className="superworker-plate-unit">
-              {wholeRecord
-                ? t('milestones.plate.seconds')
-                : t('milestones.plate.seconds.measured', { nodes: String(reading.measuredCells) })}
-            </span>
+      <SummaryTraces />
+      <div className="superworker-plate-metrics">
+        <span className="superworker-plate-cell is-lead">
+          <b className="superworker-num">{String(reading.achievements)}</b>
+          <span className="superworker-plate-unit">
+            {unit(t, 'milestones.plate.achievements.one', 'milestones.plate.achievements.other', reading.achievements)}
           </span>
-        </React.Fragment>
-      )}
+        </span>
+        <i className="superworker-plate-sep" aria-hidden="true" />
+        <span className="superworker-plate-cell">
+          <b className="superworker-num">{String(reading.nodes)}</b>
+          <span className="superworker-plate-unit">{unit(t, 'milestones.nodes.one', 'milestones.nodes.other', reading.nodes)}</span>
+        </span>
+        {reading.seconds === null ? null : (
+          <React.Fragment>
+            <i className="superworker-plate-sep" aria-hidden="true" />
+            <span className="superworker-plate-cell">
+              <b className="superworker-num">{elapsedOf(t, reading.seconds)}</b>
+              <span className="superworker-plate-unit">
+                {wholeRecord
+                  ? t('milestones.plate.seconds')
+                  : t('milestones.plate.seconds.measured', { nodes: String(reading.measuredCells) })}
+              </span>
+            </span>
+          </React.Fragment>
+        )}
+      </div>
+      <SummaryTraces mirror />
     </div>
+  )
+}
+
+/** Real miniature topology computed purely from the milestone's own cells and dependency edges. */
+function MilestoneMiniGraph(props: {
+  readonly nodeIds: readonly string[]
+  readonly edges: readonly { readonly from: string; readonly to: string }[]
+}): React.ReactElement {
+  const { nodeIds, edges } = props
+  const shape = React.useMemo(() => {
+    const W = 108
+    const H = 36
+    const padX = 10
+    const padY = 8
+    const memberSet = new Set(nodeIds)
+    const up = new Map<string, string[]>()
+    for (const id of nodeIds) up.set(id, [])
+    const wires: { readonly from: string; readonly to: string }[] = []
+    for (const edge of edges) {
+      if (!memberSet.has(edge.from) || !memberSet.has(edge.to)) continue
+      wires.push(edge)
+      up.get(edge.to)?.push(edge.from)
+    }
+    const depths = depthsOf(nodeIds, up)
+    const cols = new Map<number, string[]>()
+    let maxDepth = 0
+    for (const id of nodeIds) {
+      const d = depths.get(id) ?? 0
+      if (d > maxDepth) maxDepth = d
+      const list = cols.get(d)
+      if (list === undefined) cols.set(d, [id])
+      else list.push(id)
+    }
+    const pts = new Map<string, { readonly x: number; readonly y: number; readonly join: boolean; readonly end: boolean }>()
+    const endId = nodeIds[nodeIds.length - 1]
+    const lastCol = cols.get(maxDepth)
+    const finalId = lastCol !== undefined && lastCol.length > 0 ? lastCol[lastCol.length - 1] : endId
+    for (const [d, list] of cols) {
+      const x = maxDepth === 0 ? W / 2 : padX + (d / maxDepth) * (W - padX * 2)
+      const count = list.length
+      list.forEach((id, idx) => {
+        const y = count === 1 ? H / 2 : padY + (idx / (count - 1)) * (H - padY * 2)
+        const inCount = new Set(up.get(id) ?? []).size
+        pts.set(id, { x, y, join: inCount >= 2, end: id === finalId })
+      })
+    }
+    return { W, H, pts, wires }
+  }, [nodeIds, edges])
+
+  return (
+    <svg
+      className="superworker-chron-mini"
+      viewBox={`0 0 ${shape.W} ${shape.H}`}
+      aria-hidden="true"
+      fill="none"
+    >
+      {shape.wires.map((edge, idx) => {
+        const a = shape.pts.get(edge.from)
+        const b = shape.pts.get(edge.to)
+        if (a === undefined || b === undefined) return null
+        const mx = (a.x + b.x) / 2
+        return (
+          <path
+            key={`${edge.from}>${edge.to}:${idx}`}
+            d={`M${a.x.toFixed(1)} ${a.y.toFixed(1)} C${mx.toFixed(1)} ${a.y.toFixed(1)} ${mx.toFixed(1)} ${b.y.toFixed(1)} ${b.x.toFixed(1)} ${b.y.toFixed(1)}`}
+            stroke="currentColor"
+            strokeWidth="1"
+          />
+        )
+      })}
+      {[...shape.pts.entries()].map(([id, pt]) => (
+        <React.Fragment key={id}>
+          {pt.end ? <circle cx={pt.x} cy={pt.y} r="4.5" className="superworker-chron-mini-halo" /> : null}
+          <circle
+            cx={pt.x}
+            cy={pt.y}
+            r={pt.end ? 2.4 : pt.join ? 2 : 1.7}
+            className={`superworker-chron-mini-dot${pt.end ? ' is-end' : pt.join ? ' is-join' : ''}`}
+          />
+        </React.Fragment>
+      ))}
+    </svg>
   )
 }
 
 /**
  * One delivery on the chronicle: a dot on the axis and the entry beside it.
- *
- * The head says what the past handed in — the day it landed, the line's own title, how many cells it
- * stands for and what their work measured — and holds the entry's two presses: the fold (the head's
- * own control, which opens the cells in place) and the topology ask at its right end (which reads
- * that line on the map). They are two controls, not one with a second meaning: a press on either
- * does exactly its own thing, and an ask to see the topology never folds the entry on its way out.
- *
- * A line the record gave no delivery moment draws no moment: the absence is the reading, not a word
- * held back. A batch big enough to stand apart from the day-to-day closings beside it says so on
- * its dot and on its count (see {@link MAJOR_BATCH}).
+ * Fold and topology ask are two independent buttons on the head row so asking for the map never
+ * folds the entry.
  */
 function MilestoneEntry(props: {
   readonly milestone: MilestoneReading
   readonly project: ProjectReading
   readonly go: NodeGo | null
+  readonly runHosts?: Readonly<Record<string, string>> | undefined
+  readonly viewer?: string | undefined
   readonly onTopology: (cycleId: string) => void
+  readonly onLocateNode?: ((cycleId: string, nodeId: string) => void) | undefined
 }): React.ReactElement {
   const t = useT()
   const { milestone, project } = props
   const [folded, setFolded] = React.useState(true)
   const major = milestone.count >= MAJOR_BATCH
   const topology = t('milestones.topology')
+  const name = lineName(milestone.title, milestone.cycleId)
   return (
     <section
       className={`superworker-chron-entry${major ? ' is-major' : ''}${folded ? ' is-folded' : ''}`}
@@ -174,13 +288,16 @@ function MilestoneEntry(props: {
           aria-expanded={!folded}
           onClick={() => setFolded((value) => !value)}
         >
+          <span className="superworker-chron-mark" aria-hidden="true">
+            <CheckGlyph stroke={1.6} size={13} />
+          </span>
           <span className="superworker-chron-left">
             <span className="superworker-chron-date">
               {milestone.completedAt === null
                 ? null
                 : <span className="superworker-num">{timeOf(t, milestone.completedAt, project.at)}</span>}
             </span>
-            <span className="superworker-chron-title">{lineName(milestone.title, milestone.cycleId)}</span>
+            <span className="superworker-chron-title">{name}</span>
           </span>
           <span className="superworker-chron-right">
             <span className="superworker-chron-nodes">
@@ -190,24 +307,28 @@ function MilestoneEntry(props: {
             {milestone.seconds === null
               ? null
               : <span className="superworker-chron-dur superworker-num">{elapsedOf(t, milestone.seconds)}</span>}
+            <svg className="superworker-chron-chev" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M6 4l4 4-4 4" />
+            </svg>
           </span>
         </button>
-        {/* The topology ask: the entry's own line on the map. A glyph and its word, in the panel's
-            quiet button — one more press on the head, never a second meaning for the head's own. */}
         <button
           type="button"
           className="superworker-mini superworker-chron-topo"
-          aria-label={`${topology} ${lineName(milestone.title, milestone.cycleId)}`}
+          aria-label={`${topology} ${name}`}
           title={topology}
           onClick={() => props.onTopology(milestone.cycleId)}
         >
-          <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.3">
-            <rect x="1.8" y="3.2" width="4" height="4" rx="1" />
-            <rect x="10.2" y="1.8" width="4" height="4" rx="1" />
-            <rect x="10.2" y="10.2" width="4" height="4" rx="1" />
-            <path d="M5.8 5.2h4.4M5.8 5.2c2.4 0 2.4 7 4.4 7" />
-          </svg>
-          {topology}
+          <MilestoneMiniGraph nodeIds={milestone.nodeIds} edges={project.graph.edges} />
+          <span className="superworker-chron-topo-label">
+            <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.3">
+              <rect x="1.8" y="3.2" width="4" height="4" rx="1" />
+              <rect x="10.2" y="1.8" width="4" height="4" rx="1" />
+              <rect x="10.2" y="10.2" width="4" height="4" rx="1" />
+              <path d="M5.8 5.2h4.4M5.8 5.2c2.4 0 2.4 7 4.4 7" />
+            </svg>
+            <span className="superworker-chron-topo-word">{topology}</span>
+          </span>
         </button>
       </div>
       <div className="superworker-chron-body">
@@ -216,7 +337,18 @@ function MilestoneEntry(props: {
             {milestone.nodeIds.map((id) => {
               const node = project.nodeById[id]
               if (node === undefined) return null
-              return <MilestoneRow key={id} node={node} at={project.at} go={props.go} />
+              return (
+                <MilestoneRow
+                  key={id}
+                  node={node}
+                  cycleId={milestone.cycleId}
+                  at={project.at}
+                  go={props.go}
+                  runHost={props.runHosts?.[id]}
+                  viewer={props.viewer}
+                  onLocateNode={props.onLocateNode}
+                />
+              )
             })}
           </div>
         </div>
@@ -226,24 +358,24 @@ function MilestoneEntry(props: {
 }
 
 /**
- * One delivered cell: the mark the list's rows wear, its name, the moment it was handed in, and its
- * source beside them when a plugin laid it down. The row is also the way into the cell's own
- * conversation — the same target the map's cards and the list's rows go to — and a row whose cell
- * has no session this machine holds is not pressable and does not pretend to be: it takes no
- * pointer, no focus and no role. What it keeps is the reading: its hover says the delivery's exact
- * hour either way.
+ * One delivered cell: the mark the list's rows wear, its name, optional platform mark, its delivery
+ * moment, its plugin source, and optional locate-on-map button. Whole-row click revisits the cell's
+ * conversation only when this machine holds it.
  */
 function MilestoneRow(props: {
   readonly node: NodeReading
-  /** The moment the reading was taken: every stamp on this page is read against it. */
+  readonly cycleId: string
   readonly at: Date
   readonly go: NodeGo | null
+  readonly runHost?: string | undefined
+  readonly viewer?: string | undefined
+  readonly onLocateNode?: ((cycleId: string, nodeId: string) => void) | undefined
 }): React.ReactElement {
   const t = useT()
   const { node } = props
   const target = props.go === null ? null : props.go.targetOf(node)
-  /* The same whole-row press the list's rows take: the row is the way into the cell's own
-   * conversation, and a row nothing admits is not a control. */
+  const rawHost = props.runHost?.trim() ?? ''
+  const showHost = rawHost.length > 0 && (props.viewer === undefined || !isOwnHost(rawHost, props.viewer))
   const press = useRowPress({
     admitted: target !== null,
     press: () => {
@@ -256,20 +388,36 @@ function MilestoneRow(props: {
       mark={<StateMark node={node} at={props.at} />}
       name={nodeName(node)}
       hover={nodeHover(node)}
-      /* The row's hover carries the exact time the delivery landed: the chronicle's own line spells it
-       * already, and a cell standing in a folded section is read by this alone. It is the delivery's
-       * hour whether or not this machine still holds the conversation. */
       title={rowTitle(t, node, props.at, target !== null)}
       press={press}
     >
-      {/* The moment a delivered cell speaks of is its delivery; one the record never wrote stays
-          blank rather than wearing a placeholder. */}
+      {!showHost ? null : (
+        <span className="superworker-chron-platform">
+          <HostGlyph host={rawHost} size={13} />
+          <span className="superworker-chron-platform-name">{hostLabel(rawHost)}</span>
+        </span>
+      )}
       {node.completedAt === null
         ? null
         : <span className="superworker-rowtime superworker-num">{timeOf(t, node.completedAt, props.at)}</span>}
-      {/* The cell's source chip is the shared one (`marks.tsx`): the same quiet word the map's card
-          and the list's row wear — one reading, one face, wherever the cell is met. */}
       <SourceChip node={node} />
+      {props.onLocateNode === undefined ? null : (
+        <button
+          type="button"
+          className="superworker-chron-locate"
+          aria-label={`${t('detail.locate')} ${nodeName(node)}`}
+          title={t('detail.locate')}
+          onClick={(event) => {
+            event.stopPropagation()
+            props.onLocateNode?.(props.cycleId, node.id)
+          }}
+        >
+          <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+            <circle cx="8" cy="8" r="4.2" />
+            <path d="M8 1.6v2.1M8 12.3v2.1M1.6 8h2.1M12.3 8h2.1" />
+          </svg>
+        </button>
+      )}
     </CellRow>
   )
 }

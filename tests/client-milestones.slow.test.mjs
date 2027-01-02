@@ -551,3 +551,118 @@ test('the plate\'s time says what it covers when only some was measured, and lea
     assert.equal(pane.querySelectorAll('.superworker-plate-sep').length, 1, 'and its separator leaves with it')
   })
 })
+
+/* ---- Single-node first completion & miniature topology -------------------- */
+
+test('a single-node first completion still renders a complete milestone with a valid 1-node mini topology', { skip: bundleSkip }, async () => {
+  const single = {
+    '.superworker/ideas.json': json({
+      nodes: {
+        solo: { title: 'first shipped step', mode: 'auto', status: 'completed', created_at: '2026-03-01T00:00:00.000Z', completed_at: '2026-03-01T00:25:00.000Z', dependencies: [] },
+      },
+    }),
+    '.superworker/state.json': json({
+      cycles: [{
+        id: 'first-win', title: 'first milestone',
+        created_at: '2026-03-01T00:00:00.000Z', updated_at: '2026-03-01T00:25:00.000Z',
+        holding: [], nodes: ['solo'],
+        path: [{ node: 'solo', started_at: '2026-03-01T00:00:00.000Z', ended_at: '2026-03-01T00:25:00.000Z', result: 'completed' }],
+      }],
+    }),
+    '.superworker/instructions.json': json({ instructions: [] }),
+    '.superworker/issues/issues.json': json({ issues: {} }),
+  }
+  await openWinsPane({ record: single }, async (mounted) => {
+    const pane = mounted.container.querySelector('#pane-wins')
+    assert.equal(pane.querySelector('.superworker-ach')?.classList.contains('is-single'), true, 'single completion marks itself')
+    assert.equal(pane.querySelectorAll('.superworker-chron-entry').length, 1, 'one entry stands for the first completion')
+    const mini = pane.querySelector('.superworker-chron-mini')
+    assert.notEqual(mini, null, 'a real mini topology previews the single node')
+    assert.equal(mini.querySelectorAll('circle.superworker-chron-mini-dot').length, 1, 'one dot for one real node')
+    assert.equal(mini.querySelectorAll('path').length, 0, 'no invented edges for a solo node')
+  })
+})
+
+/* ---- Archive replay from milestones into map & detail (legacy path-only) -- */
+
+test('replaying a legacy path-only milestone keeps its nodes grouped under its own line in detail and does not fold the entry', { skip: bundleSkip }, async () => {
+  await openWinsPane({ record: legacyPathOnlyRecord() }, async (mounted) => {
+    const { act, container, window } = mounted
+    const entry = container.querySelector('#pane-wins .superworker-chron-entry[data-cycle="before-the-coloring"]')
+    assert.notEqual(entry, null)
+    const topo = entry.querySelector('.superworker-chron-topo')
+    assert.notEqual(topo, null)
+    await act(async () => { topo.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
+    await mounted.settle()
+    /* Clicking topology must not toggle the milestone fold state. */
+    assert.equal(entry.classList.contains('is-folded'), true, 'topology jump leaves the milestone fold untouched')
+    /* Board opened on the map with both walked nodes drawn. */
+    assert.equal(container.querySelector('#pane-nodes')?.hidden, false, 'board pane is now visible')
+    assert.equal(container.querySelector('#node-mode-map')?.getAttribute('aria-pressed'), 'true', 'topology lands on the map')
+    assert.deepEqual(
+      [...container.querySelectorAll('#pane-nodes .superworker-mnode')].map((el) => el.getAttribute('data-id')).sort(),
+      ['old1', 'old2'],
+      'both walked cells appear on the replayed map',
+    )
+    /* Switching to detail keeps the legacy line expanded under its own title, never unassigned. */
+    await act(async () => {
+      container.querySelector('#node-mode-detail').dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    })
+    await mounted.settle()
+    const heads = [...container.querySelectorAll('#pane-nodes .superworker-rowhead-key')].map((el) => el.textContent)
+    assert.deepEqual(heads, ['a phase from before the coloring'], 'legacy path-only line keeps its own heading')
+    assert.equal(container.querySelector('#pane-nodes .superworker-sec')?.classList.contains('is-folded'), false,
+      'scoped archived line opens expanded in detail')
+    assert.deepEqual(
+      [...container.querySelectorAll('#pane-nodes .superworker-row')].map((el) => el.getAttribute('data-id')).sort(),
+      ['old1', 'old2'],
+      'both walked cells stand under their line',
+    )
+  })
+})
+
+/* ---- Large history ordering & mini topologies ----------------------------- */
+
+test('a large history of archived deliveries renders newest first with matching mini topologies and no leaked session ids', { skip: bundleSkip }, async () => {
+  const count = 15
+  const nodes = {}
+  const cycles = []
+  for (let i = 1; i <= count; i += 1) {
+    const day = String(i).padStart(2, '0')
+    const a = `h${i}a`
+    const b = `h${i}b`
+    nodes[a] = { title: `step ${i}a`, mode: 'auto', status: 'completed', created_at: `2026-02-${day}T08:00:00.000Z`, completed_at: `2026-02-${day}T08:30:00.000Z`, dependencies: [] }
+    nodes[b] = { title: `step ${i}b`, mode: 'auto', status: 'completed', created_at: `2026-02-${day}T08:00:00.000Z`, completed_at: `2026-02-${day}T09:00:00.000Z`, dependencies: [a] }
+    cycles.push({
+      id: `hist-${i}`, title: `archive batch ${i}`,
+      created_at: `2026-02-${day}T08:00:00.000Z`, updated_at: `2026-02-${day}T09:00:00.000Z`,
+      holding: [], nodes: [a, b],
+      path: [
+        { node: a, started_at: `2026-02-${day}T08:00:00.000Z`, ended_at: `2026-02-${day}T08:30:00.000Z`, result: 'completed' },
+        { node: b, started_at: `2026-02-${day}T08:30:00.000Z`, ended_at: `2026-02-${day}T09:00:00.000Z`, result: 'completed' },
+      ],
+    })
+  }
+  const bigHistory = {
+    '.superworker/ideas.json': json({ nodes }),
+    '.superworker/state.json': json({ cycles }),
+    '.superworker/instructions.json': json({ instructions: [] }),
+    '.superworker/issues/issues.json': json({ issues: {} }),
+    '.superworker/meta/sessions/h15b.json': json({ run: [{ session: 'secret-sess-id', at: '2026-02-15T09:00:00.000Z' }] }),
+  }
+  await openWinsPane({ record: bigHistory }, async (mounted) => {
+    const pane = mounted.container.querySelector('#pane-wins')
+    const entries = [...pane.querySelectorAll('.superworker-chron-entry')]
+    assert.equal(entries.length, count, 'all archived batches render')
+    assert.equal(entries[0].getAttribute('data-cycle'), `hist-${count}`, 'newest delivery stands first')
+    assert.equal(entries[count - 1].getAttribute('data-cycle'), 'hist-1', 'oldest delivery stands last')
+    for (const entry of entries) {
+      assert.equal(entry.classList.contains('is-folded'), true, 'entries start folded')
+      assert.equal(entry.querySelectorAll('.superworker-chron-mini circle.superworker-chron-mini-dot').length, 2,
+        'mini topology matches the two real nodes')
+      assert.equal(entry.querySelectorAll('.superworker-chron-mini path').length, 1,
+        'mini topology matches the one real edge')
+    }
+    assert.equal((pane.textContent ?? '').includes('secret-sess-id'), false, 'raw session ids never leak')
+  })
+})

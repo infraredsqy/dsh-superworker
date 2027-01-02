@@ -1,31 +1,142 @@
-/* dsh-superworker · the list — the board's second drawing: one row per cell, one section per line.
+/* dsh-superworker · the list — the board's second drawing: grouped by pipeline, reading the same
+ * scope and selection as the map.
  *
- * The sections are the record's own lines — the work in play on top and open, the delivered lines
- * after and folded, the cells no line owns in one trailing section — and a row is three tracks: the
- * state mark, the title, and everything else the row still has to say. The readings stand in one
- * line at the right end: the moment the cell speaks of, the lines it belongs to, its gate, what it
- * still owes, and the one action a ready cell carries. A section head carries the line's own map
- * ask beside its fold, so the reader can walk from any line's name straight to that line's drawing.
- *
- * A row whose cell has a conversation this machine holds is a press, and says so on hover and on
- * focus; a row that has nowhere to go stays quiet and takes no pointer. */
+ * The reading column is centred and capped (`962px`) so wide panels keep titles and their right-end
+ * readings close together; each pipeline section sits inside a rounded card whose tone quietly
+ * echoes its highest-priority state (gate/running/done), while narrow containers wrap metadata and
+ * actions beneath the title so long titles stay legible without clipping. */
 
+.superworker-page .superworker-board .superworker-detail-scroll {
+  container-name: superworker-detail;
+  container-type: inline-size;
+  padding: var(--superworker-detail-top) 0 var(--superworker-detail-foot);
+}
+
+.superworker-page .superworker-detail-col {
+  width: 100%;
+  max-width: 962px;
+  margin: 0 auto;
+}
+
+.superworker-page .superworker-detail-group + .superworker-detail-group {
+  margin-top: 22px;
+}
+
+.superworker-page .superworker-board .superworker-rowhead {
+  height: 30px;
+  margin-bottom: 8px;
+}
+
+.superworker-page .superworker-board .superworker-rowhead-bar {
+  margin-bottom: 8px;
+}
+
+.superworker-page .superworker-board .superworker-rowhead-bar .superworker-rowhead {
+  margin-bottom: 0;
+}
+
+.superworker-page .superworker-detail-group.has-gate .superworker-rowhead-key {
+  color: var(--superworker-state-gate);
+}
+
+.superworker-page .superworker-detail-group.has-run .superworker-rowhead-key {
+  color: var(--superworker-state-run);
+}
+
+.superworker-page .superworker-detail-group.is-done .superworker-rowhead-key {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.superworker-page .superworker-detail-card {
+  position: relative;
+  overflow: hidden;
+  background: var(--dsw-alias-bg-layer-1);
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-sm);
+}
+
+.superworker-page .superworker-detail-group.has-gate .superworker-detail-card {
+  border-color: color-mix(in srgb, var(--superworker-state-gate) 42%, var(--dsw-alias-border-l3));
+  background: linear-gradient(
+    102deg,
+    color-mix(in srgb, var(--superworker-state-gate) 6%, transparent),
+    transparent 56%
+  ), var(--dsw-alias-bg-layer-1);
+}
+
+.superworker-page .superworker-detail-group.has-run .superworker-detail-card {
+  border-color: color-mix(in srgb, var(--superworker-state-run) 34%, var(--dsw-alias-border-l3));
+  background: linear-gradient(
+    102deg,
+    color-mix(in srgb, var(--superworker-state-run) 5%, transparent),
+    transparent 56%
+  ), var(--dsw-alias-bg-layer-1);
+}
+
+.superworker-page .superworker-sec.is-folded .superworker-detail-card {
+  display: none;
+}
+
+@keyframes superworker-detail-beam {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(265%);
+  }
+}
+
+.superworker-page .superworker-detail-beam {
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 1px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.superworker-page .superworker-detail-beam::before {
+  content: '';
+  display: block;
+  width: 38%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--superworker-state-run) 72%, transparent);
+  animation: superworker-detail-beam 5.5s linear infinite;
+}
+
+/* ---- Reading rows ---------------------------------------------------------- */
 .superworker-page .superworker-row {
+  position: relative;
   display: grid;
   grid-template-columns: var(--superworker-mark) minmax(0, 1fr) auto;
   column-gap: 12px;
   align-items: center;
-  padding: 0 8px;
-  border-radius: var(--dsw-radius-xs);
-  height: var(--superworker-row);
+  min-height: 44px;
+  padding: 8px 14px 8px 16px;
+}
+
+.superworker-page .superworker-detail-card .superworker-row + .superworker-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 42px;
+  right: 14px;
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+  pointer-events: none;
 }
 
 .superworker-page .superworker-row[role='button'] {
   cursor: pointer;
 }
 
-.superworker-page .superworker-row[role='button']:hover {
+.superworker-page .superworker-row:hover {
   background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.superworker-page .superworker-row.is-selected {
+  background: color-mix(in srgb, var(--superworker-state-business) 7%, var(--dsw-alias-interactive-bg-hover));
+  box-shadow: inset 2px 0 0 var(--superworker-state-business);
 }
 
 .superworker-page .superworker-row:focus-visible {
@@ -41,9 +152,7 @@
   font-size: 14px;
   line-height: 20px;
   color: var(--dsw-alias-label-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   /* The title is content and may be selected and carried off. */
   user-select: text;
 }
@@ -52,15 +161,13 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-/* Everything the row has to say beyond the title: one line, right end, in the order a reader checks
- * them — the moment first, because it is the one reading every row has. */
 .superworker-page .superworker-rowfigs {
   min-width: 0;
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 13px;
-  line-height: 20px;
+  font-size: 12px;
+  line-height: 18px;
   color: var(--dsw-alias-label-secondary);
   white-space: nowrap;
 }
@@ -70,75 +177,119 @@
   color: var(--dsw-alias-label-caption);
 }
 
-/* The number at a group head's right prints only while the group is folded: folded, it is the one
-   thing the group can still say; unfolded, the rows are in front of the reader and counting again
-   would say the same thing twice (the instructions pane's count is not this rule's business; it
-   always stands). */
+.superworker-page .superworker-detail-platform {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.superworker-page .superworker-detail-platform.is-away {
+  color: var(--superworker-map-away);
+}
+
+.superworker-page .superworker-detail-platform-name {
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-detail-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.superworker-page .superworker-detail-icon {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  background: none;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+
+.superworker-page .superworker-detail-icon:hover {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.superworker-page .superworker-detail-icon.is-override {
+  color: var(--superworker-state-run);
+}
+
+.superworker-page .superworker-detail-locate,
+.superworker-page .superworker-detail-inspect {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.superworker-page .superworker-row:hover .superworker-detail-locate,
+.superworker-page .superworker-row:hover .superworker-detail-inspect,
+.superworker-page .superworker-row:focus-within .superworker-detail-locate,
+.superworker-page .superworker-row:focus-within .superworker-detail-inspect,
+.superworker-page .superworker-row.is-selected .superworker-detail-locate,
+.superworker-page .superworker-row.is-selected .superworker-detail-inspect {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .superworker-page .superworker-detail-locate,
+  .superworker-page .superworker-detail-inspect {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .superworker-page .superworker-detail-beam {
+    display: none;
+  }
+}
+
+/* Folded count hides once rows are visible so the heading never duplicates the list below. */
 .superworker-page .superworker-sec:not(.is-folded) .superworker-rowcount {
   display: none;
 }
 
-/* The head's right end can say two things at once — the folded count, then the moment the line was
-   delivered — and they read in one run, a breath between them. */
 .superworker-page .superworker-board .superworker-rowhead-figs {
   display: inline-flex;
   align-items: baseline;
   gap: 8px;
 }
 
-/* ---- this list's own rhythm -------------------------------------------------
- * The list hands itself both ends: the 8px under the band is not a page's top margin, so without the
- * inset the first section head stands flush against the band, and the last row would run into the
- * frame's bottom edge with nothing under it.
- *
- * Sections are readings, not rows of one table: each head bars a block of its own, and the air
- * between two of them is what says where one reading stops. Fourteen pixels let the heads run
- * together into a single wall; these numbers hold the blocks apart. */
-.superworker-page .superworker-board .superworker-scroll {
-  padding: var(--superworker-detail-top) 0 var(--superworker-detail-foot);
-}
+/* ---- Narrow container layout ---------------------------------------------- */
+@container superworker-detail (max-width: 680px) {
+  .superworker-page .superworker-row {
+    grid-template-columns: var(--superworker-mark) minmax(0, 1fr);
+    row-gap: 4px;
+    padding: 10px 10px 10px 12px;
+    align-items: start;
+  }
 
-.superworker-page .superworker-board .superworker-sec + .superworker-sec {
-  margin-top: 22px;
-}
+  .superworker-page .superworker-row .superworker-state {
+    margin-top: 3px;
+  }
 
-.superworker-page .superworker-board .superworker-rowhead {
-  height: 30px;
-  margin-bottom: 8px;
-}
+  .superworker-page .superworker-rowfigs {
+    grid-column: 2;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    white-space: normal;
+  }
 
-/* The head rows that carry the line's map ask keep this list's own rhythm: the bar takes the gap
- * the lone head sets, and the head inside it stands at the same height. The bar-owned head hands
- * the gap back, though: this sheet's own `8px` above is the lone head's rhythm, and left inside
- * the bar it stacks onto the bar's own gap — sixteen pixels under one head, and the aside pushed
- * a step off the row's centre. One extra class names the bar-owned head past the rule above. */
-.superworker-page .superworker-board .superworker-rowhead-bar {
-  margin-bottom: 8px;
-}
+  .superworker-page .superworker-detail-card .superworker-row + .superworker-row::before {
+    left: 38px;
+    right: 10px;
+  }
 
-.superworker-page .superworker-board .superworker-rowhead-bar .superworker-rowhead {
-  margin-bottom: 0;
-}
-
-.superworker-page .superworker-detail-override {
-  appearance: none;
-  border: 0;
-  padding: 0;
-  width: 7px;
-  height: 7px;
-  flex: none;
-  border-radius: 999px;
-  corner-shape: round;
-  background: var(--superworker-state-run);
-  cursor: pointer;
-}
-
-.superworker-page .superworker-detail-inspect {
-  opacity: 0;
-  transition: opacity 120ms ease;
-}
-
-.superworker-page .superworker-row:hover .superworker-detail-inspect,
-.superworker-page .superworker-row:focus-within .superworker-detail-inspect {
-  opacity: 1;
+  .superworker-page .superworker-detail-locate,
+  .superworker-page .superworker-detail-inspect {
+    opacity: 1;
+  }
 }

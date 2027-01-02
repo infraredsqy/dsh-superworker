@@ -2,20 +2,20 @@
  * The node page: one reading, two drawings, and the scope both read through.
  *
  * The scope is a filter over the record's cells — "the whole workspace" is that filter with nothing
- * taken out — and the drawing in front is handed that one answer, so what a reader sees is one line's
- * cells rather than two readings that could disagree. Which drawing stands in front is the reader's
+ * taken out — and both drawings read that one answer, so switching between the map and the list
+ * stays on the same pipeline context and selection. Which drawing stands in front is the reader's
  * pick and is remembered in the browser tab (`nodeMode`); the scope is the shell's own state, held
- * above both drawings so the map and the list read the one pipeline context, and cleared when the
- * workspace does. The switch between the drawings and the count of what is in hand live in the nav
- * row's toolbox (the shell's), so the page itself keeps no third row.
+ * above both drawings and cleared when the workspace changes. The switch between the drawings and
+ * the count of what is in hand live in the nav row's toolbox (the shell's), so the page itself
+ * keeps no third row.
  *
- * A line is read by asking for it — the header's pipeline picker, an achievement's topology, a
- * promoted spark's association — and the ask arrives as the `jump` request or as the shared scope,
- * never as a pick from a list that would have to say which drawings can seat which line.
+ * When a reader jumps in to replay an archived line, a quiet inline return bar stands only for
+ * that replay state — offering a way back to the current pipeline (when work is still in play) and,
+ * when the shell wires it, back to the achievements archive.
  *
- * Over the drawings stands the page's one gate: the cells no line colors in. It exists only while there
- * are such cells, and hands the classification decision to an agent consult session rather than asking
- * the reader to invent cycle ids or fill in a form.
+ * Over the drawings stands the page's one gate: the cells no line colors in. It exists only while
+ * there are such cells, and hands the classification decision to an agent consult session rather
+ * than asking the reader to invent cycle ids or fill in a form.
  *
  * Both drawings stay mounted while the page stands: the map's camera, the list's folds and its
  * scroll are the reader's place on the page, and a switch to another drawing is a look at the same
@@ -23,8 +23,9 @@
  */
 import * as React from 'react'
 import type { DispatchTargetReading, LensBase, ProjectReading, RelayFaultReading } from '../../model/index.ts'
-import { lensNodesOf } from '../../model/index.ts'
+import { lensNodesOf, readMilestones } from '../../model/index.ts'
 import { useT } from '../seams/locale.ts'
+import { lineName } from '../shared/nodes.ts'
 import type { MapStyle, NodeMode } from '../seams/prefs.ts'
 import type { JumpTarget } from './spark-jump.ts'
 import { PaneFrame } from '../shared/widgets.tsx'
@@ -32,7 +33,7 @@ import { MapBody, type NodeGo } from './map.tsx'
 import { DetailBody } from './detail.tsx'
 import type { InspectorBundle } from './node-inspector.tsx'
 
-/** The page's shell: the unassigned gate, the two drawings, and the scope they read through. */
+/** The page's shell: the unassigned gate, optional archive replay bar, and the two drawings. */
 export function BoardPane(props: {
   readonly active: boolean
   readonly noNodes: boolean
@@ -81,6 +82,8 @@ export function BoardPane(props: {
   readonly onConsultUnassigned?: (() => void) | undefined
   /** Read one delivered line's own topology on the map: its own id. */
   readonly onTopology: (cycleId: string) => void
+  /** Return to the achievements chronicle when the shell wires that handoff. */
+  readonly onOpenWins?: (() => void) | undefined
   /**
    * A jump from another pane (a promoted spark's association, an achievement's topology): read the
    * line, or the cell, on this page. It is a request, not a state of this page — applied once, by
@@ -99,9 +102,54 @@ export function BoardPane(props: {
   const t = useT()
   /* The pointing hand over the page: which line a transient spotlight is on. It is never stored:
    * gone the moment the pointer or the focus leaves, and a spotlight the record no longer answers
-   * lights nothing (the drawing falls back to its own reading), so no stale id can squat here
-   * either. */
+   * lights nothing, so no stale id can squat here. */
   const [spotlight, setSpotlight] = React.useState<string | null>(null)
+  /* Local jump raised by Detail's "locate on map" control, distinct from shell jumps so locating
+   * selects and focuses the card without forcing the right-hand inspector open. */
+  const [localJump, setLocalJump] = React.useState<JumpTarget | null>(null)
+  const [jumpSource, setJumpSource] = React.useState<'prop' | 'local'>('prop')
+  const [selectedNodeId, setSelectedNodeId] = React.useState<string | null>(null)
+  const lastMode = React.useRef<NodeMode>(props.mode)
+  const lastPropJump = React.useRef<JumpTarget | null>(props.jump)
+
+  React.useEffect(() => {
+    if (props.jump === lastPropJump.current) return
+    lastPropJump.current = props.jump
+    setJumpSource('prop')
+    if (props.jump?.kind === 'node') setSelectedNodeId(props.jump.id)
+  }, [props.jump])
+
+  /* When switching from map to detail, mirror the card currently focused on the map so both views
+   * stay anchored on the same node without adding a prop dependency on map-body internals. */
+  React.useEffect(() => {
+    const prev = lastMode.current
+    lastMode.current = props.mode
+    if (prev === 'map' && props.mode === 'detail') {
+      const focused = typeof document === 'undefined'
+        ? null
+        : document.querySelector('#pane-nodes .superworker-mnode.is-focused')?.getAttribute('data-id') ?? null
+      setSelectedNodeId(focused)
+    }
+  }, [props.mode])
+
+  /* Clear stale selection or locate requests whenever the active reading drops them (for instance
+   * after switching workspaces). */
+  React.useEffect(() => {
+    if (props.project === null) {
+      setSelectedNodeId(null)
+      setLocalJump(null)
+      return
+    }
+    if (selectedNodeId !== null && props.project.nodeById[selectedNodeId] === undefined) {
+      setSelectedNodeId(null)
+    }
+    if (localJump !== null && localJump.kind === 'node' && props.project.nodeById[localJump.id] === undefined) {
+      setLocalJump(null)
+    }
+  }, [props.project, selectedNodeId, localJump])
+
+  const effectiveJump = jumpSource === 'local' ? localJump : props.jump
+
   /* The lens's two hands, answered by the map's own control and the header's picker alike. Setting
    * the base lens takes any picked line off with it — the control said "read the record at this
    * lens", which is a whole-workspace ask — and picking a line leaves the base lens alone: it is
@@ -111,40 +159,88 @@ export function BoardPane(props: {
     props.onLens(lens)
   }, [props.onLens, props.onScope])
   const pickCycle = React.useCallback((cycleId: string | null) => props.onScope(cycleId), [props.onScope])
+  const locateNode = React.useCallback((nodeId: string) => {
+    setSelectedNodeId(nodeId)
+    setJumpSource('local')
+    setLocalJump({ kind: 'node', id: nodeId })
+    props.onMode('map')
+  }, [props.onMode])
+  const inspectNode = React.useMemo(() => {
+    if (props.onInspectNode === undefined) return undefined
+    const hand = props.onInspectNode
+    return (nodeId: string) => {
+      setSelectedNodeId(nodeId)
+      hand(nodeId)
+    }
+  }, [props.onInspectNode])
+
   const project = props.project
   const scope = props.scope
-  /* The scope is looked up once and answered as the map's own seat: a line the record no longer
-   * holds (it was deleted elsewhere) reads as the whole workspace rather than as nothing. The list
-   * and the band's count take no seat — the ledger is read whole wherever the map stands, so the
-   * walk back from a scoped map still finds every line and every count. */
+  /* A scope the record no longer holds (deleted elsewhere or left over from another workspace)
+   * falls back to the whole workspace rather than drawing an empty screen. */
   const live = scope === null || project === null
     ? null
     : (project.cycles.some((cycle) => cycle.id === scope) ? scope : null)
-  /* The list reads the board's one pipeline context too: the same cells the map draws under the
-   * base lens or the picked line, so switching between the map and the list keeps the reader on
-   * the same pipeline rather than dropping the context at the drawing's edge. A picked line also
-   * narrows the sections to its own line; with the whole record as the lens, every section stays. */
-  const detailProject = React.useMemo(() => {
-    if (project === null) return project
+  const liveCycle = live === null || project === null ? null : (project.cycleById[live] ?? null)
+  const hasOpenCycle = project !== null && project.cycles.some((cycle) => cycle.state !== 'archived')
+
+  /* Both drawings read the same filtered cells (`lensNodesOf`). When a single line is scoped, pass
+   * that line and its delivery reading explicitly so legacy path-only archived cycles stay grouped
+   * under their own header rather than falling into the unassigned bucket. */
+  const detailView = React.useMemo(() => {
+    if (project === null) return { project: null, scopedCycle: null, deliveredAt: null }
     const kept = new Set(lensNodesOf(project, props.lens, live).map((node) => node.id))
     const nodes = project.nodes.filter((node) => kept.has(node.id))
-    if (live === null) return { ...project, nodes }
-    const cycle = project.cycleById[live]
-    if (cycle === undefined) return project
-    return {
-      ...project,
-      cycles: [cycle],
-      nodes,
+    if (live === null || liveCycle === null) {
+      return { project: { ...project, nodes }, scopedCycle: null, deliveredAt: null }
     }
-  }, [project, live, props.lens])
+    const deliveredAt = readMilestones(project).find((one) => one.cycleId === live)?.completedAt ?? null
+    return {
+      project: { ...project, cycles: [liveCycle], nodes },
+      scopedCycle: liveCycle,
+      deliveredAt,
+    }
+  }, [project, live, liveCycle, props.lens])
+
   /* The cells no line colors in: the page's own gate, empty in the ordinary case and then not drawn
    * at all. */
   const unassigned = project?.unassigned ?? []
+  const replayingArchive = liveCycle !== null && liveCycle.state === 'archived'
+  const showArchiveBar = replayingArchive && (hasOpenCycle || props.onOpenWins !== undefined)
+
   return (
     <PaneFrame id="nodes" active={props.active} noNodes={props.noNodes} className="superworker-board">
+      {showArchiveBar && liveCycle !== null ? (
+        <section className="superworker-board-archive" aria-label={t('nav.pipeline.past')}>
+          <span className="superworker-board-archive-badge">{t('nav.pipeline.past')}</span>
+          <span className="superworker-board-archive-name">{lineName(liveCycle.title, liveCycle.id)}</span>
+          <span className="superworker-board-archive-acts">
+            {props.onOpenWins === undefined ? null : (
+              <button
+                type="button"
+                className="superworker-mini"
+                onClick={props.onOpenWins}
+              >
+                {t('board.archive.return-wins')}
+              </button>
+            )}
+            {hasOpenCycle ? (
+              <button
+                type="button"
+                className="superworker-mini"
+                onClick={() => {
+                  props.onScope(null)
+                  props.onLens('recent')
+                }}
+              >
+                {t('board.archive.return-current')}
+              </button>
+            ) : null}
+          </span>
+        </section>
+      ) : null}
       {unassigned.length === 0 ? null : (
         <section className="superworker-unassigned" aria-label={t('board.unassigned.aria')}>
-          {/* The figure and the record's own word for those cells: a bare number would carry no unit. */}
           <span className="superworker-unassigned-figs">
             <b className="superworker-num">{String(unassigned.length)}</b>
             {t('board.unassigned.word')}
@@ -161,11 +257,6 @@ export function BoardPane(props: {
           )}
         </section>
       )}
-      {/* The map measures its own viewport, and a hidden pane measures zero: it is measured while it
-          is the drawing in front, and again each time a resize lands. The map takes the lens's own
-          answer — it filters by it and reads no line. The list takes neither the lens nor the line:
-          the ledger is the whole record, wherever the map stands. The chronicle takes neither either:
-          the past is read whole, which is the question it answers. */}
       <MapBody
         active={props.active && props.mode === 'map'}
         hidden={props.mode !== 'map'}
@@ -188,20 +279,29 @@ export function BoardPane(props: {
         onFocusCycle={pickCycle}
         spotlight={spotlight}
         onSpotlight={setSpotlight}
-        focusJump={props.jump}
+        focusJump={effectiveJump}
         inspector={props.inspector}
       />
       <DetailBody
-        project={detailProject}
+        project={detailView.project}
+        scopedCycle={detailView.scopedCycle}
+        scopedDeliveredAt={detailView.deliveredAt}
+        selectedId={selectedNodeId}
         hidden={props.mode !== 'detail'}
         go={props.go}
         stranded={props.stranded}
         relayFaults={props.relayFaults}
+        runHosts={props.runHosts}
+        dispatchTargets={props.dispatchTargets}
+        nodeHosts={props.nodeHosts}
+        nodeHostUnknown={props.nodeHostUnknown}
+        viewer={props.viewer}
         openingNode={props.openingNode}
         onOpenNode={props.onOpenNode}
         onTopology={props.onTopology}
+        onLocateNode={locateNode}
         nodeConfigs={props.nodeConfigs}
-        onInspectNode={props.onInspectNode}
+        onInspectNode={inspectNode}
       />
     </PaneFrame>
   )

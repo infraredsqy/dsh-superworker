@@ -1,109 +1,143 @@
 /* dsh-superworker · the achievements drawing — the delivered past, read as a chronicle: the
- * project's own totals over one centred reading column, then one entry per delivered line down a
+ * project's real totals over one centred reading column, then one entry per delivered line down a
  * single axis, the latest delivery first, each opening in place to the cells it stands for.
  *
- * This sheet draws the page's signature: the plate over the chronicle, the chronicle's axis and its
- * dots, and the shape of one entry. Everything an entry says *inside* itself is the shared reading
- * row (`.superworker-row`, stated in `detail.css`), and every number in it wears the panel's one
- * numeric face (`.superworker-num`, `tokens.css`) — so the cells under an entry are read with the
- * same eyes as the cells on the board, and a second set of figures does not appear here. The
- * drawing's own inset is the board's list rhythm (`detail.css`), stated once for every scroller the
- * page stands up.
- *
- * Nothing is painted in a literal: the plate's ground and its hairline, the axis and the dots all
- * come from the theme's structure aliases, and the one emphasis on this page — a batch big enough to
- * stand apart from the day-to-day closings beside it — takes the panel's delivered-state ink
- * (`tokens.css` states the five state hues once). */
+ * All inks resolve through theme aliases and panel tokens (zero literals, zero viewport units).
+ * Two contrast invariants are kept intentionally: the major-batch dot strictly out-inks routine
+ * closings while routine clears the mark floor, and timestamps inside opened rows use secondary ink
+ * over the recessed patch so readability stays at least as high as on the page base. */
 
-/* ---- The reading column ----------------------------------------------------
- * One centred column, narrower than the pane: a chronicle is read top to bottom, and a line that ran
- * the pane's whole width would put a delivery's title and its figures at the two ends of a very wide
- * gap. The width is this page's own number, not the pane's. */
+/* ---- The reading column ---------------------------------------------------- */
+.superworker-page .superworker-wins-scroll {
+  container-name: superworker-wins;
+  container-type: inline-size;
+  padding: 16px 0 24px;
+}
+
 .superworker-page .superworker-ach {
   display: flex;
   flex-direction: column;
   gap: 20px;
-  max-width: 760px;
+  max-width: 912px;
   margin: 0 auto;
 }
 
-/* ---- The plate: what the project has delivered ----------------------------
- * Three totals on one line, each a number with its unit: how many lines were delivered, how many
- * cells they stand for, and how long their work measured. The box is the quiet layer with the
- * panel's hairline; the separators are half-pixel marks, the same weight as every other structural
- * line here.
- *
- * It stands only over a record that has something delivered — the page's own sentence takes its
- * place when nothing was — so it carries no empty state of its own. */
+/* ---- The plate: real project totals with quiet flanking traces ------------- */
 .superworker-page .superworker-plate {
   display: flex;
-  align-items: baseline;
-  gap: 16px;
-  padding: 12px 16px;
-  background: var(--dsw-alias-bg-layer-1);
-  border: 0.5px solid var(--dsw-alias-border-l3);
-  border-radius: var(--dsw-radius-sm);
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  min-height: 120px;
+  padding: 14px 8px;
+}
+
+.superworker-page .superworker-ach.is-single .superworker-plate {
+  min-height: 144px;
+}
+
+.superworker-page .superworker-plate-metrics {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
 }
 
 .superworker-page .superworker-plate-cell {
   display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
 }
 
-/* The figure leads: it is the reading, and the word after it only says what is being counted. The
- * numeric face and its tabular figures come from `.superworker-num`; only the size and weight are
- * stated here, so the two do not compete for the same declaration. */
 .superworker-page .superworker-plate-cell b {
-  font-size: 18px;
-  line-height: 24px;
-  font-weight: 600;
+  font-size: 28px;
+  line-height: 34px;
+  font-weight: 500;
   color: var(--dsw-alias-label-primary);
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-plate-cell.is-lead b {
+  color: var(--superworker-state-done-ink);
 }
 
 .superworker-page .superworker-plate-unit {
   font: var(--dsw-font-xxs-12);
   color: var(--dsw-alias-label-tertiary);
+  white-space: nowrap;
 }
 
 .superworker-page .superworker-plate-sep {
-  align-self: center;
+  flex: none;
   width: 0.5px;
-  height: 14px;
+  height: 28px;
   background: var(--dsw-alias-border-l3);
 }
 
-/* ---- The chronicle --------------------------------------------------------
- * One vertical axis, one dot per delivery, the entries to its right. The axis is not one rule down
- * the whole column: each delivery draws the run from its own dot to the next one, and the last
- * delivery draws none — so the axis begins at the first dot and stops at the last, and never hangs
- * under a delivery that is not there.
- *
- * The dot stands outside its entry's box, so neither the axis nor the entry clips it. Its place and
- * the run's are one piece of arithmetic, so its numbers are stated here once and the three rules
- * below derive theirs from them; nothing in the three repeats a distance the others would have to
- * be kept level with.
- *
- *   --superworker-chron-axis  the run's line, left of an entry's own edge
- *   --superworker-chron-run   the hairline the run is drawn with
- *   --superworker-chron-dot   the dot's own box
- *   --superworker-chron-ring  the page's ground come back round the dot, on every side
- *   --superworker-chron-top   the dot's top, and the run's start
- *   --superworker-chron-gap   the space between two entries — the run's overshoot past one */
+.superworker-page .superworker-plate-traces {
+  display: block;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 240px;
+  height: auto;
+  color: var(--dsw-alias-border-l3);
+  opacity: 0.85;
+  mask-image: linear-gradient(90deg, transparent, var(--dsw-alias-label-primary) 52%);
+}
+
+.superworker-page .superworker-plate-traces.is-mirror {
+  transform: scaleX(-1);
+}
+
+.superworker-page .superworker-plate-node.is-dot {
+  fill: var(--dsw-alias-border-l4);
+}
+
+.superworker-page .superworker-plate-node.is-sub {
+  fill: var(--superworker-state-run);
+  opacity: 0.72;
+}
+
+.superworker-page .superworker-plate-node.is-lead {
+  fill: var(--superworker-state-done-ink);
+}
+
+.superworker-page .superworker-plate-halo {
+  stroke: var(--superworker-state-done);
+  opacity: 0.35;
+}
+
+@keyframes superworker-plate-trace {
+  from {
+    stroke-dashoffset: 133;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.superworker-page .superworker-plate-shine {
+  stroke: var(--superworker-state-done);
+  stroke-dasharray: 18 115;
+  animation: superworker-plate-trace 2.4s var(--ds-ease-in-out) both;
+}
+
+/* ---- The chronicle axis ----------------------------------------------------
+ * Shared geometry tokens keep the dot, axis run, and column indent locked on one vertical line. */
 .superworker-page .superworker-chron {
   --superworker-chron-axis: 18.5px;
   --superworker-chron-run: 0.5px;
   --superworker-chron-dot: 7px;
   --superworker-chron-ring: 2px;
-  --superworker-chron-top: 18px;
+  --superworker-chron-top: 30px;
   --superworker-chron-gap: 12px;
 
   position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--superworker-chron-gap);
-  /* The dot's ink starts on this column's own left edge: the entry is inset by the run's line plus
-   * the dot's outer radius, and the ring is what comes back over that edge. */
   padding-left: calc(
     var(--superworker-chron-axis) + (var(--superworker-chron-dot) + 2 * var(--superworker-chron-ring)) / 2
       - var(--superworker-chron-ring)
@@ -112,14 +146,16 @@
 
 .superworker-page .superworker-chron-entry {
   position: relative;
-  background: var(--dsw-alias-bg-layer-1);
+  background: linear-gradient(
+    106deg,
+    color-mix(in srgb, var(--superworker-state-done) 5%, transparent),
+    transparent 42%
+  ), var(--dsw-alias-bg-layer-1);
   border: 0.5px solid var(--dsw-alias-border-l3);
   border-radius: var(--dsw-radius-sm);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 
-/* The run to the next dot: it starts at this entry's dot and ends at the next entry's, so the axis
- * is exact at both ends — the dot's centre (its top plus half its ringed box) is reached again one
- * entry plus one gap later. */
 .superworker-page .superworker-chron-entry:not(:last-child)::before {
   content: '';
   position: absolute;
@@ -130,30 +166,12 @@
   background: var(--dsw-alias-border-l3);
 }
 
-.superworker-page .superworker-chron-entry:hover {
-  border-color: var(--dsw-alias-border-l2);
+.superworker-page .superworker-chron-entry:hover,
+.superworker-page .superworker-chron-entry:not(.is-folded) {
+  border-color: color-mix(in srgb, var(--superworker-state-done) 42%, var(--dsw-alias-border-l2));
 }
 
-/* The dot: a delivery happened here. Quiet on a routine closing and in the delivered ink on a batch
- * big enough to read as a phase of its own — the same ink the panel's delivered marks wear, so the
- * emphasis says "this one was a batch", never "this one is in play". Its centre is the run's own
- * line, so every dot sits on the axis that reaches it.
- *
- * The ring is the ground come back over the axis: two pixels of the page's own base all round the
- * dot, so the run stops at the dot's edge instead of running into it, and the delivery reads as
- * standing over the chronicle rather than as a thickening of its line. It is drawn outside the dot's
- * own box (`content-box`, so the dot keeps its own pixels), and the dot's box is placed from its
- * ringed outer size — the same arithmetic the column and the run read, so the outer centre lands on
- * the run's line and the dot's top on the run's start.
- *
- * The ink is the ladder's quiet step, not its leading one: a routine closing is the page's ordinary
- * case and the axis it stands on is a rule, so the dot has to be resolved against that rule without
- * becoming the heaviest mark on the page. `--superworker-ink-3` is the dimmest alias step that still
- * clears the mark floor (`tokens.css`), which is exactly what an ordinary delivery needs; the
- * heaviest ink on this page is kept for the batch that stands apart (below), so the two ranks read in
- * the order they happened in — a routine closing first as the many, a batch as the one worth looking
- * at. Drawn in the reading ink instead, every routine dot outranked the emphasised one and the page
- * pointed at the day-to-day closings. */
+/* Routine dot uses ink-3 (dimmest step clearing mark floor); major batches escalate to done-ink. */
 .superworker-page .superworker-chron-dot {
   position: absolute;
   left: calc(-1 * (var(--superworker-chron-axis) + (var(--superworker-chron-dot) + 2 * var(--superworker-chron-ring)) / 2));
@@ -167,52 +185,36 @@
   background: var(--superworker-ink-3);
 }
 
-/* The emphasis keeps the delivered hue and reads it toward the reading ink, so the one batch that
- * stands apart still says "delivered" — in an ink that clears this panel's mark floor on both
- * palettes, which the theme's success green does not do on the light one. */
 .superworker-page .superworker-chron-entry.is-major .superworker-chron-dot {
   background: var(--superworker-state-done-ink);
 }
 
-/* ---- One entry's head -----------------------------------------------------
- * The head is the entry's face and says what was handed in: the moment it landed above the line's
- * title, the cell count and the measured duration at the right end — the side every reading on this
- * panel stands on.
- *
- * It holds two controls and neither shares the other's meaning: the fold fills the head from the
- * moment to the figures and opens the cells in place, and the topology ask stands at the far right,
- * one press of its own. The head itself never moves when either is pressed, because the entry grows
- * downward in the chronicle's own flow. */
+/* ---- Entry head: fold button + mini-topology map button -------------------- */
 .superworker-page .superworker-chron-head {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
+  gap: 0;
+  min-height: 76px;
   border-radius: inherit;
 }
 
-/* The fold: the whole of the head's reading, one control. It carries no box of its own, so the two
- * ends stay the readings they were while the whole width answers the press. */
 .superworker-page .superworker-chron-toggle {
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  padding: 0;
+  gap: 14px;
+  padding: 14px 16px 14px 18px;
   background: none;
   border: 0;
   font: inherit;
   color: inherit;
   text-align: left;
   cursor: pointer;
-  border-radius: inherit;
+  border-radius: var(--dsw-radius-sm) 0 0 var(--dsw-radius-sm);
 }
 
-/* The lit face is the pressable face: each control carries its own hover, so pointing between them
- * — or at the head's own breathing room — lights nothing a press would not answer. The topology ask
- * is `tokens.css`'s `.superworker-mini`, which arrives with its hover face; the fold lights here. */
 .superworker-page .superworker-chron-toggle:hover {
   background: var(--dsw-alias-interactive-bg-hover);
 }
@@ -221,27 +223,27 @@
   outline-offset: -2px;
 }
 
-/* The topology ask: one line's own drawing on the map. It is the panel's quiet button
- * (`tokens.css`), one press wide, at the head's far right — a control, not a third reading, so it
- * wears the quiet ink until the pointer lands on it. */
-.superworker-page .superworker-chron-topo {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.superworker-page .superworker-chron-topo svg {
+.superworker-page .superworker-chron-mark {
   flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  corner-shape: round;
+  color: var(--superworker-state-done-ink);
+  background: color-mix(in srgb, var(--superworker-state-done) 11%, transparent);
+  border: 0.5px solid color-mix(in srgb, var(--superworker-state-done) 38%, transparent);
 }
 
 .superworker-page .superworker-chron-left {
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
 }
 
-/* The moment is one quiet line above the title: a caption on the delivery, not part of its name. */
 .superworker-page .superworker-chron-date {
   display: inline-flex;
   align-items: center;
@@ -251,12 +253,11 @@
   white-space: nowrap;
 }
 
-/* The title is the entry's own name and it says its whole self: a long phase title wraps onto a
- * second line rather than being cut in one with its tail thrown away. The reading column is narrow
- * on purpose, so a title that has to be read is exactly where a reader most needs the end of it —
- * and the reference's own title states no `white-space` at all, so it takes the natural wrap. */
+/* Title wraps naturally so long phase names never lose their ending. */
 .superworker-page .superworker-chron-title {
   font: var(--dsw-font-s-strong-14);
+  font-size: 15px;
+  line-height: 21px;
   color: var(--dsw-alias-label-primary);
   overflow-wrap: anywhere;
 }
@@ -264,12 +265,10 @@
 .superworker-page .superworker-chron-right {
   flex: none;
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: 12px;
 }
 
-/* The count keeps its unit in its own span, one step quieter: a number with no unit tells nobody
- * anything, and the two belong together even though they are not the same size. */
 .superworker-page .superworker-chron-nodes {
   font: var(--dsw-font-base-16);
   font-weight: 500;
@@ -284,16 +283,10 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-/* The batch's own count: the delivered ink the emphasis uses everywhere on this page (stated once in
- * `tokens.css`), which is the step of that hue that clears the reading floor on both palettes. The
- * dot carries the same ink, so the mark and the figure it stands for are one colour, not two. */
 .superworker-page .superworker-chron-entry.is-major .superworker-chron-nodes {
   color: var(--superworker-state-done-ink);
 }
 
-/* The measured duration is a reading in the panel's one numeric face (`.superworker-num`, stated
- * in `tokens.css`) — so only its size, line height and ink are said here: the `font` shorthand
- * would carry `font-family` and reset the numeric face back to the sans one. */
 .superworker-page .superworker-chron-dur {
   font-size: 12px;
   line-height: 18px;
@@ -301,52 +294,93 @@
   white-space: nowrap;
 }
 
-/* ---- The cells, opened in place -------------------------------------------
- * The body is a grid row animated from 0fr to 1fr: folded it takes no height, opened it takes the
- * rows' own, and the change is a smooth unfold rather than a jump between two display states. The
- * rows stay mounted either way, so the entry knows the cells it stands for whether or not it is
- * open — the fold hides them, it does not load them.
- *
- * Both directions run the same 200ms: the body's track is the one thing that measures, so the entry
- * grows and shrinks over it and nothing around it moves except the flow below it.
- *
- * Opened, the body is a ground of its own, one layer under the head: the head stays the entry's lit
- * face and the cells land on a recessed patch, so an opened entry reads as two layers rather than
- * as a card that grew taller. The patch is the theme's own blocking mask laid thinly over the
- * entry's layer — the alias the panel keeps for "this surface sits under the one it belongs to" —
- * stated as a share rather than as a colour, so it darkens the entry in both palettes instead of
- * following the layer up in the dark one. The hairline above it is the head's, so the two layers
- * meet at one line.
- *
- * The breathing under the head belongs to the rows' own box, not to the clipped one: a border-box
- * cannot be shorter than its padding, so a padded clipped box would leave a band standing under every
- * folded entry. The clipped box carries no padding at all, and the box inside it — which only ever
- * shows while the entry is open — carries the inset and the hairline above the rows. */
+.superworker-page .superworker-chron-chev {
+  flex: none;
+  color: var(--dsw-alias-label-caption);
+  transition: transform 160ms var(--ds-ease-in-out);
+}
+
+.superworker-page .superworker-chron-toggle[aria-expanded='true'] .superworker-chron-chev {
+  transform: rotate(90deg);
+}
+
+/* ---- Topology replay button with real miniature preview -------------------- */
+.superworker-page .superworker-chron-topo {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  height: 50px;
+  margin: 0 10px 0 0;
+  padding: 0 12px 0 14px;
+  border: 0;
+  border-left: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: 0 var(--dsw-radius-xs) var(--dsw-radius-xs) 0;
+  background: none;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.superworker-page .superworker-chron-topo:hover {
+  color: var(--superworker-state-business);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.superworker-page .superworker-chron-mini {
+  flex: none;
+  width: 108px;
+  height: 36px;
+  color: var(--dsw-alias-border-l4);
+  transition: color 140ms ease;
+}
+
+.superworker-page .superworker-chron-topo:hover .superworker-chron-mini {
+  color: var(--superworker-state-run);
+}
+
+.superworker-page .superworker-chron-mini-dot {
+  fill: currentColor;
+}
+
+.superworker-page .superworker-chron-mini-dot.is-join {
+  fill: var(--superworker-state-run);
+}
+
+.superworker-page .superworker-chron-mini-dot.is-end {
+  fill: var(--superworker-state-done-ink);
+}
+
+.superworker-page .superworker-chron-mini-halo {
+  fill: none;
+  stroke: var(--superworker-state-done);
+  stroke-width: 1;
+  opacity: 0.4;
+}
+
+.superworker-page .superworker-chron-topo-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: var(--dsw-font-xxs-12);
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-chron-topo-label svg {
+  flex: none;
+}
+
+/* ---- Expandable cells body -------------------------------------------------
+ * Uses grid-template-rows 0fr→1fr with stepped visibility so folded rows leave tab order and AT
+ * reach while keeping smooth slide motion. */
 .superworker-page .superworker-chron-body {
   display: grid;
   grid-template-rows: 0fr;
   transition: grid-template-rows var(--ds-transition-duration) var(--ds-ease-in-out);
 }
 
-/* An open entry's body takes the rows' own height; the entry's `is-folded` is the one state the
- * whole fold is read off, so the head's aria-expanded, the entry's class and the body's height all
- * say the same thing on the same flag. */
 .superworker-page .superworker-chron-entry:not(.is-folded) .superworker-chron-body {
   grid-template-rows: 1fr;
 }
 
-/* The fold is not a clip alone: a row still mounted under a folded entry would keep its place in the
- * tab order and in the accessibility tree, so a reader who never pressed the head could still land
- * in — and read — cells the page says are hidden. The rows leave the page while the entry is folded,
- * exactly as the list's folded sections already draw theirs, and the unfolding puts them back.
- *
- * They leave by `visibility`, not by `display`, and that is what makes the fold a slide rather than a
- * collapse: a `display: none` row is out of the layout the instant the class lands, so the grid's
- * `0fr` has nothing left to shrink and the entry snaps shut in one frame. `visibility: hidden` keeps
- * the rows in the box (the track can still measure and shrink over the transition) while taking them
- * out of the tab order, out of the accessibility tree and off the paint surface — and a transition on
- * `visibility` is stepped, so the hide happens at the end of the way out and the show at the start of
- * the way in. */
 .superworker-page .superworker-chron-entry.is-folded .superworker-chron-rows {
   visibility: hidden;
   transition: visibility 0s linear var(--ds-transition-duration);
@@ -369,11 +403,117 @@
   background: color-mix(in srgb, var(--dsw-alias-bg-mask-1) 25%, var(--dsw-alias-bg-layer-1));
 }
 
-/* The patch is a step darker than the ground these rows were drawn on, and a caption loses contrast
- * on it without anything else changing. The moment a delivered cell speaks of takes the row's own
- * secondary ink here — one step heavier than the panel's caption ink, the same ink the rest of the
- * row's figures already wear — so the reading the row earned on the page's base is not quietly
- * undone by the surface under it. */
+/* Keeps timestamp contrast on the recessed patch at least as strong as on the page base. */
 .superworker-page .superworker-chron-rows .superworker-rowtime {
   color: var(--dsw-alias-label-secondary);
+}
+
+.superworker-page .superworker-chron-platform {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.superworker-page .superworker-chron-platform-name {
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-chron-locate {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  background: none;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+
+.superworker-page .superworker-chron-locate:hover {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+/* ---- Narrow containers ----------------------------------------------------- */
+@container superworker-wins (max-width: 720px) {
+  .superworker-page .superworker-plate-traces {
+    display: none;
+  }
+
+  .superworker-page .superworker-chron-mini {
+    width: 76px;
+    height: 28px;
+  }
+
+  .superworker-page .superworker-chron-topo-word {
+    display: none;
+  }
+
+  .superworker-page .superworker-chron-topo {
+    padding: 0 10px;
+    gap: 6px;
+  }
+
+  .superworker-page .superworker-chron-toggle {
+    padding: 12px 12px 12px 14px;
+    gap: 10px;
+  }
+}
+
+@container superworker-wins (max-width: 520px) {
+  .superworker-page .superworker-plate-metrics {
+    gap: 14px;
+  }
+
+  .superworker-page .superworker-plate-cell b {
+    font-size: 22px;
+    line-height: 28px;
+  }
+
+  .superworker-page .superworker-chron {
+    padding-left: 0;
+  }
+
+  .superworker-page .superworker-chron-dot,
+  .superworker-page .superworker-chron-entry:not(:last-child)::before {
+    display: none;
+  }
+
+  .superworker-page .superworker-chron-mark,
+  .superworker-page .superworker-chron-chev,
+  .superworker-page .superworker-chron-platform {
+    display: none;
+  }
+
+  .superworker-page .superworker-chron-mini {
+    width: 56px;
+    height: 24px;
+  }
+
+  .superworker-page .superworker-chron-toggle {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .superworker-page .superworker-chron-right {
+    gap: 8px;
+  }
+
+  .superworker-page .superworker-chron-topo {
+    padding: 0 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .superworker-page .superworker-plate-shine {
+    animation: none;
+    display: none;
+  }
 }
