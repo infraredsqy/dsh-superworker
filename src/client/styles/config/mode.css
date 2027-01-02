@@ -1,0 +1,291 @@
+/* dsh-superworker · config / mode — the project and line mode picker, its delta and preview. */
+/* ---- the growing settings page ---------------------------------------------------------------
+ * The project mode panel, the relative-usage meter, the tools row, the grouped settings, the line's
+ * node locator and the searchable line picker. One surface each, sharing the sheet's own tokens so
+ * the narrow and wide layouts read the same. */
+
+.superworker-page .superworker-cfgmode {
+  margin-top: 14px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background:
+    linear-gradient(112deg, color-mix(in srgb, var(--dsw-alias-link) 4%, transparent), transparent 60%),
+    var(--dsw-alias-bg-layer-1);
+  overflow: hidden;
+}
+
+.superworker-page .superworker-cfgmode-error {
+  margin: 0;
+  padding: 9px 16px;
+  font: var(--dsw-font-xxs-12);
+  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 88%, var(--dsw-alias-label-primary));
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 9%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 35%, transparent);
+}
+
+.superworker-page .superworker-cfgmode-bar {
+  padding: 14px 16px 0;
+}
+
+.superworker-page .superworker-cfgmode-headrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.superworker-page .superworker-cfgmode-title {
+  margin: 0;
+  font: var(--dsw-font-s-14);
+  font-weight: 550;
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-page .superworker-cfgmode-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.superworker-page .superworker-cfgmode-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  corner-shape: round;
+  font: var(--dsw-font-xxs-strong-12);
+  color: color-mix(in srgb, var(--dsw-alias-link) 82%, var(--dsw-alias-label-primary));
+  background: color-mix(in srgb, var(--dsw-alias-link) 10%, transparent);
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfgmode-delta {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfgmode-delta:hover,
+.superworker-page .superworker-cfgmode-delta[aria-expanded='true'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: color-mix(in srgb, var(--dsw-alias-link) 82%, var(--dsw-alias-label-primary));
+}
+
+.superworker-page .superworker-cfgmode-delta-chev {
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 140ms ease;
+}
+
+.superworker-page .superworker-cfgmode-delta[aria-expanded='true'] .superworker-cfgmode-delta-chev {
+  transform: rotate(180deg);
+}
+
+.superworker-page .superworker-cfgmode-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.superworker-page .superworker-cfgmode-card {
+  appearance: none;
+  position: relative;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  min-height: 70px;
+  padding: 12px 13px;
+  background: var(--dsw-alias-bg-layer-2);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.superworker-page .superworker-cfgmode-card.is-general {
+  --sp-c: var(--dsw-alias-state-success-primary);
+}
+
+.superworker-page .superworker-cfgmode-card.is-code {
+  --sp-c: var(--dsw-alias-link);
+}
+
+.superworker-page .superworker-cfgmode-card:hover:not(:disabled),
+.superworker-page .superworker-cfgmode-card:focus-visible:not(:disabled) {
+  border-color: var(--sp-c);
+  background: color-mix(in srgb, var(--sp-c) 8%, var(--dsw-alias-bg-layer-2));
+}
+
+.superworker-page .superworker-cfgmode-card.is-picked {
+  border-width: 1px;
+  border-color: var(--sp-c);
+  background: color-mix(in srgb, var(--sp-c) 10%, var(--dsw-alias-bg-layer-2));
+}
+
+.superworker-page .superworker-cfgmode-card.is-basis {
+  border-width: 1px;
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--dsw-alias-link) 50%, var(--dsw-alias-border-l2));
+  background: color-mix(in srgb, var(--dsw-alias-link) 6%, var(--dsw-alias-bg-layer-2));
+}
+
+.superworker-page .superworker-cfgmode-card:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.superworker-page .superworker-cfgmode-card-name {
+  font: var(--dsw-font-s-14);
+  font-weight: 550;
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-page .superworker-cfgmode-card-desc {
+  font: var(--dsw-font-xxs-12);
+  line-height: 1.45;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.superworker-page .superworker-cfgmode-card-basis {
+  align-self: flex-start;
+  font: var(--dsw-font-xxxs-11);
+  color: color-mix(in srgb, var(--dsw-alias-link) 82%, var(--dsw-alias-label-primary));
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfgmode-card-check {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  corner-shape: round;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--dsw-alias-bg-layer-1);
+  background: var(--sp-c);
+}
+
+.superworker-page .superworker-cfgmode-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 16px 14px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-2);
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.superworker-page .superworker-cfgmode-preview-title {
+  margin: 0;
+  font: var(--dsw-font-s-14);
+  font-weight: 550;
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-page .superworker-cfgmode-preview-summary {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.superworker-page .superworker-cfgmode-change {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 0;
+}
+
+.superworker-page .superworker-cfgmode-change-name {
+  min-width: 0;
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-page .superworker-cfgmode-change-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.superworker-page .superworker-cfgmode-change-value .is-from {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.superworker-page .superworker-cfgmode-change-arrow {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.superworker-page .superworker-cfgmode-change-value strong {
+  font-weight: 550;
+  color: color-mix(in srgb, var(--dsw-alias-link) 85%, var(--dsw-alias-label-primary));
+  overflow-wrap: anywhere;
+}
+
+.superworker-page .superworker-cfgmode-preview-foot {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.superworker-page .superworker-cfgmode-btn {
+  appearance: none;
+  height: 28px;
+  padding: 0 12px;
+  font: var(--dsw-font-xxs-12);
+  font-weight: 500;
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-xs);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfgmode-btn:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-page .superworker-cfgmode-btn.is-primary {
+  border-color: color-mix(in srgb, var(--dsw-alias-link) 60%, var(--dsw-alias-border-l2));
+  color: color-mix(in srgb, var(--dsw-alias-link) 85%, var(--dsw-alias-label-primary));
+  background: color-mix(in srgb, var(--dsw-alias-link) 9%, transparent);
+}
+
+.superworker-page .superworker-cfgmode-hint {
+  margin: 0;
+  padding: 2px 16px 12px;
+  font: var(--dsw-font-xxxs-11);
+  line-height: 1.5;
+  color: var(--dsw-alias-label-tertiary);
+}

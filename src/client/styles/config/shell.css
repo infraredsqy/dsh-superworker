@@ -1,0 +1,444 @@
+/* dsh-superworker · config —— the panel's project settings pane (`config.tsx`): this workspace's
+ * own settings, read here and edited here. The pane's rules are the `superworker-cfg` family; the
+ * panel's section inside DSH's own settings page is another sheet's (`settings-section.css`, which
+ * serves `settings.tsx`).
+ *
+ * The pane is one page under a scope band: the band says which layer is being edited (the project's
+ * own defaults, or the chain one line sees), the page stands the frequent rows first, the inspection
+ * plugins together, and folds everything set once into a block that starts closed.
+ *
+ * Two states belong to the row itself and are drawn there: a value living on the layer being edited
+ * takes the link ink and a plain text way off set before the control, and a plugin the declaration
+ * does not ask on the line in hand says so beside its name. The advanced head repeats the state that
+ * would otherwise be hidden by the fold.
+ *
+ * The page is read in two columns while it can hold them, and one full-width column when it cannot:
+ * the breaking point is the page's own width (a container query), not the window's, so every row
+ * measures against the space it actually has. The column itself is the reader's: a Grip pair on its
+ * edges sizes it, the value is remembered, and the two columns come back of themselves once the
+ * dragged width clears the same breaking point.
+ */
+
+/* ---- the pane: a stage that centers the column, a band that does not move, a page that
+ *       scrolls under it --------------------------------------------------------------------------
+ * The stage is the pane's own width; the column inside it is the reader's — the dragged width
+ * (`--superworker-cfg-w`, the Grip pair's value), centered, and capped at the stage, so a pane too
+ * narrow to differ from its own width reads the column full width. */
+.superworker-page .superworker-cfgstage {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  justify-content: center;
+  /* The stage is also the width ruler the two edges read: when it cannot give the column room to
+   * differ from its own width, they stand down (the query below). */
+  container-type: inline-size;
+}
+
+.superworker-page .superworker-cfg {
+  flex: 0 1 auto;
+  width: min(var(--superworker-cfg-w, 920px), 100%);
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Below the column's floor the two edges are dead controls standing at the pane's own sides, so
+ * they stand down: the column is then the pane, and the page inside it reads exactly as it did
+ * before there were edges. The floor is the drag's own `CONFIG_WIDTH_MIN`. */
+@container (max-width: 480px) {
+  .superworker-page .superworker-cfgstage .superworker-grip {
+    display: none;
+  }
+}
+
+/* The scope band: one card holding the scope row (switch, line picker, file path) above the
+ * live token-footprint row, above a page that scrolls on its own. Kept overflow-visible so the
+ * line picker's popover can open out of the top row without clipping. */
+.superworker-page .superworker-cfgband {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  margin-top: 2px;
+  padding: 0;
+  background: var(--dsw-alias-bg-layer-1);
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-sm);
+}
+
+.superworker-page .superworker-cfgband-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+}
+
+/* @controls tokenbar root=.superworker-page track=superworker-cfgmeter-track fill=superworker-cfgmeter-fill ticks=superworker-cfgmeter-ticks tick=superworker-cfgmeter-tick */
+
+.superworker-page .superworker-cfghead {
+  margin: 0;
+  font: var(--dsw-font-base-16);
+  font-weight: 550;
+  color: var(--dsw-alias-label-primary);
+  white-space: nowrap;
+}
+
+/* The scope's own word, worn where the record holds no line at all and the band offers no choice. */
+.superworker-page .superworker-cfgscope {
+  font: var(--dsw-font-s-strong-14);
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-page .superworker-cfgline {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* The file this scope's values live in: the band's right end, one quiet word. The record's own
+ * spelling, the same in every language. */
+.superworker-page .superworker-cfgband-path {
+  margin-left: auto;
+  font: var(--dsw-font-xxxs-11);
+  font-family: var(--ds-font-family-code);
+  color: var(--dsw-alias-label-dimmed);
+}
+
+/* The page scrolls on its own and never moves the panel: it takes the height it is given. It is also
+ * the width ruler the rows are laid out against (`container-type`). */
+.superworker-page .superworker-cfgpage {
+  container-type: inline-size;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 0 26px;
+}
+
+/* Embedded global settings fills the resizable column so its right edge aligns with the scope band,
+ * with 6px inline padding so `.superworker-settings-mod-head`'s `margin: 0 -6px` does not overflow. */
+.superworker-page .superworker-cfgpage > * {
+  max-width: none;
+}
+
+.superworker-page .superworker-cfg-global {
+  padding: 0 6px;
+}
+
+.superworker-page .superworker-cfg-global > * {
+  max-width: none;
+}
+
+/* ---- section heads -------------------------------------------------------------------------
+ * The category's name over a hairline to the page's right edge. The head does not pin: the page's
+ * own fold control is the advanced block's, and a second sticky band over the rows would fight it. */
+.superworker-page .superworker-cfgsec:first-child {
+  margin-top: 18px;
+}
+
+.superworker-page .superworker-cfgsec + .superworker-cfgsec {
+  margin-top: 26px;
+}
+
+.superworker-page .superworker-cfgsechead {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 0 8px;
+}
+
+.superworker-page .superworker-cfgsecname {
+  font: var(--dsw-font-base-16);
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-page .superworker-cfgserule {
+  flex: 1 1 auto;
+  height: 0.5px;
+  background: var(--dsw-alias-border-l2);
+}
+
+/* ---- the rows: two settings abreast while the page can hold them ---------------------------
+ * Each cell is the name (with the plugin's mark and its applicability word beside it) over its
+ * sentence, then the way off this layer and the control. The line between two rows is drawn on the
+ * row below, so a grid's first two cells sit on the head's rule with no second line; an odd count
+ * leaves the last cell alone on the first column. */
+.superworker-page .superworker-cfgrows {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 48px;
+}
+
+.superworker-page .superworker-cfgrow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 14px;
+  align-items: center;
+  padding: 14px 0;
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.superworker-page .superworker-cfgrows > .superworker-cfgrow:nth-child(-n + 2) {
+  border-top: 0;
+}
+
+.superworker-page .superworker-cfgrowname {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.superworker-page .superworker-cfgrowlabel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.superworker-page .superworker-cfgrowvalue {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  justify-self: end;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Cap wide-row model pickers so long route names truncate instead of crushing the label column. */
+.superworker-page .superworker-cfgpage .superworker-cfgrowvalue .superworker-mdlg {
+  max-width: min(220px, 100%);
+}
+
+/* The name's one state, read off the row rather than stated by the caller: a value on the layer
+ * being edited takes the link ink. */
+.superworker-page .superworker-setlabel.is-override {
+  color: var(--superworker-state-run);
+}
+
+/* The node panel's custom mark: a quiet dot in the override ink. The node scenario's row wears
+ * it itself — the wide pages keep the name's link ink as their one custom signal — and a group
+ * head wears it for the custom rows folded behind it: the fold hides those rows, so the head is
+ * the one surface left to carry the fact. */
+.superworker-page .superworker-cfgpip {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--superworker-state-run);
+}
+
+/* The word beside a name whose parent is not in force: it says which knob the row waits for,
+ * without a second sentence under the row. */
+.superworker-page .superworker-cfgrownote {
+  font: var(--dsw-font-xxxs-11);
+  color: var(--dsw-alias-label-caption);
+}
+
+.superworker-page .superworker-cfgrowhint {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin-top: 2px;
+  font: var(--dsw-font-xxxs-11);
+  color: var(--superworker-state-gate);
+}
+
+.superworker-page .superworker-cfgrowhint svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+/* The gated row: the browser's own disabled semantics carry it — one fieldset wraps the control and
+ * its one-press fill, its chrome reset here, and the row asks nothing of any control inside it. The
+ * dimming sits on the value cell alone, so the name and its dependency word keep their reading ink. */
+.superworker-page .superworker-cfggate {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.superworker-page .superworker-cfgrow.is-gated .superworker-cfgrowvalue {
+  opacity: 0.48;
+}
+
+/* A row whose write is settling: quieter than live, but less dead than a gated row, and it keeps
+ * focus while it waits. */
+.superworker-page .superworker-cfgrow.is-pending .superworker-cfgrowvalue {
+  opacity: 0.62;
+  cursor: progress;
+}
+
+.superworker-page .superworker-cfgrow.is-pending .superworker-cfgrowvalue *,
+.superworker-page .superworker-cfgpreset.is-pending,
+.superworker-page .superworker-cfgreset[aria-disabled='true'] {
+  cursor: progress;
+}
+
+.superworker-page .superworker-cfgpreset.is-pending,
+.superworker-page .superworker-cfgreset[aria-disabled='true'] {
+  opacity: 0.62;
+}
+
+/* @controls switch root=.superworker-page switch=superworker-cfgswitch thumb=superworker-cfgswthumb */
+
+/* The model row's picker: the trigger and the layer it opens, at the pick's own size so the row's
+   control column keeps one height across every kind of row. */
+/* @controls mdlg root=.superworker-page hover=var(--dsw-alias-interactive-bg-hover) */
+
+/* The starter-preset standing's line, above the project page's rows: one quiet reading of the
+ * record, with — where the project states no explicit kit setting — the one press that fills the
+ * preset's fields in. The press is the same small button a row's fill wears. */
+.superworker-page .superworker-cfgnotice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+  padding: 10px 12px;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-tertiary);
+  background: var(--dsw-alias-bg-layer-1);
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-sm);
+}
+
+/* A typed setting is a word, not a count: the shared box is a number's width and a word does not fit
+ * in it — a route (`provider/model`) would be cut to its first letters. The settings page is the one
+ * place a row's value is typed as a sentence, so the width is stated here, beside the rows. */
+.superworker-page .superworker-cfgtext {
+  width: 220px;
+  text-align: left;
+}
+
+/* A line's limit rows say 继承项目 in their empty box; the shared count box (76px) is a number's
+ * width and cuts the last word of it. This page states the box's width once, so a stated value and
+ * an inherited one keep the same box — the row does not breathe when it is cleared. */
+.superworker-page .superworker-cfgrowvalue .superworker-numin {
+  width: 96px;
+}
+
+/* The one-press fill: a small quiet button beside the control it fills. The starter-preset
+ * standing's completion press wears it — the page's one small quiet button. */
+.superworker-page .superworker-cfgpreset {
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  font: var(--dsw-font-xxs-12);
+  font-weight: 500;
+  color: var(--dsw-alias-label-secondary);
+  background: none;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-xs);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.superworker-page .superworker-cfgpreset:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+/* The way off this layer: words, not a control's face — the row already carries the value's own
+ * control, and this is the one road back. */
+.superworker-page .superworker-cfgreset {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-tertiary);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.superworker-page .superworker-cfgreset:hover {
+  color: var(--dsw-alias-label-primary);
+}
+
+/* The module card's title words: the name and its one sentence under it. The name is shared by the
+ * row's own label and the card's head. */
+.superworker-page .superworker-cfgadvname {
+  font: var(--dsw-font-s-14);
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-page .superworker-cfgadvname.is-override {
+  color: var(--superworker-state-run);
+}
+
+.superworker-page .superworker-cfgadvcaption {
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* The state word beside the line picker: which line is in hand, and whether it is in service. In
+ * service wears the link hue — the same word the board's running state says — and a line at rest
+ * stays quiet: the picker is the control, this word only reads. */
+.superworker-page .superworker-linehead-state {
+  font: var(--dsw-font-xxxs-11);
+  color: var(--dsw-alias-label-caption);
+}
+
+.superworker-page .superworker-linehead-state.is-live {
+  color: var(--superworker-state-run);
+}
+
+.superworker-page .superworker-linehead-state.is-waiting {
+  color: var(--superworker-state-gate);
+}
+
+/* The page cannot hold two columns any more: every row takes the whole measure, and the line
+ * between rows is re-stacked — the first row keeps the head's rule alone. */
+@container (max-width: 960px) {
+  .superworker-page .superworker-cfgrows {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .superworker-page .superworker-cfgrows > .superworker-cfgrow:nth-child(-n + 2) {
+    border-top: 0.5px solid var(--dsw-alias-border-l1);
+  }
+
+  .superworker-page .superworker-cfgrows > .superworker-cfgrow:first-child {
+    border-top: 0;
+  }
+}
+
+/* On narrow widths, stack field-like rows so the label and picker each get full width. */
+@container (max-width: 480px) {
+  .superworker-page .superworker-cfgrow[data-wide] {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 6px;
+  }
+
+  .superworker-page .superworker-cfgrow[data-wide] .superworker-cfgrowvalue {
+    justify-self: stretch;
+    flex-wrap: wrap;
+  }
+
+  .superworker-page .superworker-cfgrow[data-wide] .superworker-mdlg {
+    flex: 1 1 auto;
+    max-width: 100%;
+  }
+
+  .superworker-page .superworker-cfgrow[data-wide] .superworker-mdlg-trigger {
+    width: 100%;
+  }
+}

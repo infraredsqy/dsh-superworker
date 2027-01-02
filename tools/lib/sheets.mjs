@@ -37,7 +37,17 @@ export const SHEETS = [
   { sheet: 'spark.css', root: '.superworker-page' },
   { sheet: 'milestones.css', root: '.superworker-page' },
   { sheet: 'register.css', root: '.superworker-issue' },
-  { sheet: 'config.css', root: '.superworker-page' },
+  /* The config page's sheets, split by artifact and sharing one cascade slot: the page frame and
+   * rows, the plugin modules, the mode picker, usage and adjustments, the settings catalog, the
+   * node and line locators, then the narrow-container overrides — the order below is the order the
+   * parts stood in when they were one sheet. */
+  { sheet: 'config/shell.css', root: '.superworker-page' },
+  { sheet: 'config/modules.css', root: '.superworker-page' },
+  { sheet: 'config/mode.css', root: '.superworker-page' },
+  { sheet: 'config/usage.css', root: '.superworker-page' },
+  { sheet: 'config/catalog.css', root: '.superworker-page' },
+  { sheet: 'config/locator.css', root: '.superworker-page' },
+  { sheet: 'config/responsive.css', root: '.superworker-page' },
   /* The first-run tour is drawn last of the panel's own sheets: it is a card standing over the
    * page, not a part of it, and its classes are its own, so nothing below it competes. */
   { sheet: 'tour.css', root: '.superworker-page' },

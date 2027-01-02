@@ -1,0 +1,94 @@
+/* dsh-superworker · config / responsive — narrow-container overrides for the config sheets, kept last in cascade order. */
+/* ---- narrow containers ---------------------------------------------------------------------- */
+@container (max-width: 700px) {
+  .superworker-page .superworker-cfgtools {
+    flex-wrap: wrap;
+  }
+
+  .superworker-page .superworker-cfgsearch {
+    max-width: none;
+  }
+
+  .superworker-page .superworker-cfgmode-change {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .superworker-page .superworker-cfgmode-change-value {
+    justify-content: flex-start;
+  }
+
+  .superworker-page .superworker-cfgdelta-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 4px;
+  }
+
+  .superworker-page .superworker-cfgdelta-compare {
+    grid-column: 1;
+    justify-content: flex-start;
+  }
+
+  .superworker-page .superworker-cfgdelta-revert {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+
+@container (max-width: 520px) {
+  .superworker-page .superworker-cfggroup-head {
+    padding-inline: 12px;
+    gap: 8px;
+  }
+
+  .superworker-page .superworker-cfggroup-body {
+    padding-inline: 12px;
+  }
+
+  .superworker-page .superworker-cfgmode-bar {
+    padding-inline: 12px;
+  }
+
+  .superworker-page .superworker-cfgmode-hint {
+    padding-inline: 12px;
+  }
+
+  .superworker-page .superworker-cfgmode-preview {
+    padding-inline: 12px;
+  }
+
+  .superworker-page .superworker-cfgmeter-head {
+    gap: 8px;
+    padding-inline: 12px;
+  }
+
+  .superworker-page .superworker-cfgmeter-label {
+    white-space: normal;
+  }
+
+  .superworker-page .superworker-cfgtools-title {
+    display: none;
+  }
+
+  .superworker-page .superworker-cfgsearch {
+    flex: 1 1 100%;
+  }
+
+  .superworker-page .superworker-cfgnodesearch {
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+
+  .superworker-page .superworker-cfgline-pill {
+    max-width: 210px;
+  }
+
+  .superworker-page .superworker-cfgmode-card {
+    padding: 10px;
+    min-height: 66px;
+  }
+
+  .superworker-page .superworker-cfgmode-card-desc {
+    font-size: 11px;
+    line-height: 1.4;
+  }
+}

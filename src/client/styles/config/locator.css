@@ -1,0 +1,290 @@
+/* dsh-superworker · config / locator — the line page's node locator and the searchable line picker. */
+/* ---- the line page's node locator ----------------------------------------------------------- */
+.superworker-page .superworker-cfgnodebox {
+  margin-top: 12px;
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.superworker-page .superworker-cfgnodebox-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  flex-wrap: wrap;
+}
+
+.superworker-page .superworker-cfgnodebox-title {
+  margin: 0;
+  font: var(--dsw-font-s-14);
+  font-weight: 550;
+  color: var(--dsw-alias-label-primary);
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfgnodesearch {
+  position: relative;
+  margin-left: auto;
+  flex: 0 1 300px;
+  min-width: 0;
+}
+
+.superworker-page .superworker-cfgnodesearch-input {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-primary);
+  outline: none;
+}
+
+.superworker-page .superworker-cfgnodesearch-input:focus {
+  border-color: color-mix(in srgb, var(--dsw-alias-link) 55%, transparent);
+}
+
+.superworker-page .superworker-cfgnodesearch-input::placeholder {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.superworker-page .superworker-cfgnodesearch-pop {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  width: 300px;
+  max-width: 88cqw;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 5px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: var(--dsw-elevation-prominent);
+}
+
+.superworker-page .superworker-cfgnodesearch-item {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.superworker-page .superworker-cfgnodesearch-item:hover,
+.superworker-page .superworker-cfgnodesearch-item:focus-visible {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.superworker-page .superworker-cfgnodesearch-item-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfgnodesearch-item-id {
+  flex: none;
+  font-family: var(--ds-font-family-code);
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.superworker-page .superworker-cfgnodesearch-empty {
+  padding: 10px 8px;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-tertiary);
+  text-align: center;
+}
+
+.superworker-page .superworker-cfgnodebox-details {
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.superworker-page .superworker-cfgnodebox-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  list-style: none;
+}
+
+.superworker-page .superworker-cfgnodebox-summary::-webkit-details-marker {
+  display: none;
+}
+
+.superworker-page .superworker-cfgnodebox-summary::after {
+  content: '';
+  margin-left: auto;
+  width: 7px;
+  height: 7px;
+  border-right: 1.5px solid var(--dsw-alias-label-tertiary);
+  border-bottom: 1.5px solid var(--dsw-alias-label-tertiary);
+  transform: rotate(45deg);
+  transition: transform 140ms ease;
+}
+
+.superworker-page .superworker-cfgnodebox-details[open] .superworker-cfgnodebox-summary::after {
+  transform: rotate(-135deg);
+}
+
+.superworker-page .superworker-cfgnodebox-details .superworker-cfgnodes {
+  padding: 0 8px 8px;
+}
+
+/* ---- the searchable line picker ------------------------------------------------------------- */
+.superworker-page .superworker-cfgline {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.superworker-page .superworker-cfgline-pill {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 300px;
+  height: 32px;
+  padding: 0 10px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+}
+
+.superworker-page .superworker-cfgline-pill:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.superworker-page .superworker-cfgline-pill-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfgline-pill-chev {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: var(--dsw-alias-label-tertiary);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.superworker-page .superworker-cfgline-pop {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  width: 310px;
+  max-width: 88cqw;
+  padding: 6px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: var(--dsw-elevation-prominent);
+}
+
+.superworker-page .superworker-cfgline-search {
+  width: 100%;
+  height: 30px;
+  padding: 0 9px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-primary);
+  outline: none;
+}
+
+.superworker-page .superworker-cfgline-search::placeholder {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.superworker-page .superworker-cfgline-rows {
+  display: flex;
+  flex-direction: column;
+  max-height: 280px;
+  margin-top: 5px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.superworker-page .superworker-cfgline-group {
+  padding: 6px 8px 3px;
+  font: var(--dsw-font-xxs-strong-12);
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.superworker-page .superworker-cfgline-item {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.superworker-page .superworker-cfgline-item:hover,
+.superworker-page .superworker-cfgline-item:focus-visible {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.superworker-page .superworker-cfgline-item.is-picked {
+  background: color-mix(in srgb, var(--dsw-alias-link) 10%, transparent);
+}
+
+.superworker-page .superworker-cfgline-item-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfgline-item-state {
+  flex: none;
+  font: var(--dsw-font-xxxs-11);
+  color: var(--dsw-alias-label-tertiary);
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfgline-empty {
+  padding: 12px 8px;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-tertiary);
+  text-align: center;
+}

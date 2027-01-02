@@ -1,0 +1,244 @@
+/* dsh-superworker · config / catalog — search and custom-only tools, grouped settings, and source or failure words. */
+/* ---- tools row: search and custom-only ------------------------------------------------------ */
+.superworker-page .superworker-cfgtools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0 8px;
+  padding: 2px 0;
+}
+
+.superworker-page .superworker-cfgtools-title {
+  margin: 0;
+  font: var(--dsw-font-s-14);
+  font-weight: 550;
+  color: var(--dsw-alias-label-primary);
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfgsearch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 180px;
+  min-width: 0;
+  max-width: 240px;
+  height: 32px;
+  margin-left: auto;
+  padding: 0 9px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.superworker-page .superworker-cfgsearch:focus-within {
+  border-color: color-mix(in srgb, var(--dsw-alias-link) 55%, transparent);
+}
+
+.superworker-page .superworker-cfgsearch input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-primary);
+  outline: none;
+}
+
+.superworker-page .superworker-cfgsearch input::placeholder {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.superworker-page .superworker-cfgsearch-clear {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0 2px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.superworker-page .superworker-cfgonly {
+  appearance: none;
+  flex: none;
+  height: 32px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfgonly:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.superworker-page .superworker-cfgonly[aria-pressed='true'] {
+  color: color-mix(in srgb, var(--dsw-alias-link) 84%, var(--dsw-alias-label-primary));
+  background: color-mix(in srgb, var(--dsw-alias-link) 10%, transparent);
+}
+
+/* ---- grouped settings ----------------------------------------------------------------------- */
+.superworker-page .superworker-cfggroups {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.superworker-page .superworker-cfggroup {
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+  overflow: hidden;
+}
+
+.superworker-page .superworker-cfggroup-head {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 16px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.superworker-page .superworker-cfggroup-head:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.superworker-page .superworker-cfggroup-name {
+  font: var(--dsw-font-s-14);
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfggroup-count {
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-tertiary);
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfggroup-end {
+  flex: 1 1 auto;
+}
+
+.superworker-page .superworker-cfggroup-custom {
+  font: var(--dsw-font-xxs-12);
+  color: color-mix(in srgb, var(--dsw-alias-link) 82%, var(--dsw-alias-label-primary));
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfggroup-chev {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: var(--dsw-alias-label-tertiary);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 140ms ease;
+}
+
+.superworker-page .superworker-cfggroup.is-open .superworker-cfggroup-chev {
+  transform: rotate(180deg);
+}
+
+.superworker-page .superworker-cfggroup-body {
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+  padding: 0 16px 6px;
+}
+
+.superworker-page .superworker-cfglist {
+  display: flex;
+  flex-direction: column;
+}
+
+.superworker-page .superworker-cfglist > .superworker-cfgrow {
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.superworker-page .superworker-cfglist > .superworker-cfgrow:first-child {
+  border-top: 0;
+}
+
+.superworker-page .superworker-cfggroup-body > .superworker-cfgmod-pair:first-child {
+  border-top: 0;
+}
+
+.superworker-page .superworker-cfggroup-body > .superworker-cfgmod-pair {
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.superworker-page .superworker-cfgempty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 26px 14px;
+  border: 0.5px dashed var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* The source word beside a row's control: where the value in force comes from. */
+.superworker-page .superworker-cfgsource {
+  flex: none;
+  font: var(--dsw-font-xxxs-11);
+  color: var(--dsw-alias-label-tertiary);
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfgsource.is-changed {
+  color: color-mix(in srgb, var(--dsw-alias-link) 82%, var(--dsw-alias-label-primary));
+}
+
+.superworker-page .superworker-cfgsource.is-unsaved {
+  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 88%, var(--dsw-alias-label-primary));
+}
+
+/* A failed field write: the row keeps the typed value above, and its error line spans both columns. */
+.superworker-page .superworker-cfgfail {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: var(--dsw-radius-xs);
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 40%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
+  font: var(--dsw-font-xxs-12);
+  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 88%, var(--dsw-alias-label-primary));
+}
+
+.superworker-page .superworker-cfgfail-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.superworker-page .superworker-cfgbad {
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: var(--dsw-radius-sm);
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 40%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
+  font: var(--dsw-font-xxs-12);
+  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 88%, var(--dsw-alias-label-primary));
+}

@@ -120,7 +120,7 @@ test('the token bar\'s level ticks sit at the weight table\'s cutoffs, in both s
    * token bars draw come from the shared control fragment. Either side moving alone is the drift
    * this tie refuses: a changed cut must reach the sheets or the test goes red. */
   const cuts = TOKEN_LEVEL_CUTOFFS.map(({ maxPct }) => `${maxPct}%`)
-  for (const name of ['config.css', 'settings-section.css']) {
+  for (const name of ['config/shell.css', 'settings-section.css']) {
     const text = sheetText(name)
     cuts.forEach((left, i) => {
       const ticks = [...text.matchAll(new RegExp(`\\.is-t${i + 1}\\s*\\{\\s*left:\\s*${left}\\s*;`, 'gu'))]
