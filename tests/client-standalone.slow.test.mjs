@@ -236,8 +236,8 @@ test('the artifact mounts the panel on a plain page from a mock port, switches v
      * with an exclamation glyph while keeping the switch editable. */
     const projectBtn = container.querySelectorAll('#pane-config .superworker-segbtn')[1]
     projectBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
-    await until(() => container.querySelector('#pane-config .superworker-cfgmod[data-block="review"]') !== null, 'project scope did not render review module')
-    container.querySelector('#pane-config .superworker-cfgmod[data-block="review"] .superworker-cfgmod-head')?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    await until(() => container.querySelector('#pane-config .superworker-cfggroup[data-group="quality"]') !== null, 'project scope did not render the quality group')
+    container.querySelector('#pane-config .superworker-cfggroup[data-group="quality"] .superworker-cfggroup-head')?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
     await until(() => container.querySelector('#pane-config .superworker-cfgrow[data-key="review_auto"]') !== null, 'review_auto row did not appear')
     const reviewRow = container.querySelector('#pane-config .superworker-cfgrow[data-key="review_auto"]')
     const capabilityHint = reviewRow.querySelector('[data-capability-note="review_auto"]')

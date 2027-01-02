@@ -22,13 +22,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bundleSkip } from './helpers/client-shell.mjs'
 import { type } from './helpers/client-interact.mjs'
-import { chain, enter, entry, lineReading, openSettings, press, projectReading, scopeButton, unfold, word } from './config-picker.helpers.mjs'
+import { chain, enter, entry, lineReading, openSettings, press, projectReading, scopeButton, unfoldGroup, word } from './config-picker.helpers.mjs'
 
 /* ── The review caps: the states are the pick's choices, the box states the count alone ─────── */
 
 test('the acceptance cap draws the state pick: picking the unlimited word writes that word, and an empty box lands on the floor', { skip: bundleSkip }, async () => {
   await openSettings({}, async ({ mounted, writes }) => {
-    const body = await unfold(mounted, 'review')
+    const body = await unfoldGroup(mounted, 'quality')
     const capRow = body.querySelector('.superworker-cfgrow[data-key="max_review_rounds"]')
     const pick = capRow.querySelector('select')
     assert.notEqual(pick, null, 'the states are choices now, not an empty-box convention')
@@ -62,7 +62,7 @@ test('a cap read as unlimited wears that choice with its box dead, and the revie
       node_review_rounds: entry('0', 'project', chain),
     }),
   }, async ({ mounted, writes }) => {
-    const body = await unfold(mounted, 'review')
+    const body = await unfoldGroup(mounted, 'quality')
     const capRow = body.querySelector('.superworker-cfgrow[data-key="max_review_rounds"]')
     assert.equal(capRow.querySelector('select').value, 'unlimited', 'the unlimited word selects itself')
     assert.equal(capRow.querySelector('.superworker-countmode-num').disabled, true,
@@ -77,7 +77,7 @@ test('a cap read as unlimited wears that choice with its box dead, and the revie
 
 test('picking the pass word writes the review cap\'s own 0, and the fixed word lands on the count floor', { skip: bundleSkip }, async () => {
   await openSettings({}, async ({ mounted, writes }) => {
-    const body = await unfold(mounted, 'review')
+    const body = await unfoldGroup(mounted, 'quality')
     const roundsRow = body.querySelector('.superworker-cfgrow[data-key="node_review_rounds"]')
     const pick = roundsRow.querySelector('select')
     assert.equal(pick.value, 'unlimited', 'the reading says unlimited, so the unlimited choice stands')
@@ -105,7 +105,7 @@ test('picking the pass word writes the review cap\'s own 0, and the fixed word l
 
 test('a number that is not a whole number of the row\'s floor is refused on the spot, and nothing is written', { skip: bundleSkip }, async () => {
   await openSettings({}, async ({ mounted, writes }) => {
-    const body = await unfold(mounted, 'review')
+    const body = await unfoldGroup(mounted, 'quality')
     const box = body.querySelector('.superworker-cfgrow[data-key="max_review_rounds"] .superworker-numword')
     /* A number box cannot hold a word at all; the words it can hold and the record must not take are
      * a fraction and a negative. */
@@ -123,7 +123,7 @@ test('a line\'s review cap leads with the inherit choice, and picking it takes t
     line: lineReading({ node_review_rounds: entry('2', 'cycle', chain) }),
   }, async ({ mounted, writes }) => {
     await press(mounted, scopeButton(mounted, word('config.scope.line')))
-    const body = await unfold(mounted, 'review')
+    const body = await unfoldGroup(mounted, 'quality')
     const pick = body.querySelector('.superworker-cfgrow[data-key="node_review_rounds"] select')
     assert.notEqual(pick, null)
     assert.equal(pick.querySelector('option').value, 'inherit', 'the line\'s way off its layer leads the choices')

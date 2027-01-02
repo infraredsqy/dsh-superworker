@@ -24,29 +24,31 @@ import { configRecord, countOf, openSettings, pane, press, scopeButton, word } f
 
 /* ── The line picker: the lens pill the rest of the panel answers "which line" through ────────── */
 
-test('the line picker is the lens pill: the pill names the line, the list groups the record, a pick re-reads that line', { skip: bundleSkip }, async () => {
+test('the line picker is the line pill: the pill names the line, the list groups the record, a pick re-reads that line', { skip: bundleSkip }, async () => {
   await openSettings({}, async ({ mounted, lineReads }) => {
     await press(mounted, scopeButton(mounted, word('config.scope.line')))
     assert.equal(countOf(pane(mounted), '.superworker-cfgband select'), 0,
       'the band carries no bare-id native select')
-    const pill = pane(mounted).querySelector('.superworker-cfgband .superworker-lens-pill')
-    assert.notEqual(pill, null, 'the picker is the lens pill')
+    const pill = pane(mounted).querySelector('.superworker-cfgband .superworker-cfgline-pill')
+    assert.notEqual(pill, null, 'the picker is the line pill')
+    assert.equal(countOf(pane(mounted), '.superworker-lens-pill'), 0, 'the old lens pill is gone')
     assert.ok(pill.textContent.includes('让角色动画的分段参数经得起看'), 'the pill names the picked line by its record title')
     assert.equal(pane(mounted).querySelector('.superworker-cfgband .superworker-linehead-state').textContent, word('config.line.state.running'),
       'the state word stands beside the pill')
 
     await press(mounted, pill)
-    const pop = pane(mounted).querySelector('.superworker-cfgband .superworker-lens-pop')
+    const pop = pane(mounted).querySelector('.superworker-cfgband .superworker-cfgline-pop')
     assert.notEqual(pop, null, 'the press opens the list')
-    const rows = [...pop.querySelectorAll('.superworker-lens-item')]
+    assert.notEqual(pop.querySelector('.superworker-cfgline-search'), null, 'the list leads with its search box')
+    const rows = [...pop.querySelectorAll('.superworker-cfgline-item')]
     assert.deepEqual(rows.map((one) => one.getAttribute('data-cycle')), ['live-line', 'rest-line', 'done-line'],
       'the work\'s lines lead in record order, the delivered line follows')
-    const labels = [...pop.querySelectorAll('.superworker-lens-group')].map((one) => one.textContent)
+    const labels = [...pop.querySelectorAll('.superworker-cfgline-group')].map((one) => one.textContent)
     assert.deepEqual(labels, [word('config.line.group.open'), word('config.line.group.archived')], 'two readings stand in one list, so both groups are labelled')
 
     await press(mounted, rows[2])
-    assert.equal(countOf(pane(mounted), '.superworker-cfgband .superworker-lens-pop'), 0, 'the list closed with the pick')
-    assert.ok(pane(mounted).querySelector('.superworker-cfgband .superworker-lens-pill').textContent.includes('AI 模型娘桌面打工小屋主线工程'),
+    assert.equal(countOf(pane(mounted), '.superworker-cfgband .superworker-cfgline-pop'), 0, 'the list closed with the pick')
+    assert.ok(pane(mounted).querySelector('.superworker-cfgband .superworker-cfgline-pill').textContent.includes('AI 模型娘桌面打工小屋主线工程'),
       'the pill names the line now in hand')
     assert.deepEqual(lineReads, ['live-line', 'done-line'], 'the newly picked line was read')
   })
@@ -61,10 +63,43 @@ test('a record with only work lines: the list stands unlabelled — one reading 
   trimmed['.superworker/state.json'] = json(state)
   await openSettings({ record: trimmed }, async ({ mounted }) => {
     await press(mounted, scopeButton(mounted, word('config.scope.line')))
-    await press(mounted, pane(mounted).querySelector('.superworker-cfgband .superworker-lens-pill'))
-    const pop = pane(mounted).querySelector('.superworker-cfgband .superworker-lens-pop')
-    assert.equal(pop.querySelectorAll('.superworker-lens-group').length, 0,
+    await press(mounted, pane(mounted).querySelector('.superworker-cfgband .superworker-cfgline-pill'))
+    const pop = pane(mounted).querySelector('.superworker-cfgband .superworker-cfgline-pop')
+    assert.equal(pop.querySelectorAll('.superworker-cfgline-group').length, 0,
       'a lone group is the list\'s own shape; a header over it would say what the list already shows')
-    assert.equal(pop.querySelectorAll('.superworker-lens-item').length, 2, 'every line still a row')
+    assert.equal(pop.querySelectorAll('.superworker-cfgline-item').length, 2, 'every line still a row')
+  })
+})
+
+test('the line picker filters by title or id, says so when nothing matches, and closes on Escape', { skip: bundleSkip }, async () => {
+  await openSettings({}, async ({ mounted }) => {
+    await press(mounted, scopeButton(mounted, word('config.scope.line')))
+    await press(mounted, pane(mounted).querySelector('.superworker-cfgband .superworker-cfgline-pill'))
+    const input = pane(mounted).querySelector('.superworker-cfgband .superworker-cfgline-search')
+    const setValue = Object.getOwnPropertyDescriptor(mounted.window.HTMLInputElement.prototype, 'value').set
+    await mounted.act(async () => {
+      setValue.call(input, 'rest-line')
+      input.dispatchEvent(new mounted.window.Event('input', { bubbles: true }))
+    })
+    await mounted.settle()
+    const kept = [...pane(mounted).querySelectorAll('.superworker-cfgband .superworker-cfgline-item')]
+    assert.deepEqual(kept.map((one) => one.dataset.cycle), ['rest-line'], 'the search keeps the matching line only')
+
+    await mounted.act(async () => {
+      setValue.call(input, 'no such line')
+      input.dispatchEvent(new mounted.window.Event('input', { bubbles: true }))
+    })
+    await mounted.settle()
+    assert.equal(countOf(pane(mounted), '.superworker-cfgline-item'), 0)
+    assert.equal(pane(mounted).querySelector('.superworker-cfgline-empty')?.textContent, word('config.line.pick.empty'),
+      'an empty search says no pipeline matches')
+
+    await mounted.act(async () => {
+      input.dispatchEvent(new mounted.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    await mounted.settle()
+    assert.equal(countOf(pane(mounted), '.superworker-cfgline-pop'), 0, 'Escape closes the list')
+    assert.equal(mounted.window.document.activeElement, pane(mounted).querySelector('.superworker-cfgline-pill'),
+      'focus returns to the pill')
   })
 })

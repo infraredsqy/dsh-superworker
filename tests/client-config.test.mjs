@@ -403,10 +403,10 @@ test('model host routing and captions follow the active PanelHost', () => {
 test('a reading with nothing in it draws nothing at all — no head over nothing', () => {
   const emptyModules = { kitSwitch: null, kitKnobs: [], kitPlugins: [], reviewRows: [], acceptance: null, generalRows: [] }
   assert.deepEqual(projectPageOf({}), {
-    scope: 'project', common: [], kit: [], review: [], plugins: [], advanced: { rows: [], thresholds: [], touched: false }, modules: emptyModules,
+    scope: 'project', common: [], kit: [], review: [], plugins: [], advanced: { rows: [], thresholds: [], touched: false }, modules: emptyModules, groups: [],
   })
   assert.deepEqual(linePageOf({}), {
-    scope: 'line', common: [], kit: [], review: [], plugins: [], advanced: { rows: [], thresholds: [], touched: false }, modules: emptyModules,
+    scope: 'line', common: [], kit: [], review: [], plugins: [], advanced: { rows: [], thresholds: [], touched: false }, modules: emptyModules, groups: [],
   })
 })
 
@@ -501,7 +501,7 @@ test('presetStandingWords honors configUnreadable and names the target preset on
   )
   const legacy = presetStandingWords(t, { globalPreset: 'general', differsFromGlobal: true, missingCode: true })
   assert.ok(legacy !== null)
-  assert.ok(legacy.said.includes('code'))
+  assert.ok(legacy.said.includes('代码工程'), 'the legacy notice says the code-engineering setting, not an English key')
   assert.ok(legacy.complete !== null && legacy.complete.includes(t('common.preset.general')))
 })
 

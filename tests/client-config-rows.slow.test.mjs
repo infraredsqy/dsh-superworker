@@ -24,7 +24,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bundleSkip } from './helpers/client-shell.mjs'
 import { type } from './helpers/client-interact.mjs'
-import { chain, countOf, drain, entry, enter, lineReading, openSettings, pane, press, projectReading, rowOf, scopeButton, unfold, wide, word } from './config-picker.helpers.mjs'
+import { chain, countOf, drain, entry, enter, lineReading, openSettings, pane, press, projectReading, rowOf, scopeButton, unfoldGroup, wide, word } from './config-picker.helpers.mjs'
 
 /* ── A row locks until its read-back ────────────────────────────────────────────────────────── */
 
@@ -43,6 +43,7 @@ test('a config row locks until its read-back, keeps focus, ignores a second comm
       return new Promise((resolve) => { releaseRead = resolve })
     }
 
+    await unfoldGroup(mounted, 'work')
     const row = rowOf(mounted, 'parallel')
     const input = row.querySelector('.superworker-numword')
     input.focus()
@@ -93,6 +94,7 @@ test('a project value on the project layer takes the link ink and a reset that w
   await openSettings({
     project: projectReading({ max_agents: entry('1', 'project', wide) }),
   }, async ({ mounted, writes }) => {
+    await unfoldGroup(mounted, 'work')
     const row = rowOf(mounted, 'max_agents')
     assert.equal(row.hasAttribute('data-override'), true, 'the row says it lives on this layer')
     assert.equal(row.querySelector('.superworker-setlabel').classList.contains('is-override'), true,
@@ -124,8 +126,9 @@ test('a line value on the line layer takes the link ink and an inherit-restore t
 
 test('a whole-number row draws the joined hands, a press writes one whole step at once, and the seconds row draws none', { skip: bundleSkip }, async () => {
   await openSettings({
-    project: projectReading({ parallel: entry('2', 'default', chain) }),
+    project: projectReading({ parallel: entry('2', 'builtin', chain) }),
   }, async ({ mounted, writes }) => {
+    await unfoldGroup(mounted, 'work')
     const row = rowOf(mounted, 'parallel')
     const box = row.querySelector('.superworker-numword')
     assert.notEqual(box, null, 'the word stands inside the group, not as a bare count box')
@@ -143,7 +146,7 @@ test('a whole-number row draws the joined hands, a press writes one whole step a
 
     /* An empty box lands on the row's floor (the native box's own habit): the unset pool weight
      * threshold's floor is 1, so either hand writes 1 — a value, not the unset it stood at. */
-    await unfold(mounted)
+    await unfoldGroup(mounted, 'pool')
     const unsetRow = rowOf(mounted, 'issue_pool_weight_limit')
     const unsetBox = unsetRow.querySelector('.superworker-numword')
     assert.equal(unsetBox.value, '', 'the row stands unset before the press')
@@ -152,9 +155,11 @@ test('a whole-number row draws the joined hands, a press writes one whole step a
 
     /* The two rows that draw no hands: the seconds threshold may carry a decimal, and the split
      * threshold is a count a reader types outright. */
+    await unfoldGroup(mounted, 'audit')
     const secondsRow = rowOf(mounted, 'test_seconds_limit')
     assert.notEqual(secondsRow.querySelector('.superworker-numin'), null, 'the seconds threshold keeps the plain box')
     assert.equal(secondsRow.querySelector('.superworker-numstep'), null, 'and no hands on it')
+    await unfoldGroup(mounted, 'split')
     const splitRow = rowOf(mounted, 'split_line_threshold')
     assert.notEqual(splitRow.querySelector('.superworker-numin'), null, 'the split threshold keeps the plain box too')
     assert.equal(splitRow.querySelector('.superworker-numstep'), null, 'and no hands on it either')
@@ -165,6 +170,7 @@ test('a whole-number row draws the joined hands, a press writes one whole step a
 
 test('a word typed into one row\'s box survives another row\'s write and the re-read that write lands', { skip: bundleSkip }, async () => {
   await openSettings({}, async ({ mounted, writes }) => {
+    await unfoldGroup(mounted, 'work')
     const box = rowOf(mounted, 'parallel').querySelector('.superworker-numword')
     const other = rowOf(mounted, 'max_agents').querySelector('.superworker-numstep > button:last-child')
     assert.notEqual(other, null, 'the other row carries the joined hands')
@@ -184,10 +190,10 @@ test('a word typed into one row\'s box survives another row\'s write and the re-
 
 test('no row draws an applicability note any more', { skip: bundleSkip }, async () => {
   await openSettings({
-    line: lineReading({ test_seconds_limit: entry('-', 'default', chain) }),
+    line: lineReading({ test_seconds_limit: entry('-', 'builtin', chain) }),
   }, async ({ mounted }) => {
     await press(mounted, scopeButton(mounted, word('config.scope.line')))
-    const body = await unfold(mounted, 'kit')
+    const body = await unfoldGroup(mounted, 'audit')
     const switchRow = body.querySelector('.superworker-cfgrow[data-key="test_audit"]')
     assert.notEqual(switchRow, null, 'the switch is still a line statement')
     assert.equal(countOf(pane(mounted), '.superworker-cfgrownote'), 0,
@@ -196,15 +202,15 @@ test('no row draws an applicability note any more', { skip: bundleSkip }, async 
 })
 
 test('a line\'s limit row names the inherited layer in its empty box, while an ordinary line number row and the project page keep the unset word', { skip: bundleSkip }, async () => {
-  await openSettings({ line: lineReading({ parallel: entry('-', 'default', chain) }) }, async ({ mounted }) => {
+  await openSettings({ line: lineReading({ parallel: entry('-', 'builtin', chain) }) }, async ({ mounted }) => {
     /* The project page's own limit rows inherit the factory's "unset": nothing sits below the
      * project layer, so the placeholder is the dictionary's own word. */
-    const projectBody = await unfold(mounted, 'kit')
+    const projectBody = await unfoldGroup(mounted, 'audit')
     assert.equal(projectBody.querySelector('.superworker-cfgrow[data-key="test_seconds_limit"] .superworker-numin').getAttribute('placeholder'),
       word('common.unset'), 'the project page states the limit as unset, not as inherited')
 
     await press(mounted, scopeButton(mounted, word('config.scope.line')))
-    const lineBody = await unfold(mounted, 'kit')
+    const lineBody = await unfoldGroup(mounted, 'audit')
     assert.equal(lineBody.querySelector('.superworker-cfgrow[data-key="test_seconds_limit"] .superworker-numin').getAttribute('placeholder'),
       word('config.threshold.inherit'), 'the line\'s limit row says whose value its empty box shows')
     assert.equal(rowOf(mounted, 'parallel').querySelector('.superworker-numword').getAttribute('placeholder'),
@@ -223,24 +229,26 @@ test('the plugin model rows draw the drilldown picker and read and write their o
     ...projectReading({
       split_model: entry({ dsh: 'zai/glm-5.4' }, 'project', { sources: { dsh: 'project' }, layers: ['cycle', 'project'] }),
       test_audit_model: entry({ dsh: 'google/flash' }, 'project', { sources: { dsh: 'project' }, layers: ['cycle', 'project'] }),
-      issue_pool_model: entry('-', 'default', { layers: ['cycle', 'project'] }),
+      issue_pool_model: entry('-', 'builtin', { layers: ['cycle', 'project'] }),
     }),
     routes,
   }
   await openSettings({ project }, async ({ mounted, writes }) => {
-    const body = await unfold(mounted, 'kit')
+    await unfoldGroup(mounted, 'pool')
+    await unfoldGroup(mounted, 'audit')
+    await unfoldGroup(mounted, 'split')
     const said = {
       split_model: 'GLM-5.4',
       test_audit_model: 'Flash-Lite Latest (free tier)',
       issue_pool_model: word('config.model.host-default'),
     }
     for (const key of Object.keys(said)) {
-      const trigger = body.querySelector(`.superworker-cfgrow[data-key="${key}"] .superworker-mdlg-trigger`)
+      const trigger = pane(mounted).querySelector(`.superworker-cfgrow[data-key="${key}"] .superworker-mdlg-trigger`)
       assert.notEqual(trigger, null, `${key} draws the drilldown picker, not a native select`)
       assert.equal(trigger.textContent, said[key], `${key}'s trigger reads its own held entry`)
     }
 
-    const trigger = body.querySelector('.superworker-cfgrow[data-key="split_model"] .superworker-mdlg-trigger')
+    const trigger = pane(mounted).querySelector('.superworker-cfgrow[data-key="split_model"] .superworker-mdlg-trigger')
     await press(mounted, trigger)
     const menu = mounted.window.document.getElementById(trigger.getAttribute('aria-controls'))
     await press(mounted, menu.querySelector('.superworker-mdlg-entry[data-kind="model"]'))

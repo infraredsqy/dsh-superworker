@@ -1,5 +1,5 @@
-/* The settings page's gates, on the built panel: the kit's switch (off locks its card collapsed
- * with the switch alive in the header, and the press writes the project layer and nothing else),
+/* The settings page's gates, on the built panel: the kit's switch (off keeps its row alive while
+ * the rows depending on it are gated, and the press writes the project layer and nothing else),
  * the dependency gating that hides an off plugin's limit row, and the preset standing — a project
  * whose preset fields differ from the machine says so in one annotated line with no button, an
  * older project missing its code setting gets the one-press completion bar whose press lands the
@@ -24,21 +24,26 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bundleSkip } from './helpers/client-shell.mjs'
-import { chain, countOf, drain, entry, moduleOf, openSettings, pane, press, projectReading, scopeButton, unfold, word } from './config-picker.helpers.mjs'
+import { chain, countOf, drain, entry, openSettings, pane, press, projectReading, rowOf, scopeButton, unfoldGroup, word } from './config-picker.helpers.mjs'
 
 /* ── The kit's gate: the parent off grays its rows, with the dependency word beside the name ── */
 
-test('the kit off locks the kit card collapsed and keeps the kit switch alive in its header', { skip: bundleSkip }, async () => {
+test('the kit off keeps the code switch alive and gates the rows that depend on it', { skip: bundleSkip }, async () => {
   await openSettings({
     project: projectReading({ code: entry('off', 'project', chain) }),
   }, async ({ mounted, writes }) => {
-    const kit = moduleOf(mounted, 'kit')
-    assert.equal(kit.classList.contains('is-collapsed-locked'), true)
-    assert.equal(kit.querySelector('.superworker-cfgmod-chevbtn').disabled, true)
-    assert.equal(countOf(kit, '.superworker-cfgmod-body'), 0)
-
-    const offSwitch = kit.querySelector('.superworker-cfgswitch')
+    const body = await unfoldGroup(mounted, 'code')
+    const offSwitch = rowOf(mounted, 'code').querySelector('.superworker-cfgswitch')
     assert.equal(offSwitch.getAttribute('aria-checked'), 'false')
+    assert.equal(offSwitch.closest('fieldset'), null, 'the kit switch itself stays alive')
+    for (const key of ['test_tier', 'doc_sync']) {
+      const row = rowOf(mounted, key)
+      assert.notEqual(row, null, `${key} stays visible under its group`)
+      assert.notEqual(row.querySelector('fieldset.superworker-cfggate'), null, `${key} is gated by the kit`)
+      assert.equal(row.querySelector('fieldset.superworker-cfggate').disabled, true, `${key} is disabled while the kit is off`)
+    }
+    assert.equal(countOf(body, '.superworker-cfgrow[data-key="test_tier"] .superworker-cfgrownote'), 1,
+      'the gated row still says why it is locked')
     assert.deepEqual(writes, [])
   })
 })
@@ -47,8 +52,9 @@ test('the kit switch answers when its kit is off: the press writes the project l
   await openSettings({
     project: projectReading({ code: entry('off', 'project', chain) }),
   }, async ({ mounted, writes }) => {
-    const kit = moduleOf(mounted, 'kit')
-    await press(mounted, kit.querySelector('.superworker-cfgswitch'))
+    await unfoldGroup(mounted, 'code')
+    const offSwitch = rowOf(mounted, 'code').querySelector('.superworker-cfgswitch')
+    await press(mounted, offSwitch)
     assert.deepEqual(writes, [['set', 'code', 'on']], 'the press writes the kit switch, and nothing beside it')
   })
 })
@@ -59,9 +65,12 @@ test('a plugin that is off hides its limit row', { skip: bundleSkip }, async () 
   await openSettings({
     project: projectReading({ issue_pool: entry('off', 'project', chain) }),
   }, async ({ mounted }) => {
-    const body = await unfold(mounted, 'kit')
-    assert.equal(countOf(body, '.superworker-cfgrow[data-key="issue_pool_weight_limit"]'), 0)
-    assert.notEqual(body.querySelector('.superworker-cfgrow[data-key="test_seconds_limit"]'), null)
+    const pool = await unfoldGroup(mounted, 'pool')
+    assert.equal(countOf(pool, '.superworker-cfgrow[data-key="issue_pool_weight_limit"]'), 0,
+      'an off plugin draws no limit row')
+    const audit = await unfoldGroup(mounted, 'audit')
+    assert.notEqual(audit.querySelector('.superworker-cfgrow[data-key="test_seconds_limit"]'), null,
+      'the other plugin\'s limit row is untouched')
   })
 })
 
@@ -103,5 +112,26 @@ test('a line page carries no preset line: the standing is the project door\'s fa
     await press(mounted, scopeButton(mounted, word('config.scope.line')))
     assert.equal(pane(mounted).querySelector('.superworker-cfgnotice'), null,
       'the line page draws no standing line')
+  })
+})
+
+test('a refused backfill names the failure and keeps the completion entry', { skip: bundleSkip }, async () => {
+  await openSettings({
+    project: projectReading({}, { globalPreset: 'general', projectPreset: null, differsFromGlobal: true, missingCode: true }),
+  }, async ({ mounted, writes }) => {
+    mounted.port.backfillProjectPreset = async (_session, _root, preset) => {
+      writes.push(['backfill', preset])
+      return { ok: false, code: 'config-write-failed' }
+    }
+    const notice = pane(mounted).querySelector('.superworker-cfgnotice')
+    await press(mounted, notice.querySelector('button'))
+    await drain(mounted)
+    assert.deepEqual(writes, [['backfill', 'general']])
+    const error = pane(mounted).querySelector('.superworker-cfgbad')
+    assert.notEqual(error, null, 'the failed backfill is announced above the rows')
+    assert.equal(error.getAttribute('role'), 'alert')
+    assert.equal(error.textContent, word('config.preset.backfill-error'))
+    assert.notEqual(pane(mounted).querySelector('.superworker-cfgnotice button'), null,
+      'the completion entry stays for another try')
   })
 })

@@ -21,7 +21,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bundleSkip } from './helpers/client-shell.mjs'
-import { openSettings, rowOf, press, word } from './config-picker.helpers.mjs'
+import { unfoldGroup, openSettings, rowOf, press, word } from './config-picker.helpers.mjs'
 
 /* ── The route row: the host's live catalogue, drawn as the drilldown picker ─────────────────── */
 
@@ -44,6 +44,7 @@ const routeReading = (route, layer = 'project') => ({
 
 test('the project route row offers the host catalogue, grouped by provider, and writes the route back', { skip: bundleSkip }, async () => {
   await openSettings({ project: routeReading(null) }, async ({ mounted, writes }) => {
+    await unfoldGroup(mounted, 'work')
     const row = rowOf(mounted, 'model')
     assert.notEqual(row, null, 'the route is a row on the project page: the project layer can state it')
     assert.equal(row.querySelector('select'), null, 'the route draws as the drilldown picker, not a native select')
@@ -81,6 +82,7 @@ test('the project route row offers the host catalogue, grouped by provider, and 
 
 test('a route the host no longer advertises keeps its own row, and choosing the follow one takes the entry off', { skip: bundleSkip }, async () => {
   await openSettings({ project: routeReading('open-design/retired-model') }, async ({ mounted, writes }) => {
+    await unfoldGroup(mounted, 'work')
     const trigger = rowOf(mounted, 'model').querySelector('.superworker-mdlg-trigger')
     assert.equal(trigger.textContent, 'open-design/retired-model', 'the record is the truth, so the route in force reads itself')
     assert.equal(trigger.title, 'open-design/retired-model', 'the whole route stays readable on the trigger')

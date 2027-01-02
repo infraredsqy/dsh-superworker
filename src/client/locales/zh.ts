@@ -540,9 +540,9 @@ export const zh = {
   'config.scope.aria': '设置作用域',
   'config.grip.aria': '设置列的宽度',
   'config.scope.global': '全局设置',
-  'config.scope.project': '项目默认',
-  'config.scope.line': '单条管线',
-  'config.scope.node': '单节点',
+  'config.scope.project': '项目',
+  'config.scope.line': '管线',
+  'config.scope.node': '节点',
   'config.scope.disabled.no-nodes': '当前工作区尚未启用 Superworker',
   'config.scope.disabled.no-lines': '当前工作区暂无管线记录',
   'config.section.common': '运行参数',
@@ -569,7 +569,7 @@ export const zh = {
    * and the press that folds the inherited ones away. */
   'config.node.focus.on': '只看自定义',
   'config.node.focus.off': '显示全部',
-  'config.node.focus.hint': '只看为此节点单独设置的项，可展开分组查看其余设置',
+  'config.node.focus.hint': '仅显示此层单独设置的项；展开分组可查看继承项',
   /* Under the filter a group head's press means two different things; these name the press, not
    * the group, and stand only while the filter does. */
   'config.node.focus.group.open': '展开组内全部设置',
@@ -578,14 +578,29 @@ export const zh = {
   'config.node.model.inherit': '继承上级配置',
   'config.action.reset': '重置',
   'config.action.inherit': '恢复继承',
+  'config.value.on': '开启',
+  'config.value.off': '关闭',
+  /* Where a row's value comes from on this page: the layer the reader edits, a layer below it, or
+   * the declaration's factory value. `mode` names a controlled value that matches the basis preset. */
+  'config.source.custom': '已自定义',
+  'config.source.mode': '模式预设',
+  'config.source.default': '默认值',
+  'config.source.global': '继承全局',
+  'config.source.project': '继承项目',
+  /* A failed field write keeps its typed value in the row and says what still stands in force. */
+  'config.save.unsaved': '未保存',
+  'config.save.error': '保存失败，仍生效的是 {value}。',
+  'config.save.discard': '放弃修改',
+  'config.save.retry': '重试',
   /* The dependency word a gated row wears beside its name: the parent it waits for, as the record
    * spells the knob. */
   'config.dep.hint': '依赖 {knob}',
   /* The starter-preset standing's two lines, above the project page's rows: which template the
    * project drifts from, and the older project's missing kit setting with its one press. */
-  'config.preset.differs': '当前项目配置与全局起手模板（{preset}）不一致，以项目配置为准。',
-  'config.preset.legacy': '旧版项目未显式声明 code 设置，当前沿用默认配置。',
+  'config.preset.differs': '当前项目配置与全局默认（{preset}）不同，以项目配置为准。',
+  'config.preset.legacy': '旧版项目尚未声明代码工程设置，当前沿用默认配置。',
   'config.preset.complete': '按「{preset}」补齐',
+  'config.preset.backfill-error': '补齐失败，请检查写入权限后重试。',
   'config.preset.custom': '全局自定义',
   'config.unlimited': '不限制',
   'config.count.pass': '不复审',
@@ -612,12 +627,44 @@ export const zh = {
   'config.line.pick.aria': '选择要设置的管线',
   'config.line.group.open': '在办',
   'config.line.group.archived': '已归档',
+  'config.line.pick.empty': '没有匹配的管线',
   'config.line.state.running': '进行中',
   'config.line.state.waiting': '等待处理',
   'config.line.state.paused': '已暂停',
   'config.line.state.archived': '已归档',
   'config.line.state.idle': '空闲',
   'config.unregistered-caption': '暂无说明，输入值由引擎校验',
+  /* The grouped page's framing: what the tools stand on and how each group reads. */
+  'config.group.work': '执行与协作',
+  'config.group.quality': '复审与验收',
+  'config.group.code': '代码工程',
+  'config.group.pool': '问题池',
+  'config.group.audit': '测试审计',
+  'config.group.split': '文件拆分',
+  'config.group.other': '其他设置',
+  'config.group.count': '{count} 项',
+  'config.tools.title': '详细设置',
+  'config.tools.search': '搜索设置',
+  'config.tools.clear': '清空搜索',
+  'config.tools.only-custom': '只看自定义',
+  'config.tools.all': '显示全部',
+  'config.heading.project': '项目设置',
+  'config.heading.line': '管线设置',
+  'config.filter.none-custom': '此范围没有自定义设置',
+  'config.filter.none-match': '没有匹配的设置',
+  /* The project work mode: the two presets, the relative-usage preview and the adjustments list. */
+  'config.mode.title': '项目工作模式',
+  'config.mode.desc': '仅修改当前项目，管线与节点的独立设置保留',
+  'config.mode.preview.badge': '预览 · {preset}',
+  'config.mode.preview.title': '应用到当前项目',
+  'config.mode.preview.summary': '切换为「{preset}」预览：将变更 {changed} 项，保留 {kept} 项。',
+  'config.mode.apply': '应用到此项目',
+  'config.mode.revert-independent.aria': '{name} · 恢复继承',
+  'config.line.nodes.title': '节点配置',
+  'config.line.nodes.search': '搜索节点并在地图中打开',
+  'config.line.nodes.empty': '没有匹配的节点',
+  'config.line.nodes.count': '{count} 个',
+  'config.line.nodes.open.aria': '在地图中打开 {name} 的节点配置',
   /* The code kit's rows: the kit switch leads its block, its two knobs follow, and the per-node
    * review knobs stand in a group of their own — the node's own convergence, never read as the
    * drained-line acceptance. */
@@ -687,7 +734,7 @@ export const zh = {
   'config.row.model.caption.antigravity': '本项目各管线在本机 Antigravity 上使用的模型，仅对本机生效，其余宿主各自独立配置',
   'config.row.model.caption.codex': '本项目各管线在本机 Codex 上使用的模型，仅对本机生效，其余宿主各自独立配置',
   'config.row.host.name': '默认执行宿主',
-  'config.row.host.caption': '本项目各管线默认派发到的执行宿主（如 dsh 或 antigravity），留空则由当前驱动宿主负责；这一项跟机器走，不写进项目文件',
+  'config.row.host.caption': '留空沿用当前驱动宿主；变更仅影响后续派发，跟机器走不写入项目文件。',
   /* The line category's rows: the engine's own line-layer knobs, then the kit's, the per-node
    * review's and the plugin knobs a line may carry — the knobs keep the names the project rows use,
    * and speak these captions under the picker. */
@@ -706,6 +753,7 @@ export const zh = {
   /* The route control's one non-route choice: a line inherits the project's route, and the project's
    * own layer inherits whatever DSH itself opens a session with. */
   'config.model.inherit': '继承项目配置',
+  'config.model.dropped': '当前值不在目录中，已原样保留。',
   'config.model.host-default': '跟随 DSH 默认模型',
   'config.model.host-default.antigravity': '跟随 Antigravity 默认模型',
   'config.model.host-default.codex': '跟随 Codex 默认模型',

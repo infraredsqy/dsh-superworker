@@ -7,4 +7,4 @@
 - `client/` — Browser half entry points (`index`, `mount`, `standalone`) and its `locales/` and `styles/` build inputs. Read when changing panel wiring, exports, word tables, or stylesheets
 - `client/views/` — Panel views and view-local state: overview, board (map and detail), wins, pool, spark, notes, config, settings, tour, and the shell's pipeline picker and pane-tools slot. Read when changing what a view draws or its interaction
 - `client/seams/` — Browser-half seams: data port, preferences, locale, session events, session bridge, plugin update, session status, workspaces, view memory, and mount context helpers. Read when changing host or storage integration
-- `client/shared/` — Cross-view primitives: widgets, marks, words, formatting, navigation helpers and the pane-tool registry, store skeleton, style tags, preset state, token weights. Read when changing shared drawing or phrasing
+- `client/shared/` — Cross-view primitives: widgets, marks, words, formatting, navigation helpers and the pane-tool registry, store skeleton, style tags, preset state, config-row logic, token weights. Read when changing shared drawing or phrasing

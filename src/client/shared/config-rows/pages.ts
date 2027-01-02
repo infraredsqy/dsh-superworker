@@ -22,6 +22,7 @@ import {
 } from './rows.ts'
 import { overriddenOn, takesEveryLayer, takesLineLayer, takesNodeLayer, takesProjectLayer } from './readings.ts'
 import { hasConfiguredHost } from './routes.ts'
+import { configGroupsOf } from './groups.ts'
 /** What one plugin's two rows read off the chain, before either is drawn. */
 interface PluginReading {
   readonly switchKey: string
@@ -275,7 +276,7 @@ export function projectPageOf(entries: Readonly<Record<string, ConfigEntry>>): C
   const rows = [...settings, ...leftovers]
   const kitSwitch = kit.find((row) => row.key === 'code') ?? null
   const kitKnobs = kit.filter((row) => row.key === 'test_tier' || row.key === 'doc_sync')
-  return {
+  const page = {
     scope,
     common,
     kit,
@@ -295,6 +296,7 @@ export function projectPageOf(entries: Readonly<Record<string, ConfigEntry>>): C
       generalRows: rows,
     },
   }
+  return { ...page, groups: configGroupsOf(page) }
 }
 
 /**
@@ -350,7 +352,7 @@ function narrowPageOf(
   }
   const kitSwitch = kit.find((row) => row.key === 'code') ?? null
   const kitKnobs = kit.filter((row) => row.key === 'test_tier' || row.key === 'doc_sync')
-  return {
+  const page = {
     scope,
     common,
     kit,
@@ -376,6 +378,7 @@ function narrowPageOf(
       generalRows: leftovers,
     },
   }
+  return { ...page, groups: configGroupsOf(page) }
 }
 
 export function linePageOf(entries: Readonly<Record<string, ConfigEntry>>): ConfigPage {

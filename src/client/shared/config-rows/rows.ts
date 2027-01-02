@@ -5,6 +5,7 @@
  */
 import type { WordKey } from '../../locales/index.ts'
 import { KIT_KNOB_KEYS, type ConfigGate, type ConfigScope, type ControlKind } from './scope.ts'
+import type { ConfigGroup } from './groups.ts'
 /**
  * What a switch or a limit row knows about the plugin it belongs to: both rows of one plugin carry
  * the same view of the plugin's state.
@@ -95,6 +96,8 @@ export interface ConfigPage {
   readonly advanced: ConfigAdvanced
   /** Structured module cards for the Project Defaults and Single Pipeline views. */
   readonly modules: ConfigModules
+  /** The settings grouped for the growing project/line page; the node inspector keeps its module shape. */
+  readonly groups: readonly ConfigGroup[]
 }
 
 /**

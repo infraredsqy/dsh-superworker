@@ -11,16 +11,23 @@ import type { PluginEventRecord } from '../../host/contract.ts'
 import type { ModelRoute } from '../../host/model-catalog.ts'
 import type { NodeBucket } from '../../model/index.ts'
 import {
+  CONFIG_GROUP_NAMES,
   configText,
+  emptyWordOf,
   localizedConfigOption,
   modelHostOf,
+  type ConfigGroupId,
   overriddenOn,
+  pairRowsOf,
   pickState,
   PLAIN_NUM_KEYS,
   pluginEventsFor,
+  rowMatchesSearch,
+  rowSearchText,
   routeOfHost,
   rowStatedOn,
   routesOfferableFor,
+  sourceOfHost,
   rowCapabilityNote,
   rowWords,
   withRouteOfHost,
@@ -29,6 +36,9 @@ import {
   type ConfigRow,
   type ConfigScope,
 } from './config-rows.ts'
+import { effectiveProjectPresetValue } from './config-rows/preset.ts'
+import { PRESET_CONTROLLED_KEYS, PRESET_TARGETS, type PresetName } from './preset-state.ts'
+import type { WordKey } from '../locales/index.ts'
 import { useT } from '../seams/locale.ts'
 import type { PanelHost } from '../views/notice.tsx'
 import { FaultGlyph } from './marks.tsx'
@@ -40,6 +50,13 @@ import { ChevronMark, CollapseCard, CommitNumberInput, CountModeInput, wholeCoun
  * The optional third argument names the host for a host-keyed `model` / `*_model` unset.
  */
 export type Write = (key: string, value: string | null, host?: string) => void
+
+/** A field write that did not land: the typed value stays in the row with discard / retry beside it. */
+export interface RowFailure {
+  readonly value: string | null
+  readonly retry: () => void
+  readonly discard: () => void
+}
 
 export function configLockPrefix(scope: ConfigScope, target: string | null): string {
   if (scope === 'line') return `line:${target ?? ''}:`
@@ -85,6 +102,12 @@ export interface RowWiring {
   readonly onDismissPluginEvent: (cycle: string, plugin: string) => void
   readonly idPrefix?: string | undefined
   readonly readOnly?: boolean | undefined
+  /** Failed field writes for this target, keyed by the row's setting key. */
+  readonly failures?: ReadonlyMap<string, RowFailure> | undefined
+  /** Settings pages show each row's source (own override, inherited layer, default); the node panel does not. */
+  readonly showSource?: boolean | undefined
+  /** The project page's comparison preset: a project-stated controlled value that matches it reads as a preset value. */
+  readonly basis?: PresetName | null | undefined
   /** The node panel's state bucket, so the dispatch row names when its host takes effect. */
   readonly nodeBucket?: NodeBucket | undefined
 }
@@ -114,6 +137,9 @@ export function Rows(props: {
           readOnly={props.wiring.readOnly === true}
           nodeBucket={props.wiring.nodeBucket}
           pending={props.wiring.pendingKeys.has(row.key)}
+          failure={props.wiring.failures?.get(row.key)}
+          showSource={props.wiring.showSource === true}
+          basis={props.wiring.basis ?? null}
           write={props.wiring.write}
         />
       ))}
@@ -669,6 +695,114 @@ export function ModulesSection(props: {
   )
 }
 
+function filterPairFor(pair: ConfigPluginPair, keep: (row: ConfigRow) => boolean): ConfigPluginPair | null {
+  const keptSubs = [
+    ...(pair.limitRow === null ? [] : [pair.limitRow]),
+    ...(pair.extraRows ?? []),
+  ].filter(keep)
+  if (!keep(pair.switchRow) && keptSubs.length === 0) return null
+  const limitRow = pair.limitRow !== null && keptSubs.includes(pair.limitRow) ? pair.limitRow : null
+  const extraRows = (pair.extraRows ?? []).filter((row) => keptSubs.includes(row))
+  return {
+    ...(pair.pluginId === undefined ? {} : { pluginId: pair.pluginId }),
+    switchRow: pair.switchRow,
+    limitRow,
+    ...(extraRows.length > 0 ? { extraRows } : {}),
+  }
+}
+
+/**
+ * The project and line pages' grouped settings: each group a collapsible card, its plugin pairs
+ * rendered whole, and the search / custom-only tools filtering rows rather than merely dimming
+ * them. Groups open on their own state, forced open while a term, the custom filter or a failed
+ * field needs its row seen; the node inspector keeps its flat module shape instead.
+ */
+export function ConfigGroups(props: {
+  readonly page: ConfigPage
+  readonly wiring: RowWiring
+  readonly query: string
+  readonly onlyCustom: boolean
+  readonly folds: Readonly<Record<string, boolean>>
+  readonly onToggle: (id: ConfigGroupId) => void
+  readonly onReset: () => void
+}): React.ReactElement | null {
+  const t = useT()
+  const groups = props.page.groups
+  if (groups.length === 0) return null
+  const { host, scope } = props.wiring
+  const term = props.query.trim()
+  const searching = term.length > 0
+  const filtering = searching || props.onlyCustom
+  const isCustom = rowIsCustomOf(props.wiring)
+  const keep = (row: ConfigRow): boolean =>
+    (!props.onlyCustom || isCustom(row)) && rowMatchesSearch(rowSearchText(t, row, host), term)
+  const visible = groups.map((group) => ({
+    group,
+    rows: filtering ? group.rows.filter(keep) : group.rows,
+    pairs: filtering
+      ? group.pairs.map((pair) => filterPairFor(pair, keep)).filter((pair): pair is ConfigPluginPair => pair !== null)
+      : group.pairs,
+  })).filter((item) => item.rows.length > 0 || item.pairs.length > 0)
+
+  if (visible.length === 0) {
+    return (
+      <div className="superworker-cfgempty" role="status">
+        <span>{t(props.onlyCustom && !searching ? 'config.filter.none-custom' : 'config.filter.none-match')}</span>
+        <button type="button" className="superworker-cfgpreset" onClick={props.onReset}>{t('config.tools.all')}</button>
+      </div>
+    )
+  }
+
+  return (
+    <div className="superworker-cfggroups">
+      {visible.map(({ group, rows, pairs }) => {
+        const allRows = [...rows, ...pairs.flatMap((pair) => pairRowsOf(pair))]
+        const custom = allRows.filter(isCustom).length
+        const forced = filtering || allRows.some((row) => props.wiring.failures?.has(row.key) === true)
+        const open = forced
+          || props.folds[group.id] === true
+          || (scope === 'line' && group.id === 'work' && props.folds[group.id] === undefined)
+        const bodyId = `${props.wiring.idPrefix ?? 'cfg'}-group-${group.id}`
+        return (
+          <section
+            key={group.id}
+            className={`superworker-cfggroup${open ? ' is-open' : ''}`}
+            data-group={group.id}
+          >
+            <button
+              type="button"
+              className="superworker-cfggroup-head"
+              aria-expanded={open}
+              aria-controls={bodyId}
+              onClick={() => props.onToggle(group.id)}
+            >
+              <span className="superworker-cfggroup-name">{t(CONFIG_GROUP_NAMES[group.id])}</span>
+              <span className="superworker-cfggroup-count">{t('config.group.count', { count: String(allRows.length) })}</span>
+              <span className="superworker-cfggroup-end" />
+              {custom > 0 && !props.onlyCustom ? (
+                <span className="superworker-cfggroup-custom">{t('config.section.line.overridden', { count: String(custom) })}</span>
+              ) : null}
+              <ChevronMark className="superworker-cfggroup-chev" />
+            </button>
+            {open ? (
+              <div className="superworker-cfggroup-body" id={bodyId}>
+                {rows.length > 0 ? (
+                  <div className="superworker-cfglist">
+                    <Rows rows={rows} wiring={props.wiring} />
+                  </div>
+                ) : null}
+                {pairs.map((pair) => (
+                  <PluginPairRows key={pair.switchRow.key} pair={pair} wiring={props.wiring} />
+                ))}
+              </div>
+            ) : null}
+          </section>
+        )
+      })}
+    </div>
+  )
+}
+
 /**
  * The one override-reset press, shared by every drawing that offers it: it stands only while the
  * row's value lives on the page's own layer, stays busy while that row's write settles, and takes
@@ -695,6 +829,71 @@ function OverrideReset(props: {
   )
 }
 
+/** The entry a failed row's control shows: the typed value that did not land, on the row's own reading. */
+function failedEntryOf(
+  entry: ConfigEntry | undefined,
+  row: ConfigRow,
+  failure: RowFailure | undefined,
+): ConfigEntry | undefined {
+  if (failure === undefined) return entry
+  let value: unknown = failure.value
+  if (row.kind === 'model' && typeof failure.value === 'string') {
+    try { value = JSON.parse(failure.value) } catch { /* keep the typed word */ }
+  }
+  return { ...(entry ?? { value: null, layer: null }), value: value as ConfigEntry['value'] }
+}
+
+/** The value a failure sentence names: what is still in force after the refused write. */
+export function rowValueText(
+  t: ReturnType<typeof useT>,
+  row: ConfigRow,
+  entry: ConfigEntry | undefined,
+  entries: Readonly<Record<string, ConfigEntry>>,
+  scope: ConfigScope,
+  host: PanelHost,
+): string {
+  if (row.kind === 'toggle') return t(configText(entry) === 'on' ? 'config.value.on' : 'config.value.off')
+  if (row.kind === 'model') {
+    const modelHost = modelHostOf(entries, scope, host, row.key)
+    const route = routeOfHost(entry, modelHost, host)
+    return route.length === 0 ? t(emptyWordOf(scope, modelHost)) : route
+  }
+  const held = configText(entry)
+  if (held.length === 0 || held === '-') return t('common.unset')
+  if (held === 'unlimited') return t('config.unlimited')
+  if (row.kind === 'pick') return localizedConfigOption(t, row.key, held)
+  return held
+}
+
+/** Where one row's value comes from, for the settings pages' source word. */
+function sourceKeyOf(
+  row: ConfigRow,
+  entries: Readonly<Record<string, ConfigEntry>>,
+  scope: ConfigScope,
+  host: PanelHost,
+  overridden: boolean,
+  basis: PresetName | null,
+): WordKey {
+  if (overridden) {
+    if (scope === 'project' && basis !== null && (PRESET_CONTROLLED_KEYS as readonly string[]).includes(row.key)) {
+      const key = row.key as (typeof PRESET_CONTROLLED_KEYS)[number]
+      if (effectiveProjectPresetValue(entries, key) === PRESET_TARGETS[basis][key]) return 'config.source.mode'
+    }
+    return 'config.source.custom'
+  }
+  const layer = row.kind === 'model'
+    ? sourceOfHost(entries[row.key], modelHostOf(entries, scope, host, row.key), host)
+    : entries[row.key]?.layer ?? null
+  if (scope === 'project') {
+    if (layer === 'global') return 'config.source.global'
+    if (layer === 'project') return 'config.source.global'
+    return 'config.source.default'
+  }
+  if (layer === 'project') return 'config.source.project'
+  if (layer === 'global') return 'config.source.global'
+  return 'config.source.default'
+}
+
 function Row(props: {
   readonly row: ConfigRow
   readonly entry: ConfigEntry | undefined
@@ -709,6 +908,9 @@ function Row(props: {
   readonly readOnly: boolean
   readonly nodeBucket?: NodeBucket | undefined
   readonly pending: boolean
+  readonly failure?: RowFailure | undefined
+  readonly showSource?: boolean | undefined
+  readonly basis?: PresetName | null | undefined
   readonly write: Write
 }): React.ReactElement {
   const t = useT()
@@ -746,14 +948,16 @@ function Row(props: {
   const pending = readOnly ? false : props.pending
   const offerRoutes = row.kind === 'model' && routesOfferableFor(modelHost, localHost) && props.routes.length > 0
   const write: Write = readOnly ? () => undefined : props.write
+  const failure = props.failure
+  const shownEntry = failedEntryOf(entry, row, failure)
   const control = (
     <React.Fragment>
       {row.kind === 'pick'
-        ? <Pick row={row} entry={entry} noteId={noteId} pending={pending} write={write} />
+        ? <Pick row={row} entry={shownEntry} noteId={noteId} pending={pending} write={write} />
         : row.kind === 'num'
-          ? <NumberBox row={row} entry={entry} noteId={noteId} revision={props.revision} scope={scope} overridden={overridden} pending={pending} write={write} />
+          ? <NumberBox row={row} entry={shownEntry} noteId={noteId} revision={props.revision} scope={scope} overridden={overridden} pending={pending} write={write} />
           : row.kind === 'toggle'
-            ? <Toggle row={row} entry={entry} noteId={noteId} pending={pending} write={write} />
+            ? <Toggle row={row} entry={shownEntry} noteId={noteId} pending={pending} write={write} />
             : offerRoutes
               ? (
                 <ModelPicker
@@ -761,7 +965,7 @@ function Row(props: {
                   describedBy={noteId}
                   rowKey={row.key}
                   idBase={noteId}
-                  entry={entry}
+                  entry={shownEntry}
                   routes={props.routes}
                   host={modelHost}
                   localHost={localHost}
@@ -772,8 +976,8 @@ function Row(props: {
                 />
               )
               : row.kind === 'model'
-                ? <ModelText row={row} entry={entry} host={modelHost} localHost={localHost} noteId={noteId} overridden={overridden} pending={pending} write={write} />
-                : <TextBox row={row} entry={entry} noteId={noteId} revision={props.revision} overridden={overridden} pending={pending} write={write} label={hostAlias} />}
+                ? <ModelText row={row} entry={shownEntry} host={modelHost} localHost={localHost} noteId={noteId} overridden={overridden} pending={pending} write={write} />
+                : <TextBox row={row} entry={shownEntry} noteId={noteId} revision={props.revision} overridden={overridden} pending={pending} write={write} label={hostAlias} />}
     </React.Fragment>
   )
   return (
@@ -818,6 +1022,16 @@ function Row(props: {
         )}
       </div>
       <div className="superworker-cfgrowvalue">
+        {nodeScope || props.showSource !== true ? null : (
+          <span
+            className={`superworker-cfgsource${overridden ? ' is-changed' : ''}${failure === undefined ? '' : ' is-unsaved'}`}
+            data-source={failure === undefined ? undefined : 'unsaved'}
+          >
+            {failure === undefined
+              ? t(sourceKeyOf(row, props.entries, scope, localHost, overridden, props.basis ?? null))
+              : t('config.save.unsaved')}
+          </span>
+        )}
         {overridden && !readOnly ? (
           <OverrideReset
             rowKey={row.key}
@@ -829,6 +1043,25 @@ function Row(props: {
         ) : null}
         {!disabled ? control : <fieldset className="superworker-cfggate" disabled>{control}</fieldset>}
       </div>
+      {failure === undefined ? null : (
+        <div className="superworker-cfgfail" role="alert" data-failure={row.key}>
+          <span className="superworker-cfgfail-text">
+            {t('config.save.error', { value: rowValueText(t, row, entry, props.entries, scope, localHost) })}
+          </span>
+          <button type="button" className="superworker-cfgreset" onClick={() => failure.discard()}>
+            {t('config.save.discard')}
+          </button>
+          <button
+            type="button"
+            className="superworker-cfgpreset"
+            aria-disabled={pending ? true : undefined}
+            aria-busy={pending ? true : undefined}
+            onClick={() => { if (!pending) failure.retry() }}
+          >
+            {t('config.save.retry')}
+          </button>
+        </div>
+      )}
     </div>
   )
 }

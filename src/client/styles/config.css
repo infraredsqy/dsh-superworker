@@ -77,29 +77,14 @@
   padding: 8px 12px;
 }
 
-.superworker-page .superworker-cfgband-token {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 8px 12px;
-  border-top: 0.5px solid var(--dsw-alias-border-l1);
-}
+/* @controls tokenbar root=.superworker-page track=superworker-cfgmeter-track fill=superworker-cfgmeter-fill ticks=superworker-cfgmeter-ticks tick=superworker-cfgmeter-tick */
 
-.superworker-page .superworker-cfgband-token-label {
-  flex: none;
-  font: var(--dsw-font-xxs-strong-12);
-  color: var(--dsw-alias-label-secondary);
-}
-
-/* @controls tokenbar root=.superworker-page track=superworker-cfgband-token-track fill=superworker-cfgband-token-fill ticks=superworker-cfgband-token-ticks tick=superworker-cfgband-token-tick */
-
-.superworker-page .superworker-cfgband-token-level {
-  flex: none;
-  min-width: 32px;
-  text-align: right;
-  font: var(--dsw-font-xxs-strong-12);
+.superworker-page .superworker-cfghead {
+  margin: 0;
+  font: var(--dsw-font-base-16);
+  font-weight: 550;
   color: var(--dsw-alias-label-primary);
+  white-space: nowrap;
 }
 
 /* The scope's own word, worn where the record holds no line at all and the band offers no choice. */
@@ -201,7 +186,7 @@
   border-top: 0.5px solid var(--dsw-alias-border-l1);
 }
 
-.superworker-page .superworker-cfgrow:nth-child(-n + 2) {
+.superworker-page .superworker-cfgrows > .superworker-cfgrow:nth-child(-n + 2) {
   border-top: 0;
 }
 
@@ -427,11 +412,11 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .superworker-page .superworker-cfgrow:nth-child(-n + 2) {
+  .superworker-page .superworker-cfgrows > .superworker-cfgrow:nth-child(-n + 2) {
     border-top: 0.5px solid var(--dsw-alias-border-l1);
   }
 
-  .superworker-page .superworker-cfgrow:first-child {
+  .superworker-page .superworker-cfgrows > .superworker-cfgrow:first-child {
     border-top: 0;
   }
 }
@@ -671,4 +656,1143 @@
   font-family: var(--ds-font-family-code);
   font-size: 11px;
   color: var(--dsw-alias-label-tertiary);
+}
+
+/* ---- the growing settings page ---------------------------------------------------------------
+ * The project mode panel, the relative-usage meter, the tools row, the grouped settings, the line's
+ * node locator and the searchable line picker. One surface each, sharing the sheet's own tokens so
+ * the narrow and wide layouts read the same. */
+
+.superworker-page .superworker-cfgmode {
+  margin-top: 14px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background:
+    linear-gradient(112deg, color-mix(in srgb, var(--dsw-alias-link) 4%, transparent), transparent 60%),
+    var(--dsw-alias-bg-layer-1);
+  overflow: hidden;
+}
+
+.superworker-page .superworker-cfgmode-error {
+  margin: 0;
+  padding: 9px 16px;
+  font: var(--dsw-font-xxs-12);
+  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 88%, var(--dsw-alias-label-primary));
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 9%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 35%, transparent);
+}
+
+.superworker-page .superworker-cfgmode-bar {
+  padding: 14px 16px 0;
+}
+
+.superworker-page .superworker-cfgmode-headrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.superworker-page .superworker-cfgmode-title {
+  margin: 0;
+  font: var(--dsw-font-s-14);
+  font-weight: 550;
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-page .superworker-cfgmode-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.superworker-page .superworker-cfgmode-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  corner-shape: round;
+  font: var(--dsw-font-xxs-strong-12);
+  color: color-mix(in srgb, var(--dsw-alias-link) 82%, var(--dsw-alias-label-primary));
+  background: color-mix(in srgb, var(--dsw-alias-link) 10%, transparent);
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfgmode-delta {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfgmode-delta:hover,
+.superworker-page .superworker-cfgmode-delta[aria-expanded='true'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: color-mix(in srgb, var(--dsw-alias-link) 82%, var(--dsw-alias-label-primary));
+}
+
+.superworker-page .superworker-cfgmode-delta-chev {
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 140ms ease;
+}
+
+.superworker-page .superworker-cfgmode-delta[aria-expanded='true'] .superworker-cfgmode-delta-chev {
+  transform: rotate(180deg);
+}
+
+.superworker-page .superworker-cfgmode-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.superworker-page .superworker-cfgmode-card {
+  appearance: none;
+  position: relative;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  min-height: 70px;
+  padding: 12px 13px;
+  background: var(--dsw-alias-bg-layer-2);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.superworker-page .superworker-cfgmode-card.is-general {
+  --sp-c: var(--dsw-alias-state-success-primary);
+}
+
+.superworker-page .superworker-cfgmode-card.is-code {
+  --sp-c: var(--dsw-alias-link);
+}
+
+.superworker-page .superworker-cfgmode-card:hover:not(:disabled),
+.superworker-page .superworker-cfgmode-card:focus-visible:not(:disabled) {
+  border-color: var(--sp-c);
+  background: color-mix(in srgb, var(--sp-c) 8%, var(--dsw-alias-bg-layer-2));
+}
+
+.superworker-page .superworker-cfgmode-card.is-picked {
+  border-width: 1px;
+  border-color: var(--sp-c);
+  background: color-mix(in srgb, var(--sp-c) 10%, var(--dsw-alias-bg-layer-2));
+}
+
+.superworker-page .superworker-cfgmode-card.is-basis {
+  border-width: 1px;
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--dsw-alias-link) 50%, var(--dsw-alias-border-l2));
+  background: color-mix(in srgb, var(--dsw-alias-link) 6%, var(--dsw-alias-bg-layer-2));
+}
+
+.superworker-page .superworker-cfgmode-card:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.superworker-page .superworker-cfgmode-card-name {
+  font: var(--dsw-font-s-14);
+  font-weight: 550;
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-page .superworker-cfgmode-card-desc {
+  font: var(--dsw-font-xxs-12);
+  line-height: 1.45;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.superworker-page .superworker-cfgmode-card-basis {
+  align-self: flex-start;
+  font: var(--dsw-font-xxxs-11);
+  color: color-mix(in srgb, var(--dsw-alias-link) 82%, var(--dsw-alias-label-primary));
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfgmode-card-check {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  corner-shape: round;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--dsw-alias-bg-layer-1);
+  background: var(--sp-c);
+}
+
+.superworker-page .superworker-cfgmode-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 16px 14px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-2);
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.superworker-page .superworker-cfgmode-preview-title {
+  margin: 0;
+  font: var(--dsw-font-s-14);
+  font-weight: 550;
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-page .superworker-cfgmode-preview-summary {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.superworker-page .superworker-cfgmode-change {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 0;
+}
+
+.superworker-page .superworker-cfgmode-change-name {
+  min-width: 0;
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-page .superworker-cfgmode-change-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.superworker-page .superworker-cfgmode-change-value .is-from {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.superworker-page .superworker-cfgmode-change-arrow {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.superworker-page .superworker-cfgmode-change-value strong {
+  font-weight: 550;
+  color: color-mix(in srgb, var(--dsw-alias-link) 85%, var(--dsw-alias-label-primary));
+  overflow-wrap: anywhere;
+}
+
+.superworker-page .superworker-cfgmode-preview-foot {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.superworker-page .superworker-cfgmode-btn {
+  appearance: none;
+  height: 28px;
+  padding: 0 12px;
+  font: var(--dsw-font-xxs-12);
+  font-weight: 500;
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-xs);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfgmode-btn:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-page .superworker-cfgmode-btn.is-primary {
+  border-color: color-mix(in srgb, var(--dsw-alias-link) 60%, var(--dsw-alias-border-l2));
+  color: color-mix(in srgb, var(--dsw-alias-link) 85%, var(--dsw-alias-label-primary));
+  background: color-mix(in srgb, var(--dsw-alias-link) 9%, transparent);
+}
+
+.superworker-page .superworker-cfgmode-hint {
+  margin: 0;
+  padding: 2px 16px 12px;
+  font: var(--dsw-font-xxxs-11);
+  line-height: 1.5;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* The relative-usage meter: one bar, one level word, one expandable explanation. Its track, fill
+ * and ticks come from the shared tokenbar control above. */
+.superworker-page .superworker-cfgmeter {
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.superworker-page .superworker-cfglinemeter {
+  margin-top: 12px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+  overflow: hidden;
+}
+
+.superworker-page .superworker-cfglinemeter .superworker-cfgmeter {
+  border-top: 0;
+}
+
+.superworker-page .superworker-cfgmeter-head {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 16px;
+  border: 0;
+  background: transparent;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-secondary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.superworker-page .superworker-cfgmeter-head:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.superworker-page .superworker-cfgmeter-head:focus-visible {
+  outline: 2px solid var(--dsw-alias-link);
+  outline-offset: -2px;
+}
+
+.superworker-page .superworker-cfgmeter-label {
+  flex: none;
+  font: var(--dsw-font-xxs-strong-12);
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfgmeter-head .superworker-cfgmeter-track {
+  min-width: 40px;
+}
+
+.superworker-page .superworker-cfgmeter-value {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.superworker-page .superworker-cfgmeter-prev {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.superworker-page .superworker-cfgmeter-arrow {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.superworker-page .superworker-cfgmeter-level {
+  flex: none;
+  min-width: 28px;
+  text-align: right;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-page .superworker-cfgmeter[data-level='1'] .superworker-cfgmeter-level,
+.superworker-page .superworker-cfgmeter[data-level='2'] .superworker-cfgmeter-level {
+  color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 80%, var(--dsw-alias-label-primary));
+}
+
+.superworker-page .superworker-cfgmeter[data-level='3'] .superworker-cfgmeter-level {
+  color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 52%, var(--dsw-alias-state-success-primary));
+}
+
+.superworker-page .superworker-cfgmeter[data-level='4'] .superworker-cfgmeter-level {
+  color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 84%, var(--dsw-alias-label-primary));
+}
+
+.superworker-page .superworker-cfgmeter[data-level='5'] .superworker-cfgmeter-level {
+  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 86%, var(--dsw-alias-label-primary));
+}
+
+.superworker-page .superworker-cfgmeter-chev {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: var(--dsw-alias-label-tertiary);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 140ms ease;
+}
+
+.superworker-page .superworker-cfgmeter-head[aria-expanded='true'] .superworker-cfgmeter-chev {
+  transform: rotate(180deg);
+}
+
+.superworker-page .superworker-cfgmeter-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 16px 12px;
+}
+
+.superworker-page .superworker-cfgmeter-explain {
+  margin: 0;
+  font: var(--dsw-font-xxs-12);
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.superworker-page .superworker-cfgmeter-factors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.superworker-page .superworker-cfgmeter-factor {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--dsw-radius-xs);
+  background: var(--dsw-alias-bg-layer-2);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  font-size: 11.5px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* ---- adjustments ---------------------------------------------------------------------------- */
+.superworker-page .superworker-cfgdelta {
+  margin-top: 10px;
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+  overflow: hidden;
+}
+
+.superworker-page .superworker-cfgdelta-group + .superworker-cfgdelta-group {
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.superworker-page .superworker-cfgdelta-title {
+  margin: 0;
+  padding: 10px 16px 4px;
+  font: var(--dsw-font-xxs-strong-12);
+  color: var(--dsw-alias-label-secondary);
+  font-weight: 500;
+}
+
+.superworker-page .superworker-cfgdelta-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  font: var(--dsw-font-xxs-12);
+}
+
+.superworker-page .superworker-cfgdelta-row + .superworker-cfgdelta-row {
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.superworker-page .superworker-cfgdelta-name {
+  min-width: 0;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+}
+
+.superworker-page .superworker-cfgdelta-compare {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.superworker-page .superworker-cfgdelta-compare strong {
+  font-weight: 550;
+  color: color-mix(in srgb, var(--dsw-alias-link) 85%, var(--dsw-alias-label-primary));
+}
+
+.superworker-page .superworker-cfgdelta-arrow {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.superworker-page .superworker-cfgdelta-revert {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: var(--dsw-font-xxs-12);
+  color: color-mix(in srgb, var(--dsw-alias-link) 82%, var(--dsw-alias-label-primary));
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfgdelta-revert:hover {
+  color: var(--dsw-alias-label-primary);
+}
+
+/* ---- tools row: search and custom-only ------------------------------------------------------ */
+.superworker-page .superworker-cfgtools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0 8px;
+  padding: 2px 0;
+}
+
+.superworker-page .superworker-cfgtools-title {
+  margin: 0;
+  font: var(--dsw-font-s-14);
+  font-weight: 550;
+  color: var(--dsw-alias-label-primary);
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfgsearch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 180px;
+  min-width: 0;
+  max-width: 240px;
+  height: 32px;
+  margin-left: auto;
+  padding: 0 9px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.superworker-page .superworker-cfgsearch:focus-within {
+  border-color: color-mix(in srgb, var(--dsw-alias-link) 55%, transparent);
+}
+
+.superworker-page .superworker-cfgsearch input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-primary);
+  outline: none;
+}
+
+.superworker-page .superworker-cfgsearch input::placeholder {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.superworker-page .superworker-cfgsearch-clear {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0 2px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.superworker-page .superworker-cfgonly {
+  appearance: none;
+  flex: none;
+  height: 32px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfgonly:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.superworker-page .superworker-cfgonly[aria-pressed='true'] {
+  color: color-mix(in srgb, var(--dsw-alias-link) 84%, var(--dsw-alias-label-primary));
+  background: color-mix(in srgb, var(--dsw-alias-link) 10%, transparent);
+}
+
+/* ---- grouped settings ----------------------------------------------------------------------- */
+.superworker-page .superworker-cfggroups {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.superworker-page .superworker-cfggroup {
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+  overflow: hidden;
+}
+
+.superworker-page .superworker-cfggroup-head {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 16px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.superworker-page .superworker-cfggroup-head:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.superworker-page .superworker-cfggroup-name {
+  font: var(--dsw-font-s-14);
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfggroup-count {
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-tertiary);
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfggroup-end {
+  flex: 1 1 auto;
+}
+
+.superworker-page .superworker-cfggroup-custom {
+  font: var(--dsw-font-xxs-12);
+  color: color-mix(in srgb, var(--dsw-alias-link) 82%, var(--dsw-alias-label-primary));
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfggroup-chev {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: var(--dsw-alias-label-tertiary);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 140ms ease;
+}
+
+.superworker-page .superworker-cfggroup.is-open .superworker-cfggroup-chev {
+  transform: rotate(180deg);
+}
+
+.superworker-page .superworker-cfggroup-body {
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+  padding: 0 16px 6px;
+}
+
+.superworker-page .superworker-cfglist {
+  display: flex;
+  flex-direction: column;
+}
+
+.superworker-page .superworker-cfglist > .superworker-cfgrow {
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.superworker-page .superworker-cfglist > .superworker-cfgrow:first-child {
+  border-top: 0;
+}
+
+.superworker-page .superworker-cfggroup-body > .superworker-cfgmod-pair:first-child {
+  border-top: 0;
+}
+
+.superworker-page .superworker-cfggroup-body > .superworker-cfgmod-pair {
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.superworker-page .superworker-cfgempty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 26px 14px;
+  border: 0.5px dashed var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* The source word beside a row's control: where the value in force comes from. */
+.superworker-page .superworker-cfgsource {
+  flex: none;
+  font: var(--dsw-font-xxxs-11);
+  color: var(--dsw-alias-label-tertiary);
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfgsource.is-changed {
+  color: color-mix(in srgb, var(--dsw-alias-link) 82%, var(--dsw-alias-label-primary));
+}
+
+.superworker-page .superworker-cfgsource.is-unsaved {
+  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 88%, var(--dsw-alias-label-primary));
+}
+
+/* A failed field write: the row keeps the typed value above, and its error line spans both columns. */
+.superworker-page .superworker-cfgfail {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: var(--dsw-radius-xs);
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 40%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
+  font: var(--dsw-font-xxs-12);
+  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 88%, var(--dsw-alias-label-primary));
+}
+
+.superworker-page .superworker-cfgfail-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.superworker-page .superworker-cfgbad {
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: var(--dsw-radius-sm);
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 40%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
+  font: var(--dsw-font-xxs-12);
+  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 88%, var(--dsw-alias-label-primary));
+}
+
+/* ---- the line page's node locator ----------------------------------------------------------- */
+.superworker-page .superworker-cfgnodebox {
+  margin-top: 12px;
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.superworker-page .superworker-cfgnodebox-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  flex-wrap: wrap;
+}
+
+.superworker-page .superworker-cfgnodebox-title {
+  margin: 0;
+  font: var(--dsw-font-s-14);
+  font-weight: 550;
+  color: var(--dsw-alias-label-primary);
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfgnodesearch {
+  position: relative;
+  margin-left: auto;
+  flex: 0 1 300px;
+  min-width: 0;
+}
+
+.superworker-page .superworker-cfgnodesearch-input {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-primary);
+  outline: none;
+}
+
+.superworker-page .superworker-cfgnodesearch-input:focus {
+  border-color: color-mix(in srgb, var(--dsw-alias-link) 55%, transparent);
+}
+
+.superworker-page .superworker-cfgnodesearch-input::placeholder {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.superworker-page .superworker-cfgnodesearch-pop {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  width: 300px;
+  max-width: 88cqw;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 5px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: var(--dsw-elevation-prominent);
+}
+
+.superworker-page .superworker-cfgnodesearch-item {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.superworker-page .superworker-cfgnodesearch-item:hover,
+.superworker-page .superworker-cfgnodesearch-item:focus-visible {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.superworker-page .superworker-cfgnodesearch-item-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfgnodesearch-item-id {
+  flex: none;
+  font-family: var(--ds-font-family-code);
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.superworker-page .superworker-cfgnodesearch-empty {
+  padding: 10px 8px;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-tertiary);
+  text-align: center;
+}
+
+.superworker-page .superworker-cfgnodebox-details {
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.superworker-page .superworker-cfgnodebox-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  list-style: none;
+}
+
+.superworker-page .superworker-cfgnodebox-summary::-webkit-details-marker {
+  display: none;
+}
+
+.superworker-page .superworker-cfgnodebox-summary::after {
+  content: '';
+  margin-left: auto;
+  width: 7px;
+  height: 7px;
+  border-right: 1.5px solid var(--dsw-alias-label-tertiary);
+  border-bottom: 1.5px solid var(--dsw-alias-label-tertiary);
+  transform: rotate(45deg);
+  transition: transform 140ms ease;
+}
+
+.superworker-page .superworker-cfgnodebox-details[open] .superworker-cfgnodebox-summary::after {
+  transform: rotate(-135deg);
+}
+
+.superworker-page .superworker-cfgnodebox-details .superworker-cfgnodes {
+  padding: 0 8px 8px;
+}
+
+/* ---- the searchable line picker ------------------------------------------------------------- */
+.superworker-page .superworker-cfgline {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.superworker-page .superworker-cfgline-pill {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 300px;
+  height: 32px;
+  padding: 0 10px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+}
+
+.superworker-page .superworker-cfgline-pill:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.superworker-page .superworker-cfgline-pill-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfgline-pill-chev {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: var(--dsw-alias-label-tertiary);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.superworker-page .superworker-cfgline-pop {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  width: 310px;
+  max-width: 88cqw;
+  padding: 6px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: var(--dsw-elevation-prominent);
+}
+
+.superworker-page .superworker-cfgline-search {
+  width: 100%;
+  height: 30px;
+  padding: 0 9px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-primary);
+  outline: none;
+}
+
+.superworker-page .superworker-cfgline-search::placeholder {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.superworker-page .superworker-cfgline-rows {
+  display: flex;
+  flex-direction: column;
+  max-height: 280px;
+  margin-top: 5px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.superworker-page .superworker-cfgline-group {
+  padding: 6px 8px 3px;
+  font: var(--dsw-font-xxs-strong-12);
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.superworker-page .superworker-cfgline-item {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.superworker-page .superworker-cfgline-item:hover,
+.superworker-page .superworker-cfgline-item:focus-visible {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.superworker-page .superworker-cfgline-item.is-picked {
+  background: color-mix(in srgb, var(--dsw-alias-link) 10%, transparent);
+}
+
+.superworker-page .superworker-cfgline-item-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfgline-item-state {
+  flex: none;
+  font: var(--dsw-font-xxxs-11);
+  color: var(--dsw-alias-label-tertiary);
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfgline-empty {
+  padding: 12px 8px;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-tertiary);
+  text-align: center;
+}
+
+/* ---- narrow containers ---------------------------------------------------------------------- */
+@container (max-width: 700px) {
+  .superworker-page .superworker-cfgtools {
+    flex-wrap: wrap;
+  }
+
+  .superworker-page .superworker-cfgsearch {
+    max-width: none;
+  }
+
+  .superworker-page .superworker-cfgmode-change {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .superworker-page .superworker-cfgmode-change-value {
+    justify-content: flex-start;
+  }
+
+  .superworker-page .superworker-cfgdelta-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 4px;
+  }
+
+  .superworker-page .superworker-cfgdelta-compare {
+    grid-column: 1;
+    justify-content: flex-start;
+  }
+
+  .superworker-page .superworker-cfgdelta-revert {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+
+@container (max-width: 520px) {
+  .superworker-page .superworker-cfggroup-head {
+    padding-inline: 12px;
+    gap: 8px;
+  }
+
+  .superworker-page .superworker-cfggroup-body {
+    padding-inline: 12px;
+  }
+
+  .superworker-page .superworker-cfgmode-bar {
+    padding-inline: 12px;
+  }
+
+  .superworker-page .superworker-cfgmode-hint {
+    padding-inline: 12px;
+  }
+
+  .superworker-page .superworker-cfgmode-preview {
+    padding-inline: 12px;
+  }
+
+  .superworker-page .superworker-cfgmeter-head {
+    gap: 8px;
+    padding-inline: 12px;
+  }
+
+  .superworker-page .superworker-cfgmeter-label {
+    white-space: normal;
+  }
+
+  .superworker-page .superworker-cfgtools-title {
+    display: none;
+  }
+
+  .superworker-page .superworker-cfgsearch {
+    flex: 1 1 100%;
+  }
+
+  .superworker-page .superworker-cfgnodesearch {
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+
+  .superworker-page .superworker-cfgline-pill {
+    max-width: 210px;
+  }
+
+  .superworker-page .superworker-cfgmode-card {
+    padding: 10px;
+    min-height: 66px;
+  }
+
+  .superworker-page .superworker-cfgmode-card-desc {
+    font-size: 11px;
+    line-height: 1.4;
+  }
 }

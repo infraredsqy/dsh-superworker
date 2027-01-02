@@ -1,7 +1,7 @@
 /* The settings page's shared fixtures and openers for the `client-config-*` theme files — the
  * parts the page's cases all lay down the same way: the two records' readings, the door that
  * opens the pane over stubbed reads/writes, and the small selectors and beats (drain, enter,
- * unfold) the cases judge with.
+ * unfoldGroup) the cases judge with.
  *
  * This file is local to the config theme files on purpose: the mounted-panel boot every theme
  * file goes through is `tests/helpers/client-shell.mjs`'s to hand out, and the page's own
@@ -65,24 +65,24 @@ export const projectReading = (over = {}, presetOver = {}) => ({
   refusal: null,
   preset: { globalPreset: 'code', projectPreset: 'code', differsFromGlobal: false, missingCode: false, ...presetOver },
   entries: {
-    model: entry('-', 'default', { layers: ['cycle', 'project'] }),
-    max_agents: entry('3', 'default', wide),
-    parallel: entry('1', 'default', chain),
-    worktree_mode: entry('fork', 'default', { layers: ['cycle', 'project', 'global'], options: ['off', 'fork', 'reuse'] }),
-    code: entry('on', 'default', chain),
-    test_tier: entry('full', 'default', { ...wide, options: ['full', 'minimal'] }),
-    doc_sync: entry('on', 'default', chain),
-    answer: entry('plain', 'default', { ...wide, options: ['plain', 'technical'] }),
-    node_review_rounds: entry('unlimited', 'default', chain),
-    on_review_limit: entry('stop', 'default', { ...chain, options: ['stop', 'continue'] }),
-    issue_pool: entry('on', 'default', { ...dependent, plugin: 'issue' }),
-    issue_pool_weight_limit: entry('-', 'default', { ...dependent, plugin: 'issue' }),
-    test_audit: entry('on', 'default', { ...dependent, plugin: 'test-audit' }),
-    test_seconds_limit: entry('-', 'default', { ...dependent, plugin: 'test-audit' }),
-    review_auto: entry('on', 'default', chain),
-    max_review_rounds: entry('1', 'default', chain),
-    file_split: entry('on', 'default', { ...dependent, plugin: 'file-split' }),
-    split_line_threshold: entry('1500', 'default', { ...dependent, plugin: 'file-split' }),
+    model: entry('-', 'builtin', { layers: ['cycle', 'project'] }),
+    max_agents: entry('3', 'builtin', wide),
+    parallel: entry('1', 'builtin', chain),
+    worktree_mode: entry('fork', 'builtin', { layers: ['cycle', 'project', 'global'], options: ['off', 'fork', 'reuse'] }),
+    code: entry('on', 'builtin', chain),
+    test_tier: entry('full', 'builtin', { ...wide, options: ['full', 'minimal'] }),
+    doc_sync: entry('on', 'builtin', chain),
+    answer: entry('plain', 'builtin', { ...wide, options: ['plain', 'technical'] }),
+    node_review_rounds: entry('unlimited', 'builtin', chain),
+    on_review_limit: entry('stop', 'builtin', { ...chain, options: ['stop', 'continue'] }),
+    issue_pool: entry('on', 'builtin', { ...dependent, plugin: 'issue' }),
+    issue_pool_weight_limit: entry('-', 'builtin', { ...dependent, plugin: 'issue' }),
+    test_audit: entry('on', 'builtin', { ...dependent, plugin: 'test-audit' }),
+    test_seconds_limit: entry('-', 'builtin', { ...dependent, plugin: 'test-audit' }),
+    review_auto: entry('on', 'builtin', chain),
+    max_review_rounds: entry('1', 'builtin', chain),
+    file_split: entry('on', 'builtin', { ...dependent, plugin: 'file-split' }),
+    split_line_threshold: entry('1500', 'builtin', { ...dependent, plugin: 'file-split' }),
     ...over,
   },
   routes: [],
@@ -96,20 +96,20 @@ export const lineReading = (over = {}) => ({
   refusal: null,
   entries: {
     parallel: entry('2', 'cycle', chain),
-    model: entry('-', 'default', { layers: ['cycle', 'project'] }),
+    model: entry('-', 'builtin', { layers: ['cycle', 'project'] }),
     when_shelved: entry('stop', 'cycle', { layers: ['cycle'], options: ['stop', 'continue'] }),
-    code: entry('on', 'default', chain),
-    doc_sync: entry('on', 'default', chain),
-    node_review_rounds: entry('unlimited', 'default', chain),
-    on_review_limit: entry('stop', 'default', { ...chain, options: ['stop', 'continue'] }),
-    issue_pool: entry('on', 'default', dependent),
-    issue_pool_weight_limit: entry('40', 'default', { ...dependent }),
-    test_audit: entry('on', 'default', dependent),
-    test_seconds_limit: entry('-', 'default', dependent),
-    review_auto: entry('on', 'default', chain),
-    max_review_rounds: entry('1', 'default', chain),
-    file_split: entry('on', 'default', dependent),
-    split_line_threshold: entry('1500', 'default', dependent),
+    code: entry('on', 'builtin', chain),
+    doc_sync: entry('on', 'builtin', chain),
+    node_review_rounds: entry('unlimited', 'builtin', chain),
+    on_review_limit: entry('stop', 'builtin', { ...chain, options: ['stop', 'continue'] }),
+    issue_pool: entry('on', 'builtin', dependent),
+    issue_pool_weight_limit: entry('40', 'builtin', { ...dependent }),
+    test_audit: entry('on', 'builtin', dependent),
+    test_seconds_limit: entry('-', 'builtin', dependent),
+    review_auto: entry('on', 'builtin', chain),
+    max_review_rounds: entry('1', 'builtin', chain),
+    file_split: entry('on', 'builtin', dependent),
+    split_line_threshold: entry('1500', 'builtin', dependent),
     ...over,
   },
   routes: [],
@@ -175,11 +175,16 @@ export async function openSettings({ project = projectReading(), line = lineRead
   })
 }
 
-export const moduleOf = (mounted, block) => pane(mounted).querySelector(`.superworker-cfgmod[data-block="${block}"]`)
+/** One settings group card by its id ('work', 'quality', 'code', 'pool', 'audit', 'split', 'other'). */
+export const groupOf = (mounted, id) => pane(mounted).querySelector(`.superworker-cfggroup[data-group="${id}"]`)
 
-/** Unfold one module card on the scope in hand. */
-export async function unfold(mounted, block = 'kit') {
-  const mod = moduleOf(mounted, block)
-  await press(mounted, mod.querySelector('.superworker-cfgmod-head'))
-  return mod.querySelector('.superworker-cfgmod-body')
+/** Open one settings group if it is not already open, and hand back its body. */
+export async function unfoldGroup(mounted, id) {
+  let group = groupOf(mounted, id)
+  assert.notEqual(group, null, `the ${id} group was not drawn`)
+  if (group.querySelector('.superworker-cfggroup-head').getAttribute('aria-expanded') !== 'true') {
+    await press(mounted, group.querySelector('.superworker-cfggroup-head'))
+    group = groupOf(mounted, id)
+  }
+  return group.querySelector('.superworker-cfggroup-body')
 }
