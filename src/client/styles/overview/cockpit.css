@@ -15,6 +15,8 @@
 }
 .superworker-page .superworker-oidle {
   flex: 1 1 auto;
+  align-self: stretch;
+  width: 100%;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -23,6 +25,10 @@
   gap: 14px;
   padding: 32px 24px;
   text-align: center;
+}
+.superworker-page .superworker-oidle.is-glow {
+  background-image: radial-gradient(circle, var(--superworker-dots-ink) var(--superworker-dots-dot), transparent var(--superworker-dots-clear));
+  background-size: var(--superworker-dots-cell);
 }
 .superworker-page .superworker-oidle-title {
   margin: 0;

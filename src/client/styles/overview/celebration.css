@@ -262,6 +262,11 @@
   gap: 9px;
   margin-top: 14px;
 }
+@media (max-width: 600px) {
+  .superworker-page .superworker-ofin-circuit {
+    display: none;
+  }
+}
 /* Reduced motion: the still band is the whole celebration — the trace pulse ends on its first
    frame's absence (the global rule spends the time, and a decoration whose end state is invisible
    is not drawn at all), and the canvas is never started under it. */

@@ -77,10 +77,29 @@
   padding: 24px;
   text-align: center;
 }
+.superworker-page .superworker-oempty.is-glow {
+  background-image: radial-gradient(circle, var(--superworker-dots-ink) var(--superworker-dots-dot), transparent var(--superworker-dots-clear));
+  background-size: var(--superworker-dots-cell);
+}
+.superworker-page .superworker-oempty-mark {
+  color: var(--dsw-alias-label-tertiary);
+}
 .superworker-page .superworker-oempty p {
   margin: 0;
   font: var(--dsw-font-s-14);
   color: var(--dsw-alias-label-caption);
+}
+.superworker-page .superworker-oempty .superworker-oempty-title {
+  font: var(--dsw-font-l-20);
+  color: var(--dsw-alias-label-primary);
+}
+.superworker-page .superworker-oempty .superworker-oempty-note {
+  max-width: 460px;
+  font: var(--dsw-font-xs-13);
+  color: var(--dsw-alias-label-secondary);
+}
+.superworker-page .superworker-oempty-act {
+  margin-top: 6px;
 }
 
 /* ---- The standing corner --------------------------------------------------- */

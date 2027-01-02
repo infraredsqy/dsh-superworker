@@ -32,8 +32,9 @@ import {
 } from '../../model/index.ts'
 import type { DispatchTargetReading } from '../../model/index.ts'
 import type { SuperworkerFrame, SuperworkerReading } from '../../host/contract.ts'
+import type { Failure } from '../shared/failure.ts'
 import type { Load as LoadOf } from '../shared/outcome.ts'
-import type { PanelPort } from '../seams/data.ts'
+import { failureInFrame, type PanelPort } from '../seams/data.ts'
 import type { ViewId } from '../seams/prefs.ts'
 import { NO_WINDOWS, type SessionWindows } from '../seams/session-events.ts'
 import { knownByIdOf } from '../shared/sessions-view.ts'
@@ -87,6 +88,10 @@ const NO_CYCLE_HOSTS: Readonly<Record<string, string>> = Object.freeze({})
 
 export interface FrameChannel {
   readonly load: FrameLoad
+  /** When the current reading is the last good read-only snapshot kept across a disconnect/failure. */
+  readonly staleFailure: Failure | null
+  /** Epoch milliseconds when that last good snapshot was captured; `null` while live or without a snapshot. */
+  readonly snapshotAt: number | null
   readonly reading: SuperworkerReading | null
   readonly pageSpace: string
   readonly project: ProjectReading | null
@@ -192,14 +197,21 @@ export function useFrameChannel(options: {
     () => pickedNone || (!sessionId && !workspaceRoot) ? null : { sessionId: sessionId ?? '', workspaceRoot },
     [sessionId, workspaceRoot, pickedNone],
   )
-  const [held, setHeld] = React.useState<{ source: NonNullable<typeof source>; frame: SuperworkerFrame } | null>(null)
-  const frame = held?.source === source ? held.frame : null
+  const [held, setHeld] = React.useState<{
+    source: NonNullable<typeof source>
+    frame: SuperworkerFrame
+    staleFailure: Failure | null
+  } | null>(null)
+  const current = held?.source === source ? held : null
+  const frame = current?.frame ?? null
+  const staleFailure = current?.staleFailure ?? null
+  const snapshotAt = staleFailure !== null && frame !== null && frame.reading !== null ? frame.at : null
   const load: FrameLoad = source === null
     ? { phase: 'no-workspace' }
     : frame !== null && frame.reading !== null
       ? { phase: 'ok', reading: frame.reading, space: frame.workspaceRoot }
       : frame?.failure !== undefined
-        ? { phase: 'failed', failure: { code: 'transport-failed', ...(frame.failure.detail !== undefined ? { detail: frame.failure.detail } : {}) } }
+        ? { phase: 'failed', failure: failureInFrame(frame.failure) }
         : { phase: 'loading' }
 
   /* A missing session side means nobody has read it yet. An empty one means nobody was named. */
@@ -241,7 +253,14 @@ export function useFrameChannel(options: {
     const off = port.watch(source.sessionId, source.workspaceRoot, (next) => {
       if (!live) return
       setNow(next.at)
-      setHeld({ source, frame: next })
+      setHeld((previous) => {
+        if (next.reading !== null) return { source, frame: next, staleFailure: null }
+        if (next.failure !== undefined && previous?.source === source && previous.frame.reading !== null) {
+          /* Keep the last verified reading as an explicit read-only snapshot while disconnected. */
+          return { source, frame: previous.frame, staleFailure: failureInFrame(next.failure) }
+        }
+        return { source, frame: next, staleFailure: null }
+      })
     })
     return () => {
       live = false
@@ -490,7 +509,7 @@ export function useFrameChannel(options: {
   }, [])
 
   return {
-    load, reading, pageSpace, project, overview, stage, stranded, interruptedNodes, relayFaults, nodeConfigs,
+    load, staleFailure, snapshotAt, reading, pageSpace, project, overview, stage, stranded, interruptedNodes, relayFaults, nodeConfigs,
     nodeConfigPresence, runHosts, dispatchTargets,
     ready, lastDone, finishedNodes, inFlight, retry, notes, birthplaces, setPickedLeg, now, refresh,
   }

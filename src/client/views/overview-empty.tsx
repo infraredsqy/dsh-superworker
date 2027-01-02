@@ -185,10 +185,41 @@ export function LastDoneLink(props: {
 export function OverviewEmptyStage(props: {
   /** The one sentence, spelled by `words.ts` in the reader's language. */
   readonly said: string
+  /** Optional quiet context line (for example when non-node records remain in other tabs). */
+  readonly note?: string | undefined
+  /** Panel skin preference so the surface follows flow vs plain. */
+  readonly skin?: MapStyle | undefined
+  /** Optional next move for this empty state. */
+  readonly action?: {
+    readonly label: string
+    readonly primary?: boolean | undefined
+    readonly busy?: boolean | undefined
+    readonly onPress: () => void
+  } | undefined
 }): React.ReactElement {
+  const glow = props.skin !== 'plain'
   return (
-    <div className="superworker-oempty">
-      <p>{props.said}</p>
+    <div className={`superworker-oempty${glow ? ' is-glow' : ''}`}>
+      <svg className="superworker-oempty-mark" viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="6" cy="6" r="2.5" />
+        <circle cx="18" cy="6" r="2.5" />
+        <circle cx="12" cy="18" r="2.5" />
+        <path d="M8 7.8 10.6 15.8M16 7.8 13.4 15.8" />
+      </svg>
+      <p className="superworker-oempty-title">{props.said}</p>
+      {props.note === undefined ? null : (
+        <p className="superworker-oempty-note">{props.note}</p>
+      )}
+      {props.action === undefined ? null : (
+        <button
+          type="button"
+          className={`superworker-btn superworker-oempty-act${props.action.primary === true ? ' is-primary' : ''}`}
+          disabled={props.action.busy === true}
+          onClick={props.action.onPress}
+        >
+          {props.action.label}
+        </button>
+      )}
     </div>
   )
 }

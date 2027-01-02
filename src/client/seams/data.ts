@@ -840,6 +840,12 @@ function failureIn(error: unknown): Failure {
   return { code: 'unparsable-answer' }
 }
 
+/** Normalize a failure carried on a pushed frame, preserving known failure codes verbatim. */
+export function failureInFrame(raw: { readonly code: string; readonly detail?: string }): Failure {
+  const code = Object.hasOwn(KNOWN_CODES, raw.code) ? (raw.code as FailureCode) : 'transport-failed'
+  return { code, ...(raw.detail !== undefined && raw.detail.length > 0 ? { detail: raw.detail } : {}) }
+}
+
 /** The refusal codes this half can spell; a code outside this table is another system's vocabulary.
  * One entry per `FailureCode`, so a code added to the vocabulary fails to compile until it lands here. */
 const KNOWN_CODES = {

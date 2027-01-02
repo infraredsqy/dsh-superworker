@@ -25,6 +25,14 @@ export const en: Readonly<Record<WordKey, string>> = {
   'panel.no-record.start': 'Quick start with /sw-route',
   'panel.ungrouped-empty': 'The ungrouped bucket holds no record; this session belongs to a workspace in the list.',
   'panel.unreadable': 'This workspace’s record cannot be read.',
+  'panel.unreadable.title': 'Cannot read record',
+  'panel.unreadable.body': 'Check the format and permissions of .superworker/, then reload.',
+  'panel.disconnected.title': 'Record service disconnected',
+  'panel.retry-read': 'Reload',
+  'panel.snapshot.readonly': 'Read-only snapshot',
+  'panel.snapshot.stale': 'Connection lost; showing the last read-only snapshot ({time}).',
+  'panel.snapshot.stale.bare': 'Connection lost; showing the last read-only snapshot.',
+  'panel.snapshot.reconnect': 'Reconnect',
   'panel.no-workspace': 'No workspace is picked yet.',
 
   /* The pane-level crash guard's sentence (`pane-boundary.tsx`). The Chinese wording is the
@@ -731,6 +739,8 @@ export const en: Readonly<Record<WordKey, string>> = {
    * are none of them drawable now — because they are different things to know. The stage says which
    * one it is and nothing more: the move is the standing corner's doors, which need no sentence. */
   'overview.empty.no-nodes': 'This workspace has no nodes yet.',
+  'overview.empty.has-records': 'Existing issues, instructions, or sparks remain in their tabs.',
+  'overview.empty.view-pipeline': 'View pipeline',
   'overview.empty.no-session': 'No node has run in this workspace yet.',
   'overview.empty.no-window': 'No running session can be recognised right now.',
   'overview.empty.no-window-running': 'This host can’t currently display sessions for the running nodes ({count}).',
@@ -743,8 +753,10 @@ export const en: Readonly<Record<WordKey, string>> = {
   'overview.idle.welcome.body': 'Initialize the workshop, and planning and hands-off progress can start.',
   'overview.idle.welcome.cta': 'Initialize the workshop',
   'overview.idle.welcome.hint': 'A .superworker/ record will be created in the current directory',
+  'overview.idle.opening': 'Opening session…',
   'overview.idle.ready.title': '“{title}” is ready!',
   'overview.idle.ready.cta': 'Start it',
+  'overview.idle.ready.busy': 'Dispatching…',
   'overview.idle.plan.single': 'one node in total — starting it gets going right away',
   'overview.idle.plan.said': '{wave}, {total}, {gate}.',
   'overview.idle.plan.wave': 'the first wave opens {count} tasks at once',
@@ -756,6 +768,7 @@ export const en: Readonly<Record<WordKey, string>> = {
   'overview.idle.done.title': 'Every node is done!',
   'overview.idle.done.body': 'Plan a new goal with Superworker whenever you like, or start something new.',
   'overview.idle.done.cta': 'Plan something new',
+  'overview.idle.done.wins': 'See achievements',
   'overview.lastdone.label': 'Last finished:',
   'overview.lastdone.aria': 'Open the last finished session',
   /* The completion celebration: the headline and the warm sentence under it, and its two moves —
@@ -769,6 +782,7 @@ export const en: Readonly<Record<WordKey, string>> = {
   'overview.finish.body.bare': 'Seen through cleanly — well done.',
   'overview.finish.ack': 'Got it',
   'overview.finish.view': 'See the result',
+  'overview.finish.fallback': 'Session is not on this machine; opened the pipeline map instead.',
   /* The folded drawer on the 当前页's right edge: every line waiting to be launched but not
    * fronted by the stage, each with its explicit start press, and the graph door at the foot —
    * behind a handle whose one label names both directions, `aria-expanded` carrying which way the

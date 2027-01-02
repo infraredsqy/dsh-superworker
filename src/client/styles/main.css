@@ -955,6 +955,42 @@
  * workspace with no record — keeps the tabs instead, and that sentence is each view's whole content.
  * The nameplate stays in the header either way: the reader must be able to confirm what they are
  * looking at. */
+.superworker-page .superworker-snapshot-bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border: 0.5px solid color-mix(in srgb, var(--superworker-state-gate) 45%, var(--dsw-alias-border-l2));
+  border-radius: var(--dsw-radius-sm);
+  background: var(--superworker-gate-ground);
+  font: var(--dsw-font-xs-13);
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-page .superworker-snapshot-tag {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: color-mix(in srgb, var(--superworker-state-gate) 18%, transparent);
+  color: var(--superworker-state-gate);
+  font: var(--dsw-font-xxs-strong-12);
+}
+
+.superworker-page .superworker-snapshot-text {
+  flex: 1 1 180px;
+  min-width: 0;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.superworker-page .superworker-snapshot-act {
+  flex: none;
+  padding: 3px 12px;
+}
+
 .superworker-page .superworker-none {
   position: relative;
   flex: 1 1 auto;
@@ -962,15 +998,45 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 14px;
+  gap: 12px;
   padding: 24px;
   text-align: center;
+}
+
+.superworker-page .superworker-none.is-welcome {
+  padding: 0;
+}
+
+.superworker-page .superworker-none.is-glow {
+  background-image: radial-gradient(circle, var(--superworker-dots-ink) var(--superworker-dots-dot), transparent var(--superworker-dots-clear));
+  background-size: var(--superworker-dots-cell);
 }
 
 .superworker-page .superworker-none p {
   margin: 0;
   font: var(--dsw-font-s-14);
   color: var(--dsw-alias-label-caption);
+}
+
+.superworker-page .superworker-none-mark {
+  color: var(--superworker-state-fail);
+}
+
+.superworker-page .superworker-none-title {
+  margin: 0;
+  font: var(--dsw-font-l-20);
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-page .superworker-none .superworker-none-body {
+  max-width: 460px;
+  font: var(--dsw-font-xs-13);
+  line-height: 1.7;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.superworker-page .superworker-none-act {
+  margin-top: 4px;
 }
 
 /* ---- The legacy-directory notice -------------------------------------------
@@ -986,24 +1052,35 @@
   padding: 24px;
 }
 
+.superworker-page .superworker-legacy.is-glow {
+  background-image: radial-gradient(circle, var(--superworker-dots-ink) var(--superworker-dots-dot), transparent var(--superworker-dots-clear));
+  background-size: var(--superworker-dots-cell);
+}
+
 .superworker-page .superworker-legacy-card {
-  max-width: 560px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 520px;
   padding: 24px 28px;
   text-align: center;
-  background: var(--dsw-alias-bg-layer-2);
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-md);
+}
+
+.superworker-page .superworker-legacy-mark {
+  margin-bottom: 12px;
+  color: var(--dsw-alias-label-tertiary);
 }
 
 .superworker-page .superworker-legacy-title {
   margin: 0;
-  font: var(--dsw-font-s-14);
+  font: var(--dsw-font-l-20);
   color: var(--dsw-alias-label-primary);
 }
 
 .superworker-page .superworker-legacy-body {
-  margin: 8px 0 16px;
+  margin: 10px 0 18px;
   font: var(--dsw-font-xs-13);
+  line-height: 1.7;
   color: var(--dsw-alias-label-secondary);
 }
 
@@ -1107,7 +1184,7 @@
 }
 
 .superworker-page .superworker-btn.is-primary:disabled {
-  color: var(--dsw-alias-label-dimmed);
+  color: var(--dsw-alias-label-tertiary);
   background: var(--dsw-alias-interactive-bg-active);
   border-color: var(--dsw-alias-border-l2);
 }

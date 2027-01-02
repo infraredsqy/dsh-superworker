@@ -32,6 +32,14 @@ export const zh = {
   'panel.no-record.start': '用 /sw-route 快速开始',
   'panel.ungrouped-empty': '未分组名下没有记录；这条会话属于清单里的某个工作区。',
   'panel.unreadable': '无法读取当前工作区的记录。',
+  'panel.unreadable.title': '无法读取记录',
+  'panel.unreadable.body': '请检查 .superworker/ 的文件格式和访问权限，修复后重新读取。',
+  'panel.disconnected.title': '记录服务连接中断',
+  'panel.retry-read': '重新读取',
+  'panel.snapshot.readonly': '只读快照',
+  'panel.snapshot.stale': '连接已中断，当前显示最后一份只读快照（{time}）。',
+  'panel.snapshot.stale.bare': '连接已中断，当前显示最后一份只读快照。',
+  'panel.snapshot.reconnect': '重连',
   'panel.no-workspace': '尚未选择工作区。',
 
   /* The pane-level crash guard's sentence (`pane-boundary.tsx`): one pane that cannot be drawn
@@ -801,6 +809,8 @@ export const zh = {
    * are none of them drawable now — because they are different things to know. The stage says which
    * one it is and nothing more: the move is the folded drawer on the right edge, which needs no sentence. */
   'overview.empty.no-nodes': '这个工作区还没有节点。',
+  'overview.empty.has-records': '已有问题、指令或灵感保留在对应标签。',
+  'overview.empty.view-pipeline': '查看管线',
   'overview.empty.no-session': '这个工作区没有已执行的节点。',
   'overview.empty.no-window': '当前没有可识别的运行中会话。',
   'overview.empty.no-window-running': '还有 {count} 个节点在运行，当前宿主暂时无法显示对应会话。',
@@ -813,8 +823,10 @@ export const zh = {
   'overview.idle.welcome.body': '初始化工坊后，即可规划节点并自动推进任务。',
   'overview.idle.welcome.cta': '初始化工坊',
   'overview.idle.welcome.hint': '将在当前目录生成 .superworker/',
+  'overview.idle.opening': '正在打开会话…',
   'overview.idle.ready.title': '「{title}」已就绪！',
   'overview.idle.ready.cta': '开始推进',
+  'overview.idle.ready.busy': '正在派发…',
   'overview.idle.plan.single': '共 1 个节点，启动后立即开始推进',
   'overview.idle.plan.said': '{wave}，{total}，{gate}。',
   'overview.idle.plan.wave': '首轮会同时开启 {count} 个任务',
@@ -826,6 +838,7 @@ export const zh = {
   'overview.idle.done.title': '所有节点都完工啦！',
   'overview.idle.done.body': '随时使用超级工坊规划新目标，或开启新的任务。',
   'overview.idle.done.cta': '开启新规划',
+  'overview.idle.done.wins': '查看成就',
   'overview.lastdone.label': '上次完成：',
   'overview.lastdone.aria': '打开上次完成的会话',
   /* The completion celebration: the headline and the warm sentence under it, and its two moves —
@@ -839,6 +852,7 @@ export const zh = {
   'overview.finish.body.bare': '顺利完成，干得漂亮。',
   'overview.finish.ack': '知道了',
   'overview.finish.view': '查看结果',
+  'overview.finish.fallback': '对应会话已不在本机，已打开该管线地图。',
   /* The folded drawer on the 当前页's right edge: every line waiting to be launched but not
    * fronted by the stage, each with its explicit start press, and the graph door at the foot —
    * behind a handle whose one label names both directions, `aria-expanded` carrying which way the
