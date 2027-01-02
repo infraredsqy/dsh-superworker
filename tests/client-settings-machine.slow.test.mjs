@@ -148,29 +148,224 @@ test('no injectInstructions toggle is rendered on the global settings page', { s
   }
 })
 
-test('mode bar renders 3 preset cards, highlights custom, and guards switching with inline confirmation', { skip: bundleSkip }, async () => {
-  const mounted = await openSection()
+test('mode bar renders 2 preset cards with custom badge, basis card, and preview panel supporting cancel and Escape', { skip: bundleSkip }, async () => {
+  const mounted = await openSection({
+    over: {
+      answer: { value: 'technical', layer: globalLayer, options: ['technical', 'plain'], ...wide },
+    },
+  })
   try {
-    const customCard = mounted.holder.querySelector('.superworker-settings-preset-card[data-preset="custom"]')
-    assert.equal(customCard?.classList.contains('is-picked'), true, 'the landed null answer highlights custom')
-    assert.equal(customCard?.getAttribute('aria-checked'), 'true')
-
-    await mounted.act(async () => { customCard.click() })
-    await mounted.settle()
-    assert.equal(mounted.writes.length, 0)
+    const cards = [...mounted.holder.querySelectorAll('.superworker-settings-preset-card[data-preset]')]
+    assert.deepEqual(cards.map((el) => el.dataset.preset), ['general', 'code'], 'no third custom mode card')
+    assert.equal(mounted.holder.querySelector('.superworker-settings-preset-card[data-preset="custom"]'), null)
+    const customBadge = mounted.holder.querySelector('[data-custom-badge="true"]')
+    assert.notEqual(customBadge, null, 'custom deviation renders as a badge')
+    assert.equal(customBadge.textContent, t('settings.preset.custom'))
+    assert.equal(mounted.holder.querySelector('.superworker-settings-preset-card.is-basis')?.dataset.preset, 'general')
 
     const codeCard = mounted.holder.querySelector('.superworker-settings-preset-card[data-preset="code"]')
     await mounted.act(async () => { codeCard.click() })
     await mounted.settle()
-    assert.equal(mounted.writes.length, 0, 'selecting a preset when hasCost=true opens confirmation instead of writing immediately')
+    assert.equal(mounted.writes.length, 0, 'selecting a preset when hasCost=true opens preview instead of writing immediately')
+    assert.notEqual(mounted.holder.querySelector('[data-preview-badge="code"]'), null)
+    assert.notEqual(mounted.holder.querySelector('.superworker-settings-preview-row[data-preview-key="code"]'), null)
+    // machineReading() sets 9 non-preset keys + 1 overridden `answer` = 10 independent overrides kept.
+    assert.ok(mounted.holder.textContent.includes(t('settings.preset.preview.kept', { count: 10 })))
 
-    const confirmBtn = mounted.holder.querySelector('.superworker-settings-btn-primary')
+    // Escape cancels preview without writing
+    await mounted.act(async () => {
+      mounted.window.document.dispatchEvent(new mounted.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    await mounted.settle()
+    assert.equal(mounted.holder.querySelector('.superworker-settings-confirm-bar.is-preview'), null)
+    assert.equal(mounted.writes.length, 0)
+
+    // Cancel button cancels preview without writing
+    await mounted.act(async () => { codeCard.click() })
+    await mounted.settle()
+    const cancelBtn = mounted.holder.querySelector('.superworker-settings-confirm-bar.is-preview .superworker-settings-reset')
+    await mounted.act(async () => { cancelBtn.click() })
+    await mounted.settle()
+    assert.equal(mounted.holder.querySelector('.superworker-settings-confirm-bar.is-preview'), null)
+    assert.equal(mounted.writes.length, 0)
+
+    // Confirm applies preset
+    await mounted.act(async () => { codeCard.click() })
+    await mounted.settle()
+    const confirmBtn = mounted.holder.querySelector('.superworker-settings-confirm-bar.is-preview .superworker-settings-btn-primary')
     assert.notEqual(confirmBtn, null)
     await mounted.act(async () => { confirmBtn.click() })
     await mounted.settle()
     assert.deepEqual(mounted.writes, [['applyPreset', 'code']])
   } finally {
     await mounted.unmount()
+  }
+})
+
+test('adjustments card separates controlled diffs from independent overrides and reverts each in its own scope', { skip: bundleSkip }, async () => {
+  const mounted = await openSection({
+    over: {
+      code: { value: 'off', layer: globalLayer, ...chain },
+      node_review_rounds: { value: '2', layer: globalLayer, ...chain },
+      worktree_mode: { value: 'off', layer: globalLayer, ...wide },
+      answer: { value: 'technical', layer: globalLayer, options: ['technical', 'plain'], ...wide },
+      model: { value: { dsh: 'zai/glm-5.4' }, layer: globalLayer, sources: { dsh: 'global' }, ...wide },
+      issue_pool: { value: 'on', layer: 'builtin', ...dependent },
+      file_split: { value: 'on', layer: 'builtin', ...dependent },
+      test_audit: { value: 'on', layer: 'builtin', ...dependent },
+      issue_pool_weight_limit: { value: '40', layer: 'builtin', ...dependent },
+      split_line_threshold: { value: '1500', layer: 'builtin', ...dependent },
+      test_seconds_limit: { value: '60', layer: 'builtin', ...dependent },
+      doc_sync: { value: 'on', layer: 'builtin', ...chain },
+      test_tier: { value: 'full', layer: 'builtin', ...chain },
+      on_review_limit: { value: 'stop', layer: 'builtin', ...chain },
+    },
+    presetMode: null,
+  })
+  try {
+    const deltaBtn = mounted.holder.querySelector('.superworker-settings-delta-btn')
+    assert.notEqual(deltaBtn, null)
+    await mounted.act(async () => { deltaBtn.click() })
+    await mounted.settle()
+    const card = mounted.holder.querySelector('#superworker-settings-adjustments')
+    assert.notEqual(card, null)
+
+    const roundsRow = card.querySelector('[data-diff-key="node_review_rounds"]')
+    assert.notEqual(roundsRow, null)
+    await mounted.act(async () => { roundsRow.querySelector('.superworker-settings-revert-btn').click() })
+    await mounted.settle()
+    assert.deepEqual(mounted.writes.slice(-1), [['set', 'node_review_rounds', '0']])
+
+    const modelRow = card.querySelector('[data-diff-key="model"]')
+    assert.notEqual(modelRow, null)
+    await mounted.act(async () => { modelRow.querySelector('.superworker-settings-revert-btn').click() })
+    await mounted.settle()
+    assert.deepEqual(mounted.writes.slice(-1), [['unset', 'model', 'dsh']], 'reverting model targets only the current host')
+  } finally {
+    await mounted.unmount()
+  }
+})
+
+test('relative usage meter expands factors without percentages or prices and previews mode changes', { skip: bundleSkip }, async () => {
+  const mounted = await openSection({
+    over: {
+      code: { value: 'off', layer: globalLayer, ...chain },
+      node_review_rounds: { value: '0', layer: globalLayer, ...chain },
+      worktree_mode: { value: 'off', layer: globalLayer, ...wide },
+    },
+    presetMode: 'general',
+  })
+  try {
+    const bar = mounted.holder.querySelector('.superworker-settings-token-bar')
+    assert.notEqual(bar, null)
+    assert.equal(bar.getAttribute('aria-expanded'), 'false')
+    await mounted.act(async () => { bar.click() })
+    await mounted.settle()
+    const notes = mounted.holder.querySelector('#superworker-settings-token-notes')
+    assert.notEqual(notes, null)
+    assert.equal(notes.textContent.includes('%'), false, 'never show raw percentages as usage numbers')
+    assert.equal(notes.textContent.includes('$'), false, 'never show dollar amounts or prices')
+
+    const codeCard = mounted.holder.querySelector('.superworker-settings-preset-card[data-preset="code"]')
+    await mounted.act(async () => { codeCard.click() })
+    await mounted.settle()
+    assert.notEqual(bar.querySelector('.superworker-settings-token-prev'), null, 'preview displays previous → projected relative level')
+    assert.ok(notes.textContent.includes(t('settings.token.explain.preview')))
+  } finally {
+    await mounted.unmount()
+  }
+})
+
+test('preset write failure surfaces inline in the mode panel without duplicating at the bottom', { skip: bundleSkip }, async () => {
+  const reading = machineReading({}, null)
+  const port = fakeGlobalConfigPort(reading, {
+    onWrite: { applyPreset: async () => ({ ok: false, code: 'tool-refused', detail: 'locked' }) },
+  })
+  const mounted = await mountSettingsSection({ source: fakeSource(), port })
+  try {
+    const codeCard = mounted.holder.querySelector('.superworker-settings-preset-card[data-preset="code"]')
+    await mounted.act(async () => { codeCard.click() })
+    await mounted.settle()
+    const confirmBtn = mounted.holder.querySelector('.superworker-settings-confirm-bar.is-preview .superworker-settings-btn-primary')
+    await mounted.act(async () => { confirmBtn.click() })
+    await mounted.settle()
+    const alert = mounted.holder.querySelector('.superworker-settings-preset-error[role="alert"]')
+    assert.notEqual(alert, null)
+    assert.ok(alert.textContent.includes(t('settings.preset.error')))
+    assert.equal(mounted.holder.querySelectorAll('.superworker-settings-msg[role="status"]').length, 0)
+  } finally {
+    await mounted.unmount()
+  }
+})
+
+test('read-only seat shows concise notice, hides mode panel and write groups, and keeps appearance', { skip: bundleSkip }, async () => {
+  const mounted = await mountSettingsSection({
+    source: fakeSource(),
+    port: fakeGlobalConfigPort(machineReading({}, 'general')),
+    readonly: true,
+  })
+  try {
+    assert.equal(mounted.holder.querySelector('.superworker-settings-readonly-note')?.textContent, t('settings.readonly.note'))
+    assert.equal(mounted.holder.querySelector('.superworker-settings-preset-cards'), null)
+    assert.notEqual(groupButtonOf(mounted.holder, 'appearance'), null)
+    assert.equal(groupButtonOf(mounted.holder, 'interop'), null)
+    assert.equal(groupButtonOf(mounted.holder, 'general'), null)
+    assert.equal(groupButtonOf(mounted.holder, 'code'), null)
+  } finally {
+    await mounted.unmount()
+  }
+})
+
+test('load failure exposes a retry button that re-reads global config', { skip: bundleSkip }, async () => {
+  let reads = 0
+  const good = machineReading({}, 'general')
+  const port = fakeGlobalConfigPort(good, {
+    onRead: () => {
+      reads += 1
+      if (reads === 1) return Promise.reject(new Error('offline'))
+      return Promise.resolve(good)
+    },
+  })
+  const mounted = await mountSettingsSection({ source: fakeSource(), port })
+  try {
+    assert.equal(reads, 1)
+    const retryBtn = mounted.holder.querySelector('.superworker-settings-load-error button')
+    assert.notEqual(retryBtn, null)
+    await mounted.act(async () => { retryBtn.click() })
+    await mounted.settle()
+    assert.equal(reads, 2)
+    assert.notEqual(mounted.holder.querySelector('.superworker-settings-preset-cards'), null)
+  } finally {
+    await mounted.unmount()
+  }
+})
+
+test('dropped off-catalog saved model and empty catalog display honest inline hints', { skip: bundleSkip }, async () => {
+  const dropped = await mountSettingsSection({
+    source: fakeSource(),
+    port: fakeGlobalConfigPort(modelReading({ value: { dsh: 'vendor/retired-model' }, layer: 'global', sources: { dsh: 'global' }, ...wide })),
+  })
+  try {
+    const trigger = await openCoreModel(dropped)
+    assert.equal(trigger.textContent, 'vendor/retired-model', 'off-catalog saved value stays intact')
+    assert.notEqual(dropped.holder.querySelector('[data-model-hint="dropped"]'), null)
+  } finally {
+    await dropped.unmount()
+  }
+
+  const empty = await mountSettingsSection({
+    source: fakeSource(),
+    port: fakeGlobalConfigPort(modelReading({ value: { dsh: 'vendor/custom' }, layer: 'global', sources: { dsh: 'global' }, ...wide }, [])),
+  })
+  try {
+    await expandGroups(empty.holder, empty.act, empty.settle, ['general'])
+    const core = moduleByName(empty.holder, t('settings.core.name'))
+    await empty.act(async () => { core.querySelector('.superworker-settings-mod-head').click() })
+    await empty.settle()
+    assert.notEqual(empty.holder.querySelector('[data-model-hint="catalogless"]'), null)
+    assert.equal(empty.holder.querySelector('.superworker-settings-model-input')?.value, 'vendor/custom')
+  } finally {
+    await empty.unmount()
   }
 })
 

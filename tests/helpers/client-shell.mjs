@@ -146,7 +146,7 @@ export async function loadSpecOnly() {
  * `unmount`; what comes back carries `client` too, so a case reading a word off the plugin's own
  * unit (`failureWord`) need not boot a second time.
  */
-export async function mountSettingsSection({ source, port } = {}) {
+export async function mountSettingsSection({ source, port, host, readonly, includeUpdateSettings } = {}) {
   const { client, window, restore } = await loadSpecOnly()
   const actEnvironment = Object.getOwnPropertyDescriptor(globalThis, 'IS_REACT_ACT_ENVIRONMENT')
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -161,7 +161,7 @@ export async function mountSettingsSection({ source, port } = {}) {
     window.document.body.appendChild(holder)
     root = createRoot(holder)
     await act(async () => {
-      root.render(React.createElement(client.SettingsSection, { source, port }))
+      root.render(React.createElement(client.SettingsSection, { source, port, host, readonly, includeUpdateSettings }))
     })
     const settle = async () => {
       for (let round = 0; round < 5; round += 1) {

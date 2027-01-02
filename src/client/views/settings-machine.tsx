@@ -21,7 +21,7 @@ import { bridgedSessions, subscribeBridgedSessions } from '../seams/session-brid
 import type { PanelPort } from '../seams/data.ts'
 import type { ConfigEntry, SuperworkerConfigReading } from '../../host/project-config.ts'
 import type { ModelRoute } from '../../host/model-catalog.ts'
-import { CONFIG_PLUGINS, CORE_KNOB_ROWS, configText, KNOWN_CONFIG_ROWS, KIT_DEPENDENT_IDS, KIT_KNOB_ROWS, LOCAL_HOST, localizedConfigOption, PLAIN_NUM_KEYS, routeOfHost, rowCapabilityNote, sourceOfHost, withRouteOfHost } from '../shared/config-rows.ts'
+import { CONFIG_PLUGINS, CORE_KNOB_ROWS, configText, findPickerModel, KNOWN_CONFIG_ROWS, KIT_DEPENDENT_IDS, KIT_KNOB_ROWS, LOCAL_HOST, localizedConfigOption, pickerGroupsOf, PLAIN_NUM_KEYS, routeOfHost, rowCapabilityNote, selectionOfHost, sourceOfHost, withRouteOfHost } from '../shared/config-rows.ts'
 import type { ConfigPlugin, SettingsKnobRow } from '../shared/config-rows.ts'
 import type { PanelHost } from './notice.tsx'
 import { FaultGlyph } from '../shared/marks.tsx'
@@ -31,17 +31,22 @@ import { useT } from '../seams/locale.ts'
 import type { WordKey } from '../locales/index.ts'
 import { failureWord } from '../shared/words.ts'
 import { GLOBAL_PRESET_KEYS, PresetPicker, presetSwitchHasCost } from './preset-picker.tsx'
+import { comparisonBasisOf, type PresetName, type PresetPreview } from '../shared/preset-state.ts'
+import { TOKEN_FACTOR_KEYS, TOKEN_LEVEL_KEYS, estimateTokenFootprint, type TokenFactor } from '../shared/token-footprint.ts'
 import { ChevronMark, CollapseCard, CommitNumberInput, CountModeInput, wholeCountCommit } from '../shared/widgets.tsx'
 import { useConfigWriteLoop, type LoopNotes } from '../shared/config-write-loop.ts'
 import { ModelPicker } from '../shared/model-picker.tsx'
 import type { SettingsPrefField } from './settings-prefs.tsx'
 import { ModelRosterCard } from './roster-card.tsx'
 
+export type MachineFailedAction = 'preset' | 'write' | 'reset' | null
+
 export interface MachineLayer {
   readonly sessionId: string
   readonly connected: boolean
   readonly load: LoadOf<SuperworkerConfigReading> | null
   readonly failure: Failure | null
+  readonly failedAction: MachineFailedAction
   /** Keys with a global config write still waiting for its read-back. */
   readonly pending: ReadonlySet<string>
   write(key: string, value: string): void
@@ -62,6 +67,8 @@ export function useMachineLayer(port: PanelPort | undefined): MachineLayer {
   const connected = port !== undefined && port.source !== 'none'
   const [load, setLoad] = React.useState<LoadOf<SuperworkerConfigReading> | null>(null)
   const [failure, setFailure] = React.useState<Failure | null>(null)
+  const [failedAction, setFailedAction] = React.useState<MachineFailedAction>(null)
+  const lastActionRef = React.useRef<MachineFailedAction>(null)
   const [tick, setTick] = React.useState(0)
   /* The machine page's words are this failure line, not the panel's note line: a write's word lands
    * here, a silent success takes it back, and the reads say nothing — a refused reading is already
@@ -70,9 +77,11 @@ export function useMachineLayer(port: PanelPort | undefined): MachineLayer {
     write: (left) => {
       if (left === null || left.kind !== 'failure') {
         setFailure(null)
+        setFailedAction(null)
         return
       }
       setFailure({ code: left.failure.code ?? 'tool-refused', ...(left.failure.detail !== undefined ? { detail: left.failure.detail } : {}) })
+      setFailedAction(lastActionRef.current)
     },
     readRefused: () => undefined,
     readLanded: () => undefined,
@@ -90,7 +99,8 @@ export function useMachineLayer(port: PanelPort | undefined): MachineLayer {
     )
   }, [port, connected, sessionId, tick, loop.read])
 
-  const run = React.useCallback((keys: readonly string[], call: () => Promise<Outcome>): void => {
+  const run = React.useCallback((action: Exclude<MachineFailedAction, null>, keys: readonly string[], call: () => Promise<Outcome>): void => {
+    lastActionRef.current = action
     loop.send(call, keys, { prefix: '', after: () => setTick((round) => round + 1) })
   }, [loop.send])
 
@@ -99,23 +109,24 @@ export function useMachineLayer(port: PanelPort | undefined): MachineLayer {
     connected,
     load,
     failure,
+    failedAction,
     pending: loop.pending,
     write: (key: string, value: string) => {
       if (port === undefined || !connected) return
-      run([`g:${key}`], () => port.setGlobalConfig(sessionId, '', key, value))
+      run('write', [`g:${key}`], () => port.setGlobalConfig(sessionId, '', key, value))
     },
     unset: (key: string, host?: string) => {
       if (port === undefined || !connected) return
-      run([`g:${key}`], () => port.unsetGlobalConfig(sessionId, '', key, host))
+      run('write', [`g:${key}`], () => port.unsetGlobalConfig(sessionId, '', key, host))
     },
     applyPreset: (preset: 'code' | 'general') => {
       if (port === undefined || !connected) return
-      run(['action:preset', ...GLOBAL_PRESET_KEYS.map((key) => `g:${key}`)], () => port.applyGlobalPreset(sessionId, '', preset))
+      run('preset', ['action:preset', ...GLOBAL_PRESET_KEYS.map((key) => `g:${key}`)], () => port.applyGlobalPreset(sessionId, '', preset))
     },
     resetAll: () => {
       if (port === undefined || !connected) return
       const keys = ['action:reset', 'g:starter_preset', ...Object.keys(load?.phase === 'ok' && load.reading.ok ? load.reading.entries : {}).map((key) => `g:${key}`)]
-      run(keys, () => port.resetGlobalConfig(sessionId, ''))
+      run('reset', keys, () => port.resetGlobalConfig(sessionId, ''))
     },
     refresh: () => {
       if (port === undefined || !connected) return
@@ -124,40 +135,230 @@ export function useMachineLayer(port: PanelPort | undefined): MachineLayer {
   }
 }
 
+function MeterChevronMark(): React.ReactElement {
+  return (
+    <svg className="superworker-settings-token-chev" viewBox="0 0 14 14" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3.5 5.25 7 8.75l3.5-3.5" />
+    </svg>
+  )
+}
+
+function MeterArrowMark(): React.ReactElement {
+  return (
+    <svg viewBox="0 0 14 14" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2.5 7h9M8 3.5 11.5 7 8 10.5" />
+    </svg>
+  )
+}
+
+function factorTextOf(
+  t: (key: WordKey, vars?: Record<string, string | number>) => string,
+  factor: TokenFactor,
+): string {
+  if (factor.id === 'rounds') {
+    const raw = factor.rawValue ?? ''
+    const display = raw === 'unlimited' ? t('config.unlimited') : raw === '0' ? t('config.count.pass') : raw
+    return t(TOKEN_FACTOR_KEYS.rounds, { value: display })
+  }
+  return t(TOKEN_FACTOR_KEYS[factor.id])
+}
+
+function RelativeUsageMeter(props: {
+  readonly disabledPlugins: readonly PluggablePluginId[]
+  readonly entries: Readonly<Record<string, ConfigEntry>>
+  readonly preview: PresetPreview | null
+}): React.ReactElement {
+  const t = useT()
+  const [expanded, setExpanded] = React.useState(false)
+  const active = React.useMemo(
+    () => estimateTokenFootprint(props.disabledPlugins, props.entries),
+    [props.disabledPlugins, props.entries],
+  )
+  const next = React.useMemo(
+    () => (props.preview === null ? null : estimateTokenFootprint(props.disabledPlugins, props.preview.projectedEntries)),
+    [props.disabledPlugins, props.preview],
+  )
+  const shown = next ?? active
+  const fillStyle = { '--superworker-token-pct': `${shown.pct}%` } as React.CSSProperties
+
+  return (
+    <div className="superworker-settings-meter-block">
+      <button
+        type="button"
+        className="superworker-settings-token-bar"
+        data-level={String(shown.level)}
+        aria-expanded={expanded}
+        aria-controls="superworker-settings-token-notes"
+        aria-label={t('settings.token.label')}
+        onClick={() => setExpanded((open) => !open)}
+      >
+        <span className="superworker-settings-token-label">{t('settings.token.label')}</span>
+        <span className="superworker-settings-token-track" aria-hidden="true">
+          <span className="superworker-settings-token-fill" style={fillStyle} />
+          <span className="superworker-settings-token-ticks">
+            <span className="superworker-settings-token-tick is-t1" />
+            <span className="superworker-settings-token-tick is-t2" />
+            <span className="superworker-settings-token-tick is-t3" />
+            <span className="superworker-settings-token-tick is-t4" />
+          </span>
+        </span>
+        <span className="superworker-settings-token-value" role="status">
+          {next !== null && next.level !== active.level ? (
+            <>
+              <span className="superworker-settings-token-prev">{t(TOKEN_LEVEL_KEYS[active.level])}</span>
+              <MeterArrowMark />
+            </>
+          ) : null}
+          <span className="superworker-settings-token-level">{t(TOKEN_LEVEL_KEYS[shown.level])}</span>
+        </span>
+        <MeterChevronMark />
+      </button>
+      {expanded ? (
+        <div className="superworker-settings-token-notes" id="superworker-settings-token-notes">
+          <p className="superworker-settings-token-explain">
+            {next !== null
+              ? t('settings.token.explain.preview')
+              : shown.partial
+                ? t('settings.token.explain.limited')
+                : t('settings.token.explain.active')}
+          </p>
+          {shown.parts.length > 0 ? (
+            <div className="superworker-settings-token-factors">
+              {shown.parts.map((factor) => (
+                <span key={factor.id} className="superworker-settings-token-factor">
+                  {factorTextOf(t, factor)}
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 export function PresetModeBar(props: {
   readonly machine: MachineLayer
+  readonly disabledPlugins?: readonly PluggablePluginId[] | undefined
+  readonly host?: PanelHost | undefined
 }): React.ReactElement {
   const t = useT()
   const landed = props.machine.load?.phase === 'ok' ? props.machine.load.reading : null
   const presetMode = landed !== null && landed.ok ? landed.presetMode ?? null : undefined
+  const [rememberedBasis, setRememberedBasis] = React.useState<PresetName | null>(null)
+  const localHost = props.host ?? LOCAL_HOST
+
+  React.useEffect(() => {
+    if (presetMode === 'code' || presetMode === 'general') {
+      setRememberedBasis(presetMode)
+    }
+  }, [presetMode])
+
+  const basis = comparisonBasisOf(landed, rememberedBasis)
+  const presetError = props.machine.failedAction === 'preset' && props.machine.failure !== null
+    ? `${t('settings.preset.error')} (${failureWord(t, props.machine.failure)})`
+    : undefined
+
+  if (!props.machine.connected) {
+    return (
+      <div className="superworker-settings-mode-block">
+        <div className="superworker-settings-row superworker-settings-mode-head">
+          <div className="superworker-settings-text">
+            <span className="superworker-settings-label">{t('settings.preset.label')}</span>
+            <span className="superworker-settings-desc">{t('settings.preset.desc')}</span>
+          </div>
+        </div>
+        <p className="superworker-settings-msg" role="status">{t('settings.answer.no-session')}</p>
+      </div>
+    )
+  }
+
+  if (props.machine.load?.phase === 'failed') {
+    return (
+      <div className="superworker-settings-mode-block">
+        <div className="superworker-settings-row superworker-settings-mode-head">
+          <div className="superworker-settings-text">
+            <span className="superworker-settings-label">{t('settings.preset.label')}</span>
+            <span className="superworker-settings-desc">{t('settings.preset.desc')}</span>
+          </div>
+        </div>
+        <div className="superworker-settings-load-error" role="alert">
+          <span className="superworker-settings-msg">{failureWord(t, props.machine.load.failure)}</span>
+          <button type="button" className="superworker-settings-reset" onClick={() => props.machine.refresh()}>
+            {t('settings.action.retry')}
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  if (landed === null) {
+    return (
+      <div className="superworker-settings-mode-block">
+        <div className="superworker-settings-row superworker-settings-mode-head">
+          <div className="superworker-settings-text">
+            <span className="superworker-settings-label">{t('settings.preset.label')}</span>
+            <span className="superworker-settings-desc">{t('settings.preset.desc')}</span>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (!landed.ok) {
+    return (
+      <div className="superworker-settings-mode-block">
+        <div className="superworker-settings-row superworker-settings-mode-head">
+          <div className="superworker-settings-text">
+            <span className="superworker-settings-label">{t('settings.preset.label')}</span>
+            <span className="superworker-settings-desc">{t('settings.preset.desc')}</span>
+          </div>
+        </div>
+        <div className="superworker-settings-load-error" role="alert">
+          <span className="superworker-settings-msg">{failureWord(t, landed.refusal ?? { code: 'config-unreadable' })}</span>
+          <button type="button" className="superworker-settings-reset" onClick={() => props.machine.refresh()}>
+            {t('settings.action.retry')}
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  const disabledPlugins = props.disabledPlugins ?? []
+  const handleRevertKey = (key: string, target: string | null, controlled: boolean): void => {
+    if (controlled) {
+      if (target === null) props.machine.unset(key)
+      else props.machine.write(key, target)
+      return
+    }
+    if (key === 'model') {
+      props.machine.unset('model', localHost)
+      return
+    }
+    props.machine.unset(key)
+  }
 
   return (
     <div className="superworker-settings-mode-block">
-      <div className="superworker-settings-row superworker-settings-mode-head">
-        <div className="superworker-settings-text">
-          <div className="superworker-settings-title-line">
-            <span className="superworker-settings-label">{t('settings.preset.label')}</span>
-          </div>
-          <span className="superworker-settings-desc">{t('settings.preset.desc')}</span>
-        </div>
-      </div>
-      {!props.machine.connected
-        ? <p className="superworker-settings-msg">{t('settings.answer.no-session')}</p>
-        : props.machine.load?.phase === 'failed'
-          ? <p className="superworker-settings-msg">{failureWord(t, props.machine.load.failure)}</p>
-          : landed === null
-            ? null
-            : !landed.ok
-              ? <p className="superworker-settings-msg">{failureWord(t, landed.refusal ?? { code: 'config-unreadable' })}</p>
-              : (
-                <PresetPicker
-                  variant="settings"
-                  presetMode={presetMode}
-                  hasCost={presetSwitchHasCost(landed)}
-                  pending={props.machine.pending.has('action:preset')}
-                  onApply={(preset) => props.machine.applyPreset(preset)}
-                />
-              )}
+      <PresetPicker
+        variant="settings"
+        presetMode={presetMode}
+        hasCost={presetSwitchHasCost(landed)}
+        pending={props.machine.pending.has('action:preset')}
+        entries={landed.entries}
+        basis={basis}
+        host={localHost}
+        errorText={presetError}
+        onApply={(preset) => props.machine.applyPreset(preset)}
+        onRevertKey={handleRevertKey}
+        renderMeter={(preview) => (
+          <RelativeUsageMeter
+            disabledPlugins={disabledPlugins}
+            entries={landed.entries}
+            preview={preview}
+          />
+        )}
+      />
     </div>
   )
 }
@@ -859,7 +1060,7 @@ export function ModulesTree(props: {
       </>
       )}
 
-      {props.machine.failure === null ? null : (
+      {props.machine.failure === null || props.machine.failedAction === 'preset' ? null : (
         <p className="superworker-settings-msg" role="status">
           {failureWord(t, props.machine.failure)}
         </p>
@@ -943,14 +1144,31 @@ function MachineModelRow(props: {
    * row's — the cell may hold another harness's machine default while stating nothing about this
    * one, and a follow state there takes nothing off. */
   const overridden = sourceOfHost(entry, props.host, props.host) === 'global'
+  const selection = React.useMemo(() => selectionOfHost(entry, props.host, props.host), [entry, props.host])
+  const dropped = React.useMemo(() => {
+    if (props.routes.length === 0 || selection === null) return false
+    return findPickerModel(pickerGroupsOf(props.routes), selection.model) === null
+  }, [props.routes, selection])
+  const catalogless = props.routes.length === 0
   /* The trigger names the row's own sentence, as the config page's pickers do. */
   const descId = 'superworker-settings-model-desc'
+  const hint = dropped ? (
+    <span className="superworker-settings-row-hint" data-model-hint="dropped">
+      <FaultGlyph stroke={1.3} size={12} />
+      <span>{t('settings.model.dropped')}</span>
+    </span>
+  ) : catalogless ? (
+    <span className="superworker-settings-row-hint is-quiet" data-model-hint="catalogless">
+      <span>{t('settings.model.catalogless')}</span>
+    </span>
+  ) : undefined
   return (
     <SubRow
       label={t('settings.model.name')}
       desc={t('settings.model.desc')}
       descId={descId}
       pending={props.pending}
+      hint={hint}
       control={props.routes.length > 0 ? (
         <ModelPicker
           label={t('settings.model.name')}

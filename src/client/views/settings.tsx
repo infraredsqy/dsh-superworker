@@ -21,7 +21,6 @@ import { localeOf, LOCALE_NS, LocaleProvider, useT, type LocaleSource } from '..
 import type { WordKey } from '../locales/index.ts'
 import { failureWord } from '../shared/words.ts'
 import { SETTINGS_STYLE_ID, dropStyleTag, ensureStyleTag } from '../shared/style-tags.ts'
-import { TokenFootprintBar } from '../shared/widgets.tsx'
 import { useMachineLayer, ModulesTree, PresetModeBar } from './settings-machine.tsx'
 import { usePanelPrefs } from './settings-prefs.tsx'
 import type { PanelHost } from './notice.tsx'
@@ -56,17 +55,18 @@ export interface SettingsSectionProps {
 
 export function SettingsSection(props: SettingsSectionProps): React.ReactElement {
   ensureSettingsStyle()
-  return React.createElement(
-    LocaleProvider,
-    { source: props.locale },
-    React.createElement(SettingsPage, {
-      source: props.source,
-      port: props.port,
-      host: props.host,
-      readonly: props.readonly,
-      includeUpdateSettings: props.includeUpdateSettings,
-    }),
-  )
+  const page = React.createElement(SettingsPage, {
+    source: props.source,
+    port: props.port,
+    host: props.host,
+    readonly: props.readonly,
+    includeUpdateSettings: props.includeUpdateSettings,
+  })
+  // When embedded inside the panel (no explicit `locale` prop), inherit the panel's live locale context
+  // instead of shadowing it with a fresh default provider.
+  return props.locale === undefined
+    ? page
+    : React.createElement(LocaleProvider, { source: props.locale }, page)
 }
 
 function SettingsPage(props: SettingsSectionProps): React.ReactElement {
@@ -78,7 +78,6 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
   /* A read-only seat asks the machine layer nothing: no read, and every write road underneath is
    * drawn out with the layer's own groups. */
   const machine = useMachineLayer(readonlySeat ? undefined : props.port)
-  const machineReady = machine.connected && machine.load?.phase === 'ok' && machine.load.reading.ok
   const machineEntries = machine.load?.phase === 'ok' && machine.load.reading.ok
     ? machine.load.reading.entries
     : {}
@@ -99,19 +98,15 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
 
   return (
     <div className="superworker-settings-page">
-      {readonlySeat ? null : <PresetModeBar machine={machine} />}
-      {machineReady
-        ? (
-          <div className="superworker-settings-token-sticky">
-            <TokenFootprintBar
-              face="superworker-settings-token"
-              bar="superworker-settings-token-bar"
-              disabledPlugins={prefs.disabledPlugins}
-              entries={machineEntries}
-            />
-          </div>
-        )
-        : null}
+      {readonlySeat
+        ? <p className="superworker-settings-readonly-note">{t('settings.readonly.note')}</p>
+        : (
+          <PresetModeBar
+            machine={machine}
+            disabledPlugins={prefs.disabledPlugins}
+            host={props.host}
+          />
+        )}
       <ModulesTree
         port={props.port}
         host={props.host}
