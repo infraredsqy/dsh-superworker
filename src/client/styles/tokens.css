@@ -161,6 +161,7 @@
  * against both palettes and both floors on this page. */
 .superworker-page {
   --superworker-state-done-ink: color-mix(in srgb, var(--dsw-alias-state-success-primary) 65%, var(--dsw-alias-label-primary));
+  --superworker-state-gate-ink: color-mix(in srgb, var(--superworker-state-gate) 50%, var(--dsw-alias-label-primary));
 }
 
 /* The very shallow warm ground a waiting reading stands on: the gate's own hue mixed into the layer

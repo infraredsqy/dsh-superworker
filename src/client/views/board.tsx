@@ -215,15 +215,6 @@ export function BoardPane(props: {
           <span className="superworker-board-archive-badge">{t('nav.pipeline.past')}</span>
           <span className="superworker-board-archive-name">{lineName(liveCycle.title, liveCycle.id)}</span>
           <span className="superworker-board-archive-acts">
-            {props.onOpenWins === undefined ? null : (
-              <button
-                type="button"
-                className="superworker-mini"
-                onClick={props.onOpenWins}
-              >
-                {t('board.archive.return-wins')}
-              </button>
-            )}
             {hasOpenCycle ? (
               <button
                 type="button"
@@ -236,6 +227,15 @@ export function BoardPane(props: {
                 {t('board.archive.return-current')}
               </button>
             ) : null}
+            {props.onOpenWins === undefined ? null : (
+              <button
+                type="button"
+                className="superworker-mini"
+                onClick={props.onOpenWins}
+              >
+                {t('board.archive.return-wins')}
+              </button>
+            )}
           </span>
         </section>
       ) : null}

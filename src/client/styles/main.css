@@ -990,7 +990,7 @@
   border-radius: 999px;
   corner-shape: round;
   background: color-mix(in srgb, var(--superworker-state-gate) 18%, transparent);
-  color: var(--superworker-state-gate);
+  color: var(--superworker-state-gate-ink);
   font: var(--dsw-font-xxs-strong-12);
 }
 

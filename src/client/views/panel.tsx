@@ -628,6 +628,22 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     openOnMap({ kind: 'node', id: nodeId, inspect: true })
   }, [openOnMap])
 
+  const openMilestoneNode = React.useCallback((cycleId: string, nodeId: string): void => {
+    setJump({ kind: 'node', id: nodeId })
+    setBoardScope(cycleId)
+    pickNodeMode('map')
+    pickView('nodes')
+  }, [pickNodeMode, pickView])
+
+  const sessionHosts = React.useMemo<Readonly<Record<string, string>>>(() => {
+    const out: Record<string, string> = {}
+    for (const [nodeId, runHost] of Object.entries(runHosts)) {
+      const sid = notes[nodeId]
+      if (sid !== undefined && sid.length > 0 && runHost.length > 0) out[sid] = runHost
+    }
+    return out
+  }, [notes, runHosts])
+
   /* Opening a finished line's result: jump to the last node's session when this machine still holds
    * it; otherwise open the pipeline map and leave a quiet fallback notice. */
   const openResult = React.useCallback((cycleId: string, session: string | undefined): void => {
@@ -1073,6 +1089,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
                     mode={overviewMode}
                     onMode={pickOverviewMode}
                     mapStyle={stored.mapStyle}
+                    hosts={sessionHosts}
                     onRetry={readonlySeat || retry === null ? undefined : pressRetry}
                     retryLabel={t('overview.retry')}
                     retryBusy={retrying !== null || staleSnapshot}
@@ -1111,7 +1128,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             nodeConfigs={readonlySeat ? undefined : nodeConfigs}
             onInspectNode={readonlySeat ? undefined : openInspectorNode}
             inspector={readonlySeat ? undefined : inspector}
-            onOpenNode={readonlySeat ? undefined : (nodeId, cycle) => {
+            onOpenNode={readonlySeat || staleSnapshot ? undefined : (nodeId, cycle) => {
               if (openingNode === nodeId) return
               setOpeningNode(nodeId)
               void onWrite(() => port.openNodeSession(sessionId ?? '', workspaceRoot, cycle, nodeId)).finally(() => setOpeningNode(null))
@@ -1119,6 +1136,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             consulting={consulting}
             onConsultUnassigned={readonlySeat ? undefined : consultUnassigned}
             onTopology={openTopology}
+            onOpenWins={disabledViews.has('wins') ? undefined : () => pickView('wins')}
             jump={jump}
           />
 
@@ -1131,7 +1149,10 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
                 project={project}
                 go={cellGo}
                 hidden={false}
+                runHosts={runHosts}
+                viewer={host}
                 onTopology={openTopology}
+                onLocateNode={openMilestoneNode}
               />
             )}
           </PaneFrame>
@@ -1142,13 +1163,13 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             project={project}
             showArchived={archived}
             onShowArchived={pickArchived}
-            readonly={readonlySeat}
+            readonly={readonlySeat || staleSnapshot}
             onAdd={(text, scope, cycle) => (
               onWrite(() => port.say(sessionId ?? '', workspaceRoot, text, scope, cycle))
             )}
-            onArchive={(id) => { void onWrite(() => port.write('archive', sessionId ?? '', workspaceRoot, id)) }}
-            onRevive={(id) => { void onWrite(() => port.write('revive', sessionId ?? '', workspaceRoot, id)) }}
-            onDelete={(instruction) => setDeleting(instruction)}
+            onArchive={(id) => onWrite(() => port.write('archive', sessionId ?? '', workspaceRoot, id))}
+            onRevive={(id) => onWrite(() => port.write('revive', sessionId ?? '', workspaceRoot, id))}
+            onDelete={(instruction) => { if (!staleSnapshot) setDeleting(instruction) }}
           />
 
           {/* This pane acts as its own page root: the `is-embed` yield marker hangs on it together
@@ -1170,12 +1191,12 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
                 project={project}
                 showClosed={closedSparks}
                 onShowClosed={pickClosedSparks}
-                readonly={readonlySeat}
+                readonly={readonlySeat || staleSnapshot}
                 onAdd={(title, note) => (
                   onWrite(() => port.addSpark(sessionId ?? '', workspaceRoot, title, note))
                 )}
-                onDrop={(id) => { void onWrite(() => port.dropSpark(sessionId ?? '', workspaceRoot, id)) }}
-                onDone={(id) => { void onWrite(() => port.doneSpark(sessionId ?? '', workspaceRoot, id)) }}
+                onDrop={(id) => onWrite(() => port.dropSpark(sessionId ?? '', workspaceRoot, id))}
+                onDone={(id) => onWrite(() => port.doneSpark(sessionId ?? '', workspaceRoot, id))}
                 onOpen={openSparkTarget}
               />
             )}
@@ -1304,7 +1325,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
           onConfirm={() => {
             const id = deleting.id
             setDeleting(null)
-            onWrite(() => port.write('remove', sessionId ?? '', workspaceRoot, id))
+            if (!staleSnapshot) void onWrite(() => port.write('remove', sessionId ?? '', workspaceRoot, id))
           }}
         />
       )}
