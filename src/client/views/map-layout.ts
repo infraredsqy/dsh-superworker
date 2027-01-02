@@ -97,14 +97,22 @@ const FOCUS_MARGIN = 48
 
 /**
  * How long a column may get before the ordering drops the adjacent-swap pass and keeps only the
- * barycentre order: the swap pass untangles a small crowded column, but past this size the
- * barycentre alone decides and the swaps would only cost time.
+ * barycentre order: past this size the barycentre alone decides and the swaps would only cost time.
  */
 const TRANSPOSE_LIMIT = 40
 
-/** How many sweeps the row solver takes, and how many times the columns are re-ordered against it. */
-const ROW_ROUNDS = 60
-const OUTER_ROUNDS = 3
+/** Vertical half-extent reserved for a virtual long-wire slot, and space between parallel slots. */
+const CHANNEL_HALF = 6
+const CHANNEL_GAP = 20
+
+/**
+ * Island packing targets: small bands stay side-by-side on one shelf; wider bands wrap toward a
+ * balanced canvas aspect rather than stretching into a sideways ribbon.
+ */
+const SINGLE_ROW_MAX = 2600
+const INTRA_BAND_GAP = 140
+const PACK_ASPECT = 1.6
+const PACK_STEPS_MAX = 64
 
 export interface Point {
   readonly x: number
@@ -254,6 +262,14 @@ interface Island {
   readonly height: number
   /** How many of its cards still owe someone something. */
   readonly open: number
+  /** Smallest member id by code-unit order: keeps packing order independent of status and input order. */
+  readonly minId: string
+}
+
+/** Deterministic code-unit comparison. */
+function codeBefore(left: string, right: string): number {
+  if (left === right) return 0
+  return left < right ? -1 : 1
 }
 
 /**
@@ -267,266 +283,441 @@ function clusterBefore(left: string | undefined, right: string | undefined): num
   return left < right ? -1 : 1
 }
 
+/** One entry in a column of an island: either a real card or a virtual slot owned by a long wire. */
+interface LayerItem {
+  readonly d: number
+  readonly group: string | undefined
+  readonly key: string
+  readonly real: boolean
+  readonly id?: string
+  readonly edgeKey?: string
+  readonly prev: LayerItem[]
+  readonly next: LayerItem[]
+  i: number
+  scoreKey: number
+  min: number
+  y: number
+  near: LayerItem[]
+}
+
 /**
  * Lay one island out in its own columns and rows, from its own top-left corner.
  *
  * Columns are depth, as everywhere on this page: a card stands one column right of its deepest
- * prerequisite. Rows are what the island is free to decide: seeded by cycle and triage, straightened
- * by alternating passes over the neighbours, then every card takes the median row of its neighbours
- * inside the room its column leaves — a coordinate descent on total vertical wire length, so it can
- * only shorten the island, and a solved row is why two cards that owe one another end up on one line.
+ * prerequisite (cycle members share one column). Rows are seeded purely by cycle and id so status
+ * refreshes and shuffled input never rearrange an unchanged topology. Ordering compares deterministic
+ * barycentre and median sweeps with Fenwick-tree crossing counts and local adjacent swaps. Vertical
+ * coordinates are then solved by pool-adjacent-violators isotonic regression — optimal weighted
+ * alignment with no fan-in/fan-out traversal bias — while reserving full card-height clearance
+ * between cards and long-wire channels and packing parallel channels tightly.
  */
 function layoutIsland(
   members: readonly string[],
   edges: readonly Wire[],
   up: ReadonlyMap<string, readonly string[]>,
-  rank: ReadonlyMap<string, number>,
   open: ReadonlySet<string>,
   cluster: ReadonlyMap<string, string>,
 ): Island {
   const inside = new Set(members)
-  const wires = edges.filter((edge) => inside.has(edge.from) && inside.has(edge.to))
   const depth = depthsOf(members, up)
-
-  /* A wire that spans columns owns the columns between its ends: each crossed column gets a
-   * virtual slot, one more member the ordering passes and the row solver have to place, so the
-   * wire keeps a lane of its own instead of cutting through whatever the solver would otherwise
-   * park in the middle. A slot is a card-shaped absence — one member per column row, exactly where
-   * the wire's flat stretch runs — so the reservation asks nothing new of the solver's own rule
-   * that a column never puts two members on one row. */
-  const slotDepth = new Map<string, number>()
-  const chainUp = new Map<string, string[]>()
-  const chainDown = new Map<string, string[]>()
-  const chainCluster = new Map<string, string>()
-  const chainRank = new Map<string, number>()
-  const seed = (id: string, source: string): void => {
-    chainUp.set(id, [])
-    chainDown.set(id, [])
-    const mine = cluster.get(source)
-    if (mine !== undefined) chainCluster.set(id, mine)
-    chainRank.set(id, rank.get(source) ?? 0)
-  }
-  for (const id of members) seed(id, id)
-  const segments: [string, string][] = []
-  const slotIds = new Map<string, string[]>()
-  for (const edge of wires) {
-    const span = (depth.get(edge.to) ?? 0) - (depth.get(edge.from) ?? 0)
-    const key = `${edge.from}>${edge.to}`
-    let prev = edge.from
-    if (span >= 2 && !slotIds.has(key)) {
-      const slots: string[] = []
-      for (let at = 1; at < span; at += 1) {
-        const id = `${key}#${String(at)}`
-        slots.push(id)
-        slotDepth.set(id, (depth.get(edge.from) ?? 0) + at)
-        inside.add(id)
-        seed(id, edge.from)
-        segments.push([prev, id])
-        prev = id
-      }
-      slotIds.set(key, slots)
+  let maxDepth = 0
+  for (const id of members) maxDepth = Math.max(maxDepth, depth.get(id) ?? 0)
+  const layers: LayerItem[][] = Array.from({ length: maxDepth + 1 }, () => [])
+  const addItem = (d: number, group: string | undefined, key: string, extra: { real: true; id: string } | { real: false; edgeKey: string }): LayerItem => {
+    const item: LayerItem = {
+      d,
+      group,
+      key,
+      prev: [],
+      next: [],
+      i: 0,
+      scoreKey: 0,
+      min: 0,
+      y: 0,
+      near: [],
+      ...extra,
     }
-    segments.push([prev, edge.to])
-    ;(chainDown.get(prev) as string[]).push(edge.to)
-    ;(chainUp.get(edge.to) as string[]).push(prev)
+    ;(layers[d] as LayerItem[]).push(item)
+    return item
   }
 
-  const layers: string[][] = []
+  const cards = new Map<string, LayerItem>()
   for (const id of members) {
-    const at = depth.get(id) ?? 0
-    while (layers.length <= at) layers.push([])
-    ;(layers[at] as string[]).push(id)
-  }
-  for (const [id, at] of slotDepth) {
-    while (layers.length <= at) layers.push([])
-    ;(layers[at] as string[]).push(id)
+    cards.set(id, addItem(depth.get(id) ?? 0, cluster.get(id), id, { real: true, id }))
   }
 
-  const position = new Map<string, number>()
-  const sync = (layer: readonly string[]): void => {
-    const span = Math.max(1, layer.length - 1)
-    layer.forEach((id, at) => position.set(id, at / span))
+  /* Virtual slots give every wire spanning two or more columns its own flat lane across every
+   * crossed column, so crossing reduction and straightening both see the wire's full chain of hops.
+   * Same-column cycle edges (`span === 0`) are excluded from layer ordering and routed on the right
+   * edge by {@link wirePath}. */
+  const link = (a: LayerItem, b: LayerItem): void => {
+    a.next.push(b)
+    b.prev.push(a)
   }
-  const orderBy = (layer: string[], toward: 'up' | 'down'): void => {
-    const keyed = layer.map((id, at) => {
-      const near = ((toward === 'up' ? chainUp.get(id) : chainDown.get(id)) ?? [])
-        .filter((other) => inside.has(other))
-        .map((other) => position.get(other))
-        .filter((value) => value !== undefined)
-      /* A card with no neighbour in that direction keeps where it stands, which is what lets the
-       * passes converge instead of swapping a pair back and forth forever. */
-      const mean = near.length > 0
-        ? near.reduce((sum, value) => sum + value, 0) / near.length
-        : (position.get(id) ?? at)
-      return { id, mean, at }
-    })
-    keyed.sort((left, right) => left.mean - right.mean || left.at - right.at)
-    layer.splice(0, layer.length, ...keyed.map((entry) => entry.id))
-    sync(layer)
+  const slotItems = new Map<string, LayerItem[]>()
+  const seenEdges = new Set<string>()
+  for (const edge of edges) {
+    if (!inside.has(edge.from) || !inside.has(edge.to)) continue
+    const edgeKey = `${edge.from}>${edge.to}`
+    if (seenEdges.has(edgeKey)) continue
+    seenEdges.add(edgeKey)
+    let prev = cards.get(edge.from) as LayerItem
+    const target = cards.get(edge.to) as LayerItem
+    if (target.d <= prev.d) continue
+    const slots: LayerItem[] = []
+    for (let d = prev.d + 1; d < target.d; d += 1) {
+      const slot = addItem(d, prev.group, `${edgeKey}#${String(d - prev.d)}`, { real: false, edgeKey })
+      slots.push(slot)
+      link(prev, slot)
+      prev = slot
+    }
+    if (slots.length > 0) slotItems.set(edgeKey, slots)
+    link(prev, target)
   }
-  const crossings = (left: readonly string[], right: readonly string[]): number => {
-    const order = new Map(right.map((id, at) => [id, at]))
+
+  const indexLayer = (layer: LayerItem[]): void => {
+    for (let i = 0; i < layer.length; i += 1) (layer[i] as LayerItem).i = i
+  }
+  const seed = layers.map((layer) =>
+    [...layer].sort((left, right) => clusterBefore(left.group, right.group) || codeBefore(left.key, right.key)),
+  )
+
+  /* Count inversions between two adjacent items' neighbour lists: swapping neighbours changes no
+   * crossing pair involving any third item in the column. */
+  const inversions = (left: readonly LayerItem[], right: readonly LayerItem[]): number => {
     let count = 0
     for (let i = 0; i < left.length; i += 1) {
-      for (let j = i + 1; j < left.length; j += 1) {
-        for (const a of chainDown.get(left[i] as string) ?? []) {
-          for (const b of chainDown.get(left[j] as string) ?? []) {
-            if ((order.get(a) ?? 0) > (order.get(b) ?? 0)) count += 1
-          }
-        }
+      const ai = (left[i] as LayerItem).i
+      for (let j = 0; j < right.length; j += 1) {
+        if (ai > (right[j] as LayerItem).i) count += 1
       }
     }
     return count
   }
-  const transpose = (layer: string[], other: readonly string[] | undefined): void => {
-    if (other === undefined) return
-    /* Crossing counts are quadratic per pair and cubic in the layer; past {@link TRANSPOSE_LIMIT}
-     * the barycentre order is the whole ordering. */
+  const pairCost = (a: LayerItem, b: LayerItem): number =>
+    inversions(a.prev, b.prev) + inversions(a.next, b.next)
+
+  const transposePass = (layer: LayerItem[], forward: boolean): void => {
     if (layer.length > TRANSPOSE_LIMIT) return
-    for (let i = 0; i + 1 < layer.length; i += 1) {
-      const before = crossings(layer, other)
-      const held = layer[i] as string
-      layer[i] = layer[i + 1] as string
-      layer[i + 1] = held
-      if (crossings(layer, other) >= before) {
-        const back = layer[i] as string
-        layer[i] = layer[i + 1] as string
-        layer[i + 1] = back
-      } else {
-        sync(layer)
-      }
-    }
-  }
-
-  /* The seed order: one line's cells take one run of rows on a layer, so the record's subgraphs
-   * read as runs instead of interleaving; runs go by cycle id (the same order on every open), a
-   * card no line claimed tails the layer, and triage rank orders within a run. Every pass after
-   * this is the soft half — a card with wires follows its neighbours — so this is a seed, not a
-   * cage. */
-  for (const layer of layers) {
-    layer.sort((left, right) => clusterBefore(chainCluster.get(left), chainCluster.get(right))
-      || (chainRank.get(left) ?? 0) - (chainRank.get(right) ?? 0))
-  }
-  layers.forEach(sync)
-  for (let index = 1; index < layers.length; index += 1) {
-    orderBy(layers[index] as string[], 'up')
-    transpose(layers[index - 1] as string[], layers[index])
-  }
-  for (let pass = 0; pass < 6; pass += 1) {
-    if (pass % 2 === 0) {
-      for (let index = 1; index < layers.length; index += 1) {
-        orderBy(layers[index] as string[], 'up')
-        transpose(layers[index - 1] as string[], layers[index])
-      }
-    } else {
-      for (let index = layers.length - 2; index >= 0; index -= 1) {
-        orderBy(layers[index] as string[], 'down')
-        transpose(layers[index + 1] as string[], layers[index])
-      }
-    }
-  }
-
-  const row = new Map<string, number>()
-  let rows = 1
-  const clamp = (value: number, low: number, high: number): number => Math.min(high, Math.max(low, value))
-  const resetRows = (): void => {
-    rows = 1
-    for (const layer of layers) rows = Math.max(rows, layer.length)
-    for (const layer of layers) {
-      const off = Math.round((rows - layer.length) / 2)
-      layer.forEach((id, at) => row.set(id, off + at))
-    }
-  }
-  const solveRows = (rounds: number): void => {
-    for (let round = 0; round < rounds; round += 1) {
-      const forward = round % 2 === 0
-      const from = forward ? 1 : layers.length - 2
-      const to = forward ? layers.length : -1
-      const step = forward ? 1 : -1
-      for (let index = from; index !== to; index += step) {
-        const layer = layers[index] as string[]
-        for (let at = 0; at < layer.length; at += 1) {
-          const id = layer[at] as string
-          const near = [...(chainUp.get(id) ?? []), ...(chainDown.get(id) ?? [])]
-            .filter((other) => inside.has(other))
-            .map((other) => row.get(other))
-            .filter((value) => value !== undefined)
-          const want = medianOf(near)
-          if (want === null) continue
-          const low = at > 0 ? (row.get(layer[at - 1] as string) ?? 0) + 1 : -Infinity
-          const high = at < layer.length - 1 ? (row.get(layer[at + 1] as string) ?? 0) - 1 : Infinity
-          row.set(id, clamp(Math.round(want), low, high))
+    for (let round = 0; round < 4; round += 1) {
+      let moved = false
+      for (let j = 0; j < layer.length - 1; j += 1) {
+        const i = forward ? j : layer.length - 2 - j
+        const a = layer[i] as LayerItem
+        const b = layer[i + 1] as LayerItem
+        if (pairCost(a, b) > pairCost(b, a)) {
+          layer[i] = b
+          layer[i + 1] = a
+          b.i = i
+          a.i = i + 1
+          moved = true
         }
       }
-    }
-  }
-  const orderByRows = (): void => {
-    for (const layer of layers) {
-      const values = layer.map((id) => row.get(id) ?? 0)
-      const low = Math.min(...values)
-      const high = Math.max(...values)
-      for (const id of layer) position.set(id, high > low ? ((row.get(id) ?? 0) - low) / (high - low) : 0.5)
-    }
-    for (let index = 1; index < layers.length; index += 1) {
-      orderBy(layers[index] as string[], 'up')
-      transpose(layers[index - 1] as string[], layers[index])
-    }
-    for (let index = layers.length - 2; index >= 0; index -= 1) {
-      orderBy(layers[index] as string[], 'down')
-      transpose(layers[index + 1] as string[], layers[index])
+      if (!moved) break
     }
   }
 
-  const pitch = CARD_H + ROW_GAP
-  /* One chain segment per hop, so a long wire's cost is the stairs it actually draws, not the crow
-   * flight it no longer takes. */
-  const cost = (): number => segments.reduce((sum, [from, to]) => sum + Math.abs((row.get(to) ?? 0) - (row.get(from) ?? 0)), 0)
-  resetRows()
-  solveRows(ROW_ROUNDS)
-  /* Re-ordering the columns against the rows the solver found, then solving again, lets a crowded
-   * island untangle itself; the cheapest of the drawings is the one kept. */
-  let best = { cost: cost(), rows: new Map(row) }
-  for (let round = 0; round < OUTER_ROUNDS; round += 1) {
-    orderByRows()
-    resetRows()
-    solveRows(ROW_ROUNDS)
-    const now = cost()
-    if (now < best.cost) best = { cost: now, rows: new Map(row) }
-  }
-  if (best.cost < cost()) {
-    row.clear()
-    for (const [id, value] of best.rows) row.set(id, value)
+  const sweep = (forward: boolean, mode: 'mean' | 'median' | 'both'): void => {
+    const start = forward ? 0 : layers.length - 1
+    const end = forward ? layers.length : -1
+    const step = forward ? 1 : -1
+    for (let d = start; d !== end; d += step) {
+      const layer = layers[d] as LayerItem[]
+      if (layer.length <= 1) continue
+      const prevLayer = d > 0 ? (layers[d - 1] as LayerItem[]) : undefined
+      const nextLayer = d + 1 < layers.length ? (layers[d + 1] as LayerItem[]) : undefined
+      for (const item of layer) {
+        let values: number[]
+        if (mode === 'both') {
+          values = []
+          const prevLen = prevLayer?.length ?? 1
+          const nextLen = nextLayer?.length ?? 1
+          for (const other of item.prev) values.push((other.i + 0.5) / prevLen)
+          for (const other of item.next) values.push((other.i + 0.5) / nextLen)
+        } else {
+          const adj = forward ? item.prev : item.next
+          const refLen = (forward ? prevLayer?.length : nextLayer?.length) ?? 1
+          values = adj.map((other) => (other.i + 0.5) / refLen)
+        }
+        if (values.length === 0) {
+          item.scoreKey = (item.i + 0.5) / layer.length
+        } else if (mode === 'median') {
+          item.scoreKey = medianOf(values) as number
+        } else {
+          let sum = 0
+          for (const v of values) sum += v
+          item.scoreKey = sum / values.length
+        }
+      }
+      layer.sort((left, right) => left.scoreKey - right.scoreKey || left.i - right.i)
+      indexLayer(layer)
+      transposePass(layer, forward)
+    }
   }
 
-  let top = Infinity
-  for (const value of row.values()) top = Math.min(top, value)
+  /* Fenwick-tree bilayer crossing count: O(E log V) per adjacent pair of columns. */
+  const crossingsBetween = (left: readonly LayerItem[], right: readonly LayerItem[]): number => {
+    const tree = new Int32Array(right.length + 1)
+    let count = 0
+    let seen = 0
+    for (const item of left) {
+      for (const target of item.next) {
+        count += seen
+        for (let idx = target.i + 1; idx > 0; idx -= idx & -idx) count -= tree[idx] as number
+      }
+      for (const target of item.next) {
+        for (let idx = target.i + 1; idx < tree.length; idx += idx & -idx) tree[idx] = (tree[idx] as number) + 1
+        seen += 1
+      }
+    }
+    return count
+  }
+
+  const extent = (item: LayerItem): number => (item.real ? CARD_H / 2 : CHANNEL_HALF)
+  /* Real-to-real keeps the full card pitch; real-to-channel keeps CARD_H centre distance (matching
+   * ROW_GAP clearance from the card border); parallel channels pack tightly. */
+  const gap = (a: LayerItem, b: LayerItem): number =>
+    a.real && b.real ? CARD_H + ROW_GAP : a.real || b.real ? CARD_H : CHANNEL_GAP
+
+  interface LayoutCandidate {
+    readonly score: readonly [number, number, number, number]
+    readonly cuts: number
+    readonly height: number
+    readonly order: LayerItem[][]
+  }
+
+  const measure = (): LayoutCandidate => {
+    let cuts = 0
+    let breaks = 0
+    let span = 0
+    let height = 0
+    for (let d = 0; d < layers.length; d += 1) {
+      const layer = layers[d] as LayerItem[]
+      indexLayer(layer)
+      if (d > 0) cuts += crossingsBetween(layers[d - 1] as LayerItem[], layer)
+      let h = extent(layer[0] as LayerItem) + extent(layer[layer.length - 1] as LayerItem)
+      let prior: string | undefined
+      for (let i = 0; i < layer.length; i += 1) {
+        const item = layer[i] as LayerItem
+        if (i > 0) h += gap(layer[i - 1] as LayerItem, item)
+        if (item.real) {
+          if (prior !== undefined && prior !== item.group) breaks += 1
+          prior = item.group
+        }
+        if (d + 1 < layers.length) {
+          const nextLen = (layers[d + 1] as LayerItem[]).length
+          for (const target of item.next) {
+            span += Math.abs((item.i + 0.5) / layer.length - (target.i + 0.5) / nextLen)
+          }
+        }
+      }
+      height = Math.max(height, h)
+    }
+    return { score: [cuts, breaks, height, span], cuts, height, order: layers.map((layer) => [...layer]) }
+  }
+
+  const pickBetter = (held: LayoutCandidate, next: LayoutCandidate): LayoutCandidate => {
+    for (let k = 0; k < next.score.length; k += 1) {
+      if (next.score[k] !== held.score[k]) {
+        return (next.score[k] as number) < (held.score[k] as number) ? next : held
+      }
+    }
+    return held
+  }
+
+  const loadOrder = (order: readonly (readonly LayerItem[])[]): void => {
+    for (let d = 0; d < order.length; d += 1) {
+      layers[d] = [...(order[d] as readonly LayerItem[])]
+      indexLayer(layers[d] as LayerItem[])
+    }
+  }
+
+  loadOrder(seed)
+  let best = measure()
+  for (const mode of ['mean', 'median'] as const) {
+    for (const first of [0, 1] as const) {
+      loadOrder(seed)
+      for (let pass = 0; pass < 8; pass += 1) {
+        sweep(pass % 2 === first, mode)
+        best = pickBetter(best, measure())
+      }
+    }
+  }
+  if (best.cuts > 0 && members.length <= 80) {
+    loadOrder(best.order)
+    for (let pass = 0; pass < 6; pass += 1) {
+      sweep(pass % 2 === 0, 'both')
+      best = pickBetter(best, measure())
+    }
+  }
+
+  const { order, height } = best
+  const colSlack: number[] = []
+  for (const layer of order) {
+    let y = extent(layer[0] as LayerItem)
+    for (let i = 0; i < layer.length; i += 1) {
+      const item = layer[i] as LayerItem
+      if (i > 0) y += gap(layer[i - 1] as LayerItem, item)
+      item.min = y
+      item.near = [...item.prev, ...item.next]
+    }
+    const slack = Math.max(0, height - y - extent(layer[layer.length - 1] as LayerItem))
+    colSlack.push(slack)
+    for (const item of layer) item.y = item.min + slack / 2
+  }
+
+  /* Subtract minimum offsets so the remaining shifts must be nondecreasing; pool adjacent violating
+   * blocks before clamping so neither side of a fan wins by traversal order. */
+  const straighten = (layer: readonly LayerItem[], slack: number): number => {
+    if (slack === 0) return 0
+    const blocks: { lo: number; hi: number; sum: number; mass: number }[] = []
+    for (let i = 0; i < layer.length; i += 1) {
+      const item = layer[i] as LayerItem
+      let sum = 0
+      let mass = 0
+      for (const other of item.near) {
+        const w = other.real === item.real ? 2 : 1
+        mass += w
+        sum += w * (other.y - item.min)
+      }
+      const block = { lo: i, hi: i, sum, mass }
+      while (blocks.length > 0 && (blocks[blocks.length - 1] as { sum: number }).sum * block.mass > block.sum * (blocks[blocks.length - 1] as { mass: number }).mass) {
+        const left = blocks.pop() as { lo: number; sum: number; mass: number }
+        block.lo = left.lo
+        block.sum += left.sum
+        block.mass += left.mass
+      }
+      blocks.push(block)
+    }
+    let delta = 0
+    for (const block of blocks) {
+      const shift = block.mass === 0 ? slack / 2 : Math.max(0, Math.min(slack, block.sum / block.mass))
+      for (let i = block.lo; i <= block.hi; i += 1) {
+        const item = layer[i] as LayerItem
+        const next = item.min + shift
+        delta = Math.max(delta, Math.abs(next - item.y))
+        item.y = next
+      }
+    }
+    return delta
+  }
+  for (let round = 0; round < 24; round += 1) {
+    let movement = 0
+    for (let j = 0; j < order.length; j += 1) {
+      const index = round % 2 === 1 ? order.length - j - 1 : j
+      movement = Math.max(movement, straighten(order[index] as LayerItem[], colSlack[index] as number))
+    }
+    if (movement < 0.1) break
+  }
+
+  /* Round to integers while strictly preserving minimum clearances between adjacent items. */
+  let finalHeight = height
+  for (const layer of order) {
+    for (let i = 0; i < layer.length; i += 1) {
+      const item = layer[i] as LayerItem
+      item.y = Math.round(item.y)
+      if (i > 0) {
+        const floor = (layer[i - 1] as LayerItem).y + gap(layer[i - 1] as LayerItem, item)
+        if (item.y < floor) item.y = floor
+      }
+    }
+    const last = layer[layer.length - 1] as LayerItem
+    finalHeight = Math.max(finalHeight, last.y + extent(last))
+  }
+
   const pos: Record<string, Point> = {}
-  let used = 1
-  const atOf = (id: string): number => (row.get(id) ?? 0) - top
   for (const id of members) {
-    const at = atOf(id)
-    used = Math.max(used, at + 1)
+    const item = cards.get(id) as LayerItem
     pos[id] = {
-      x: (depth.get(id) ?? 0) * (CARD_W + COL_GAP) + CARD_W / 2,
-      y: at * pitch + CARD_H / 2,
+      x: item.d * (CARD_W + COL_GAP) + CARD_W / 2,
+      y: item.y,
     }
   }
-  for (const id of slotDepth.keys()) used = Math.max(used, atOf(id) + 1)
   const routes: Record<string, Point[]> = {}
-  for (const [key, slots] of slotIds) {
-    routes[key] = slots.map((id) => ({
-      x: (slotDepth.get(id) as number) * (CARD_W + COL_GAP) + CARD_W / 2,
-      y: atOf(id) * pitch + CARD_H / 2,
+  for (const [edgeKey, slots] of slotItems) {
+    routes[edgeKey] = slots.map((slot) => ({
+      x: slot.d * (CARD_W + COL_GAP) + CARD_W / 2,
+      y: slot.y,
     }))
   }
 
+  const minId = [...members].sort(codeBefore)[0] ?? ''
   return {
     pos,
     routes,
-    width: layers.length * CARD_W + (layers.length - 1) * COL_GAP,
-    height: (used - 1) * pitch + CARD_H,
+    width: order.length * CARD_W + (order.length - 1) * COL_GAP,
+    height: finalHeight,
     open: members.filter((id) => open.has(id)).length,
+    minId,
   }
+}
+
+interface PackedCell {
+  readonly island: Island
+  readonly left: number
+  readonly top: number
+}
+
+interface PackedBand {
+  readonly cells: readonly PackedCell[]
+  readonly width: number
+  readonly height: number
+}
+
+/**
+ * Pack one band of islands (either all open or all delivered): deterministic order by height, width,
+ * and smallest member id (never by changing open count). Small bands stay side-by-side on a single
+ * shelf; larger bands wrap toward a balanced canvas aspect ratio.
+ */
+function packBand(items: readonly Island[], targetAspect: number = PACK_ASPECT): PackedBand {
+  if (items.length === 0) return { cells: [], width: 0, height: 0 }
+  const sorted = [...items].sort((left, right) =>
+    right.height - left.height
+    || right.width - left.width
+    || codeBefore(left.minId, right.minId),
+  )
+  const lower = Math.max(...sorted.map((island) => island.width))
+  const total = sorted.reduce((sum, island) => sum + island.width, 0) + (sorted.length - 1) * ISLAND_GAP
+  if (sorted.length <= 2 || total <= SINGLE_ROW_MAX) {
+    let x = 0
+    let height = 0
+    const cells = sorted.map((island) => {
+      const cell: PackedCell = { island, left: x, top: 0 }
+      x += island.width + ISLAND_GAP
+      height = Math.max(height, island.height)
+      return cell
+    })
+    return { cells, width: total, height }
+  }
+
+  const step = Math.max(CARD_W / 2, (total - lower) / PACK_STEPS_MAX)
+  let best: { width: number; height: number; cost: number; cells: PackedCell[] } | null = null
+  for (let limit = lower; limit <= total + step; limit += step) {
+    let left = 0
+    let top = 0
+    let rowH = 0
+    let width = 0
+    const cells: PackedCell[] = []
+    for (const island of sorted) {
+      if (left > 0 && left + island.width > limit) {
+        top += rowH + INTRA_BAND_GAP
+        left = 0
+        rowH = 0
+      }
+      cells.push({ island, left, top })
+      rowH = Math.max(rowH, island.height)
+      width = Math.max(width, left + island.width)
+      left += island.width + ISLAND_GAP
+    }
+    const height = top + rowH
+    const cost = Math.max(width / targetAspect, height)
+    if (best === null || cost < best.cost || (cost === best.cost && width * height < best.width * best.height)) {
+      best = { width, height, cost, cells }
+    }
+    if (width / targetAspect > best.cost || height <= width / targetAspect) break
+  }
+  const chosen = best as NonNullable<typeof best>
+  return { cells: chosen.cells, width: chosen.width, height: chosen.height }
 }
 
 /**
@@ -567,11 +758,14 @@ export function place(input: PlaceInput): Placement {
       have.add(held.id)
     }
   }
-  const ids = drawn.map((node) => node.id)
-
-  const inside = new Set(ids)
-  const wires = input.edges.filter((edge) => inside.has(edge.from) && inside.has(edge.to))
-  const rank = new Map(ranked.map((node, index) => [node.id, index]))
+  const inside = new Set(drawn.map((node) => node.id))
+  /* Geometry depends only on topology and ids: sorting ids and edges by code unit ensures status
+   * refreshes and shuffled input never rearrange cards inside an island. */
+  const stableIds = [...inside].sort(codeBefore)
+  const stableWires = input.edges
+    .filter((edge) => inside.has(edge.from) && inside.has(edge.to))
+    .sort((left, right) => codeBefore(left.from, right.from) || codeBefore(left.to, right.to))
+  const stableGraph = neighboursOf(stableWires)
   /* The cluster seed's key: the first line that colored the card in — the one a reader would name
    * for it. A card no line claimed carries no key and tails the layer. */
   const cluster = new Map<string, string>()
@@ -581,45 +775,30 @@ export function place(input: PlaceInput): Placement {
   }
   const open = new Set(drawn.filter((node) => node.state !== 'completed').map((node) => node.id))
 
-  const islands = islandsOf(ids, wires)
-    .map((members) => layoutIsland(members, wires, up, rank, open, cluster))
-    .sort((left, right) => (right.open > 0 ? 1 : 0) - (left.open > 0 ? 1 : 0)
-      || right.open - left.open
-      || right.width * right.height - left.width * left.height)
+  const islands = islandsOf(stableIds, stableWires)
+    .map((members) => layoutIsland(members, stableWires, stableGraph.up, open, cluster))
 
-  /* Shelves: open islands take the top ones, finished islands fill the rest. A shelf holds one kind
-   * only — a delivered island in an open island's shelf would lend the live work a row it is not
-   * part of. */
-  const shelves: Island[][] = []
-  let shelf: { width: number; open: boolean; items: Island[] } | null = null
-  for (const island of islands) {
-    const isOpen = island.open > 0
-    if (shelf === null || shelf.open !== isOpen || shelf.width + ISLAND_GAP + island.width > SHELF_LIMIT) {
-      shelf = { width: island.width, open: isOpen, items: [island] }
-      shelves.push(shelf.items)
-    } else {
-      shelf.width += ISLAND_GAP + island.width
-      shelf.items.push(island)
-    }
-  }
+  const openIslands = islands.filter((island) => island.open > 0)
+  const doneIslands = islands.filter((island) => island.open === 0)
+  const bandAspect = openIslands.length > 0 && doneIslands.length > 0 ? PACK_ASPECT * 1.4 : PACK_ASPECT
+  const bands = [packBand(openIslands, bandAspect), packBand(doneIslands, bandAspect)]
+    .filter((band) => band.cells.length > 0)
 
   const pos: Record<string, Point> = {}
   const routes: Record<string, Point[]> = {}
   let top = PAD
   let width = PAD * 2 + CARD_W
-  for (const items of shelves) {
-    let x = PAD
-    let tall = 0
-    for (const island of items) {
-      for (const [id, at] of Object.entries(island.pos)) pos[id] = { x: x + at.x, y: top + at.y }
-      for (const [key, slots] of Object.entries(island.routes)) {
-        routes[key] = slots.map((slot) => ({ x: x + slot.x, y: top + slot.y }))
+  for (const band of bands) {
+    for (const { island, left, top: bandTop } of band.cells) {
+      for (const [id, at] of Object.entries(island.pos)) {
+        pos[id] = { x: PAD + left + at.x, y: top + bandTop + at.y }
       }
-      x += island.width + ISLAND_GAP
-      tall = Math.max(tall, island.height)
+      for (const [key, slots] of Object.entries(island.routes)) {
+        routes[key] = slots.map((slot) => ({ x: PAD + left + slot.x, y: top + bandTop + slot.y }))
+      }
     }
-    width = Math.max(width, x - ISLAND_GAP + PAD)
-    top += tall + BAND_GAP
+    width = Math.max(width, band.width + PAD * 2)
+    top += band.height + BAND_GAP
   }
   const height = Math.max(PAD * 2 + CARD_H, top - BAND_GAP + PAD)
 
@@ -653,9 +832,21 @@ const wireSegment = (x1: number, y1: number, x2: number, y2: number): string => 
   return `C${String(x1 + bend)} ${String(y1)},${String(x2 - bend)} ${String(y2)},${String(x2)} ${String(y2)}`
 }
 
-/** One wire: from the right edge of a prerequisite to the left edge of what waits on it. */
+/** One wire: from the right edge of a prerequisite to the left edge of what waits on it.
+ * Same-column cycle edges loop cleanly inside the empty right gap so they never cut through cards
+ * sharing that column. */
 export function wirePath(from: Point, to: Point): string {
   const x1 = from.x + CARD_W / 2
+  if (Math.abs(from.x - to.x) < 1e-6) {
+    if (Math.abs(from.y - to.y) < 1e-6) {
+      const out = x1 + Math.min(48, COL_GAP * 0.44)
+      const r = 22
+      return `M${String(x1)} ${String(from.y - r)}C${String(out)} ${String(from.y - r)},${String(out)} ${String(from.y + r)},${String(x1)} ${String(from.y + r)}`
+    }
+    const span = Math.abs(to.y - from.y)
+    const reach = Math.min(COL_GAP * 0.5, Math.max(32, span * 0.22))
+    return `M${String(x1)} ${String(from.y)}C${String(x1 + reach)} ${String(from.y)},${String(x1 + reach)} ${String(to.y)},${String(x1)} ${String(to.y)}`
+  }
   return `M${String(x1)} ${String(from.y)}${wireSegment(x1, from.y, to.x - CARD_W / 2, to.y)}`
 }
 

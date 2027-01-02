@@ -174,7 +174,8 @@ test('placement: a short column centers in its own height, not pinned to the top
   })
   const placement = place({ nodes: reading.nodes, edges: reading.graph.edges })
 
-  assert.equal(placement.pos['root'].y, placement.pos['two'].y, 'one cell in the column, standing in the middle of the three-cell column')
+  assert.equal(placement.columns[1].length, 3, 'all three dependents share the second column')
+  assert.equal(placement.pos['root'].y, placement.pos[placement.columns[1][1]].y, 'one cell in the column, standing in the middle of the three-cell column')
   assert.ok(placement.pos['one'].x > placement.pos['root'].x, 'all three are in the right-hand column')
   assert.equal(placement.height, PAD * 2 + CARD_H * 3 + ROW_GAP * 2, 'the drawing height is set by the longest column')
 })
@@ -894,4 +895,223 @@ test('revealIn: the selected card enters the room by the least pan, keeping the 
   assert.ok(raised.ty <= low.ty, 'the card rose toward the room above the panel')
   assert.equal(insideView(boxOnScreen(raised, placement, focus), short, REVEAL_MARGIN), true,
     'the card stands whole inside the room above the panel')
+})
+
+/* ---- Complex irregular DAG invariants: avoidance, stability, shuffle, cycles ---- */
+
+/** Sample one rendered wire path (Bezier curves + flat slot stretches) into `[x, y]` points. */
+function sampleRoutedWire(from, to, slots) {
+  const pts = []
+  const seg = (x1, y1, x2, y2, steps = 48) => {
+    const bend = Math.max(36, (x2 - x1) * 0.5)
+    for (let i = 0; i <= steps; i += 1) {
+      const t = i / steps
+      const u = 1 - t
+      pts.push([
+        u * u * u * x1 + 3 * u * u * t * (x1 + bend) + 3 * u * t * t * (x2 - bend) + t * t * t * x2,
+        u * u * u * y1 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y2,
+      ])
+    }
+  }
+  if (slots.length === 0 && Math.abs(from.x - to.x) < 1e-6) {
+    const x1 = from.x + CARD_W / 2
+    if (Math.abs(from.y - to.y) < 1e-6) {
+      const out = x1 + Math.min(48, COL_GAP * 0.44)
+      const r = 22
+      for (let i = 0; i <= 48; i += 1) {
+        const t = i / 48
+        const u = 1 - t
+        pts.push([
+          u * u * u * x1 + 3 * u * u * t * out + 3 * u * t * t * out + t * t * t * x1,
+          u * u * u * (from.y - r) + 3 * u * u * t * (from.y - r) + 3 * u * t * t * (from.y + r) + t * t * t * (from.y + r),
+        ])
+      }
+      return pts
+    }
+    const reach = Math.min(COL_GAP * 0.5, Math.max(32, Math.abs(to.y - from.y) * 0.22))
+    for (let i = 0; i <= 48; i += 1) {
+      const t = i / 48
+      const u = 1 - t
+      pts.push([
+        u * u * u * x1 + 3 * u * u * t * (x1 + reach) + 3 * u * t * t * (x1 + reach) + t * t * t * x1,
+        u * u * u * from.y + 3 * u * u * t * from.y + 3 * u * t * t * to.y + t * t * t * to.y,
+      ])
+    }
+    return pts
+  }
+  let x = from.x + CARD_W / 2
+  let y = from.y
+  for (const slot of slots) {
+    seg(x, y, slot.x - CARD_W / 2, slot.y)
+    for (let i = 1; i <= 12; i += 1) pts.push([slot.x - CARD_W / 2 + (CARD_W * i) / 12, slot.y])
+    x = slot.x + CARD_W / 2
+    y = slot.y
+  }
+  seg(x, y, to.x - CARD_W / 2, to.y)
+  return pts
+}
+
+function assertGeometrySound(placement, edges, label) {
+  const ids = Object.keys(placement.pos)
+  for (let i = 0; i < ids.length; i += 1) {
+    const a = placement.pos[ids[i]]
+    for (let j = i + 1; j < ids.length; j += 1) {
+      const b = placement.pos[ids[j]]
+      assert.ok(
+        Math.abs(a.x - b.x) >= CARD_W - 1e-6 || Math.abs(a.y - b.y) >= CARD_H - 1e-6,
+        `${label}: cards ${ids[i]} and ${ids[j]} must not overlap`,
+      )
+    }
+  }
+  const drawn = edges.filter((edge) => placement.pos[edge.from] !== undefined && placement.pos[edge.to] !== undefined)
+  for (const edge of drawn) {
+    const from = placement.pos[edge.from]
+    const to = placement.pos[edge.to]
+    assert.ok(to.x >= from.x - 1e-6, `${label}: wire ${edge.from}→${edge.to} must never travel backwards`)
+    const slots = placement.routes[`${edge.from}>${edge.to}`] ?? []
+    const pts = sampleRoutedWire(from, to, slots)
+    for (const id of ids) {
+      if (id === edge.from || id === edge.to) continue
+      const at = placement.pos[id]
+      const rx1 = at.x - CARD_W / 2 - 3
+      const rx2 = at.x + CARD_W / 2 + 3
+      const ry1 = at.y - CARD_H / 2 - 3
+      const ry2 = at.y + CARD_H / 2 + 3
+      assert.ok(
+        !pts.some(([px, py]) => px >= rx1 && px <= rx2 && py >= ry1 && py <= ry2),
+        `${label}: wire ${edge.from}→${edge.to} must not pierce non-endpoint card ${id}`,
+      )
+    }
+  }
+}
+
+test('complex DAG: skip-layer wires, fan-in/fan-out, and parallel slots keep every card clear and every wire intact', () => {
+  const reading = readingOf({
+    nodes: {
+      r0: node({ status: 'completed', completed_at: '2026-03-10T08:00:00.000Z' }),
+      r1: node({ status: 'completed', completed_at: '2026-03-10T08:05:00.000Z' }),
+      a0: node({ dependencies: ['r0'] }),
+      a1: node({ dependencies: ['r0'] }),
+      a2: node({ dependencies: ['r1'] }),
+      b0: node({ dependencies: ['a0'] }),
+      b1: node({ dependencies: ['a1'] }),
+      b2: node({ dependencies: ['a2'] }),
+      c0: node({ dependencies: ['b0'] }),
+      c1: node({ dependencies: ['b1'] }),
+      c2: node({ dependencies: ['b2'] }),
+      s0: node({ dependencies: ['r0', 'c2'] }),
+      s1: node({ dependencies: ['r1', 'c0'] }),
+      s2: node({ dependencies: ['a1', 'c1'] }),
+      s3: node({ dependencies: ['r0', 'r1', 'c0', 'c1', 'c2'] }),
+    },
+  })
+  const placement = place({ nodes: reading.nodes, edges: reading.graph.edges })
+  assertGeometrySound(placement, reading.graph.edges, 'skip-layer')
+  assert.equal(placement.routes['r0>s3']?.length, 3, 'long skip wire keeps one reserved slot per crossed column')
+  assert.equal(placement.routes['r1>s1']?.length, 3, 'second long skip wire also keeps one slot per crossed column')
+  for (const [key, slots] of Object.entries(placement.routes)) {
+    for (const slot of slots) {
+      for (const id of Object.keys(placement.pos)) {
+        const at = placement.pos[id]
+        if (Math.abs(at.x - slot.x) > 1e-6) continue
+        assert.ok(Math.abs(at.y - slot.y) >= CARD_H - 1e-6, `${key}: slot keeps full card-height clearance from ${id}`)
+      }
+    }
+  }
+})
+
+test('stability: status refreshes and shuffled input order leave an unchanged topology anchored', () => {
+  const reading = readingOf({
+    nodes: {
+      r0: node({ status: 'completed', completed_at: '2026-03-10T08:00:00.000Z' }),
+      r1: node({ status: 'completed', completed_at: '2026-03-10T08:05:00.000Z' }),
+      a0: node({ dependencies: ['r0'] }),
+      a1: node({ dependencies: ['r0'] }),
+      a2: node({ dependencies: ['r1'] }),
+      b0: node({ dependencies: ['a0', 'a2'] }),
+      b1: node({ dependencies: ['a1'] }),
+      s0: node({ dependencies: ['r0', 'b0', 'b1'] }),
+      s1: node({ dependencies: ['r1', 'b0'] }),
+      soloOpen: node(),
+      soloDone: node({ status: 'completed', completed_at: '2026-03-10T09:00:00.000Z' }),
+    },
+    cycles: [
+      { id: 'c1', nodes: ['r0', 'a0', 'a1', 'b0', 's0'] },
+      { id: 'c2', nodes: ['r1', 'a2', 'b1', 's1'] },
+    ],
+  })
+  const basePlacement = place({ nodes: reading.nodes, edges: reading.graph.edges })
+
+  /* Status refresh: flip running/ready/timestamps without changing whether any island holds open work. */
+  const refreshed = reading.nodes.map((item) => (
+    item.id === 'a0' || item.id === 'b0'
+      ? { ...item, running: true, ready: false, stampAt: new Date('2026-03-10T11:59:00.000Z') }
+      : item.id === 'r0'
+        ? { ...item, stampAt: new Date('2026-03-10T10:30:00.000Z') }
+        : item
+  ))
+  const afterRefresh = place({ nodes: refreshed, edges: reading.graph.edges })
+  assert.deepEqual(afterRefresh.pos, basePlacement.pos, 'status refresh moves no card')
+  assert.deepEqual(afterRefresh.routes, basePlacement.routes, 'status refresh moves no wire slot')
+
+  /* Deterministic input shuffling across multiple seeds. */
+  const shuffle = (list, seed) => {
+    const out = [...list]
+    let state = seed
+    for (let i = out.length - 1; i > 0; i -= 1) {
+      state = (state * 16807) % 2147483647
+      const j = state % (i + 1)
+      ;[out[i], out[j]] = [out[j], out[i]]
+    }
+    return out
+  }
+  for (const seed of [17, 42, 1337, 9973]) {
+    const shuffled = place({
+      nodes: shuffle(reading.nodes, seed),
+      edges: shuffle(reading.graph.edges, seed + 1),
+    })
+    assert.deepEqual(shuffled.pos, basePlacement.pos, `seed ${String(seed)}: shuffled input places every card identically`)
+    assert.deepEqual(shuffled.routes, basePlacement.routes, `seed ${String(seed)}: shuffled input routes every slot identically`)
+  }
+})
+
+test('islands: many disconnected islands pack compactly while keeping open work above delivered work', () => {
+  const nodes = {
+    openA: node(),
+    openB: node({ dependencies: ['openA'] }),
+    openC: node({ dependencies: ['openB'] }),
+    doneA: node({ status: 'completed', completed_at: '2026-03-10T08:00:00.000Z' }),
+    doneB: node({ dependencies: ['doneA'], status: 'completed', completed_at: '2026-03-10T08:30:00.000Z' }),
+  }
+  for (let i = 0; i < 10; i += 1) {
+    nodes[`sOpen${String(i)}`] = node()
+    nodes[`sDone${String(i)}`] = node({ status: 'completed', completed_at: '2026-03-10T09:00:00.000Z' })
+  }
+  const reading = readingOf({ nodes })
+  const placement = place({ nodes: reading.nodes, edges: reading.graph.edges })
+  assertGeometrySound(placement, reading.graph.edges, 'many-islands')
+
+  const openMaxY = Math.max(...reading.nodes.filter((n) => n.state !== 'completed').map((n) => placement.pos[n.id].y))
+  const doneMinY = Math.min(...reading.nodes.filter((n) => n.state === 'completed').map((n) => placement.pos[n.id].y))
+  assert.ok(openMaxY < doneMinY, 'every open island stands strictly above every delivered island')
+
+  const singleRowWidth = 10 * CARD_W + 9 * COL_GAP
+  assert.ok(placement.width < singleRowWidth, 'many islands wrap onto compact shelves instead of forming one wide ribbon')
+})
+
+test('cycles: a three-node cycle and self-loop keep their edges outside every sibling card', () => {
+  const reading = readingOf({
+    nodes: {
+      pre: node({ status: 'completed', completed_at: '2026-03-10T08:00:00.000Z' }),
+      cycA: node({ dependencies: ['pre', 'cycC', 'cycA'] }),
+      cycB: node({ dependencies: ['cycA'] }),
+      cycC: node({ dependencies: ['cycB'] }),
+      post: node({ dependencies: ['cycC'] }),
+    },
+  })
+  const placement = place({ nodes: reading.nodes, edges: reading.graph.edges })
+  assertGeometrySound(placement, reading.graph.edges, 'cycles')
+  assert.equal(placement.pos['cycA'].x, placement.pos['cycB'].x, 'cycle members share one column')
+  assert.equal(placement.pos['cycB'].x, placement.pos['cycC'].x, 'all three cycle members share one column')
+  assert.match(wirePath(placement.pos['cycA'], placement.pos['cycA']), /^M[^ ]+ [^ ]+C/u, 'self-loop emits a valid SVG path')
 })
